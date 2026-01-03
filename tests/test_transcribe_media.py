@@ -85,3 +85,46 @@ page   num  type   width height color comp bpc  enc interp  object ID x-ppi y-pp
 """
     pages = module._parse_pdfimages_list(sample)
     assert pages == [1, 2, 2]
+
+
+def test_transcribe_media_per_file_output(tmp_path: Path) -> None:
+    txt_path = tmp_path / "big.txt"
+    txt_path.write_text("chunk " * 500, encoding="utf-8")
+
+    input_path = tmp_path / "input.jsonl"
+    output_path = tmp_path / "output.jsonl"
+    output_dir = tmp_path / "parts"
+    _write_jsonl(
+        input_path,
+        [
+            {"path": str(txt_path), "name": txt_path.name},
+        ],
+    )
+
+    subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT_PATH),
+            "--input",
+            str(input_path),
+            "--output",
+            str(output_path),
+            "--output-mode",
+            "per-file",
+            "--output-dir",
+            str(output_dir),
+            "--max-chars",
+            "200",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    parts = list(output_dir.glob("*.jsonl"))
+    assert len(parts) == 1
+    lines = parts[0].read_text(encoding="utf-8").splitlines()
+    assert len(lines) > 1
+    first = json.loads(lines[0])
+    assert first["chunk_index"] == 1
+    assert first["chunk_total"] == len(lines)

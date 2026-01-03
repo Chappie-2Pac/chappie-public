@@ -165,6 +165,9 @@ class PipelineSpec:
     quality_min_chars: int = 200
     quality_max_chars: int = 4000
     quality_lang: Optional[str] = None
+    quality_keywords_from_dataset: bool = False
+    quality_keyword_field: str = "keywords"
+    quality_keyword_min_hits: int = 1
     evaluation_enabled: bool = False
     evaluation_max_records: int = EVAL_MAX_RECORDS_DEFAULT
     resume: bool = False
@@ -184,6 +187,8 @@ class PipelineSpec:
     transcribe_ocr_tessdata: Optional[str] = None
     transcribe_pdf_images: bool = False
     transcribe_pdf_images_dir: Optional[Path] = None
+    performance_preset: str = "auto"
+    performance_large_run_threshold: int = 200
     locks_enabled: bool = True
     lock_wait_seconds: Optional[int] = 300
     lock_stale_seconds: int = 3600
@@ -915,6 +920,15 @@ class DataCurationPipeline:
                 "records": self._count_jsonl(path) if path.exists() else 0,
             }
 
+        transcribed_path = self._transcribed_output_file()
+        if self._transcribed_output_dir().exists() and not transcribed_path.exists():
+            transcribed_path = self._transcribed_output_dir()
+        output_transcribed = self.outputs.get("transcribed_text")
+        if output_transcribed:
+            output_path = Path(output_transcribed)
+            if output_path.exists():
+                transcribed_path = output_path
+
         summary = {
             "run_id": self.run_id,
             "task": self.spec.task,
@@ -932,7 +946,7 @@ class DataCurationPipeline:
             "outputs": dict(self.outputs),
             "stats": dict(self.stats),
             "counts": {
-                "transcribed_text": record(self.workspace / "transcribed_text.jsonl"),
+                "transcribed_text": record(transcribed_path),
                 "teaching_units": record(self.workspace / "teaching_units.jsonl"),
                 "teaching_units_refined": record(self.workspace / "teaching_units_refined.jsonl"),
                 "teaching_units_quality": record(self.workspace / "teaching_units_quality.jsonl"),
@@ -1331,10 +1345,10 @@ class DataCurationPipeline:
                 raise FileNotFoundError(f"Missing teaching unit builder: {builder}")
 
             input_jsonls: List[Path] = []
-            for candidate in (
-                self.workspace / "extracted_text.jsonl",
-                self.workspace / "transcribed_text.jsonl",
-            ):
+            extracted = self.workspace / "extracted_text.jsonl"
+            if extracted.exists() and self._count_jsonl(extracted) > 0:
+                input_jsonls.append(extracted)
+            for candidate in self._resolve_transcribed_inputs():
                 if candidate.exists() and self._count_jsonl(candidate) > 0:
                     input_jsonls.append(candidate)
 
@@ -1471,6 +1485,11 @@ class DataCurationPipeline:
         ]
         if self.spec.quality_lang:
             args.extend(["--lang", self.spec.quality_lang])
+        if self.spec.quality_keywords_from_dataset:
+            args.append("--keywords-from-dataset")
+            if self.spec.quality_keyword_field:
+                args.extend(["--keyword-field", self.spec.quality_keyword_field])
+            args.extend(["--keyword-min-hits", str(self.spec.quality_keyword_min_hits)])
 
         self._run_script(script, extra_args=args, cwd=self.workspace)
         self.outputs["quality_filtered"] = str(output_path)
@@ -1546,26 +1565,27 @@ class DataCurationPipeline:
         if not script.exists():
             raise FileNotFoundError(f"Missing transcribe script: {script}")
 
-        input_path = self.workspace / "train_candidates.jsonl"
-        if not input_path.exists():
-            fallback = self.workspace / "scan_index.jsonl"
-            if self.spec.lite_mode and fallback.exists():
-                input_path = fallback
-            elif self.spec.lite_mode:
+        input_path = self._resolve_transcribe_input_path()
+        if not input_path:
+            if self.spec.lite_mode:
                 self.stats["transcribe"] = {
                     "skipped": True,
                     "reason": "Missing train_candidates.jsonl and scan_index.jsonl.",
                 }
                 return
-            else:
-                raise FileNotFoundError("Missing train_candidates.jsonl for transcription.")
+            raise FileNotFoundError("Missing train_candidates.jsonl for transcription.")
 
-        output_path = self.workspace / "transcribed_text.jsonl"
+        is_large_run = self._is_large_transcribe_run(input_path)
+        output_mode = self._resolve_transcribe_output_mode(input_path)
+        output_path = self._transcribed_output_file()
+        output_dir = self._transcribed_output_dir() if output_mode == "per-file" else None
         args = [
             "--input",
             str(input_path),
             "--output",
             str(output_path),
+            "--output-mode",
+            output_mode,
             "--engine",
             self.spec.transcribe_engine,
             "--model",
@@ -1575,7 +1595,12 @@ class DataCurationPipeline:
             "--max-chars",
             str(self.spec.transcribe_max_chars),
         ]
-        if self.spec.resume and output_path.exists():
+        if output_dir:
+            args.extend(["--output-dir", str(output_dir)])
+        if self.spec.resume and (
+            (output_mode == "single" and output_path.exists())
+            or (output_mode == "per-file" and output_dir and output_dir.exists())
+        ):
             args.append("--resume")
         if self.spec.transcribe_language:
             args.extend(["--language", self.spec.transcribe_language])
@@ -1600,14 +1625,20 @@ class DataCurationPipeline:
 
         env = self._build_cuda_env()
         self._run_script(script, extra_args=args, cwd=self.workspace, env=env)
-        if output_path.exists():
+        transcribe_stats = {
+            "records": 0,
+            "input": str(input_path),
+            "output_mode": output_mode,
+            "performance_preset": (self.spec.performance_preset or "balanced"),
+            "large_run": is_large_run,
+        }
+        if output_dir and output_dir.exists():
+            self.outputs["transcribed_text"] = str(output_dir)
+            transcribe_stats["records"] = self._count_jsonl(output_dir)
+        elif output_path.exists():
             self.outputs["transcribed_text"] = str(output_path)
-            self.stats["transcribe"] = {
-                "records": self._count_jsonl(output_path),
-                "input": str(input_path),
-            }
-        else:
-            self.stats["transcribe"] = {"records": 0, "input": str(input_path)}
+            transcribe_stats["records"] = self._count_jsonl(output_path)
+        self.stats["transcribe"] = transcribe_stats
 
     def _run_teach_llm(self, *, input_path: Path, output_path: Path) -> None:
         script = ROOT / "scripts" / "refine_teaching_units.py"
@@ -2011,6 +2042,94 @@ class DataCurationPipeline:
                 parts.insert(0, path)
         env["LD_LIBRARY_PATH"] = ":".join(parts)
         return env
+
+    # ------------------------------------------------------------------
+    # Transcribe helpers
+    # ------------------------------------------------------------------
+
+    def _resolve_transcribe_input_path(self) -> Optional[Path]:
+        input_path = self.workspace / "train_candidates.jsonl"
+        if input_path.exists():
+            return input_path
+        fallback = self.workspace / "scan_index.jsonl"
+        if self.spec.lite_mode and fallback.exists():
+            return fallback
+        return None
+
+    def _is_large_transcribe_run(self, input_path: Optional[Path]) -> bool:
+        if not input_path or not input_path.exists():
+            return False
+        threshold = int(self.spec.performance_large_run_threshold or 0)
+        if threshold <= 0:
+            return False
+        return self._count_jsonl(input_path) >= threshold
+
+    def _resolve_transcribe_output_mode(self, input_path: Optional[Path]) -> str:
+        preset = (self.spec.performance_preset or "balanced").strip().lower()
+        if preset == "max-performance":
+            return "per-file"
+        if preset == "auto" and self._is_large_transcribe_run(input_path):
+            return "per-file"
+        return "single"
+
+    def _transcribed_output_dir(self) -> Path:
+        return self.workspace / "transcribed_text"
+
+    def _transcribed_output_file(self) -> Path:
+        return self.workspace / "transcribed_text.jsonl"
+
+    def _transcribed_merge_path(self) -> Path:
+        return self.workspace / "transcribed_text_merged.jsonl"
+
+    def _resolve_transcribed_inputs(self) -> List[Path]:
+        candidate = self.outputs.get("transcribed_text")
+        if candidate:
+            path = Path(candidate)
+            if path.is_dir():
+                return sorted(path.glob("*.jsonl"))
+            if path.exists():
+                return [path]
+        file_path = self._transcribed_output_file()
+        if file_path.exists():
+            return [file_path]
+        dir_path = self._transcribed_output_dir()
+        if dir_path.exists():
+            return sorted(dir_path.glob("*.jsonl"))
+        return []
+
+    def _merge_transcribed_dir(self, dir_path: Path) -> Optional[Path]:
+        parts = sorted(dir_path.glob("*.jsonl"))
+        if not parts:
+            return None
+        merge_path = self._transcribed_merge_path()
+        latest_part = max(part.stat().st_mtime for part in parts)
+        if merge_path.exists() and merge_path.stat().st_mtime >= latest_part:
+            return merge_path
+        with merge_path.open("w", encoding="utf-8") as out:
+            for part in parts:
+                with part.open("r", encoding="utf-8", errors="ignore") as handle:
+                    for line in handle:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        out.write(line + "\n")
+        return merge_path
+
+    def _resolve_transcribed_dataset(self) -> Optional[Path]:
+        candidate = self.outputs.get("transcribed_text")
+        if candidate:
+            path = Path(candidate)
+            if path.is_dir():
+                return self._merge_transcribed_dir(path)
+            if path.exists():
+                return path
+        file_path = self._transcribed_output_file()
+        if file_path.exists():
+            return file_path
+        dir_path = self._transcribed_output_dir()
+        if dir_path.exists():
+            return self._merge_transcribed_dir(dir_path)
+        return None
 
     # ------------------------------------------------------------------
     # Search helpers
@@ -2922,8 +3041,10 @@ class DataCurationPipeline:
             self.workspace / "training_mistral_instruct.jsonl",
             self.workspace / "training_ready_units.jsonl",
             self.workspace / "train_chunks_dedup.jsonl",
-            self.workspace / "transcribed_text.jsonl",
         ]
+        transcribed = self._resolve_transcribed_dataset()
+        if transcribed:
+            candidates.append(transcribed)
         for path in candidates:
             if path.exists():
                 return path
@@ -2934,8 +3055,10 @@ class DataCurationPipeline:
             self.workspace / "training_ready_units.jsonl",
             self.workspace / "train_chunks_dedup.jsonl",
             self.workspace / "train_chunks.jsonl",
-            self.workspace / "transcribed_text.jsonl",
         ]
+        transcribed = self._resolve_transcribed_dataset()
+        if transcribed:
+            candidates.append(transcribed)
         for path in candidates:
             if path.exists():
                 return path
@@ -3034,6 +3157,12 @@ class DataCurationPipeline:
         return None
 
     def _expected_outputs(self, step: str) -> List[Path]:
+        if step == "transcribe":
+            input_path = self._resolve_transcribe_input_path()
+            mode = self._resolve_transcribe_output_mode(input_path)
+            if mode == "per-file":
+                return [self._transcribed_output_dir()]
+            return [self._transcribed_output_file()]
         mapping = {
             "search": [self.workspace / "search_results.json"],
             "download": [self.workspace / "download_manifest.json"],
@@ -3042,7 +3171,6 @@ class DataCurationPipeline:
             "classify": [self.workspace / "classified.jsonl"],
             "verify": [self.workspace / "classified_verified.jsonl"],
             "build": [self.workspace / "train_candidates.jsonl"],
-            "transcribe": [self.workspace / "transcribed_text.jsonl"],
             "extract": [self.workspace / "extracted_text.jsonl"],
             "chunk": [self.workspace / "train_chunks.jsonl"],
             "dedup": [self.workspace / "train_chunks_dedup.jsonl"],
@@ -3074,8 +3202,10 @@ class DataCurationPipeline:
             self.workspace / "train_chunks_dedup.jsonl",
             self.workspace / "train_chunks.jsonl",
             self.workspace / "extracted_text.jsonl",
-            self.workspace / "transcribed_text.jsonl",
         ]
+        transcribed = self._resolve_transcribed_dataset()
+        if transcribed:
+            candidates.append(transcribed)
         for path in candidates:
             if path.exists():
                 return path
@@ -3378,6 +3508,7 @@ class DataCurationPipeline:
             "dropped_long",
             "dropped_duplicate",
             "dropped_language",
+            "dropped_keyword",
         ]
         return {key: payload.get(key) for key in keys}
 
@@ -3416,25 +3547,37 @@ class DataCurationPipeline:
         return path.exists()
 
     def _merge_transcriptions(self) -> None:
-        transcribed_path = self.workspace / "transcribed_text.jsonl"
         extracted_path = self.workspace / "extracted_text.jsonl"
-        if not transcribed_path.exists():
+        transcribed_inputs = self._resolve_transcribed_inputs()
+        if not transcribed_inputs:
             return
         if not extracted_path.exists():
-            shutil.copyfile(transcribed_path, extracted_path)
+            with extracted_path.open("w", encoding="utf-8") as out:
+                for transcribed_path in transcribed_inputs:
+                    with transcribed_path.open("r", encoding="utf-8", errors="ignore") as inp:
+                        for line in inp:
+                            line = line.strip()
+                            if not line:
+                                continue
+                            out.write(line + "\n")
             return
 
-        with extracted_path.open("a", encoding="utf-8") as out, transcribed_path.open(
-            "r", encoding="utf-8"
-        ) as inp:
-            for line in inp:
-                line = line.strip()
-                if not line:
-                    continue
-                out.write(line + "\n")
+        with extracted_path.open("a", encoding="utf-8") as out:
+            for transcribed_path in transcribed_inputs:
+                with transcribed_path.open("r", encoding="utf-8", errors="ignore") as inp:
+                    for line in inp:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        out.write(line + "\n")
 
     @staticmethod
     def _count_jsonl(path: Path) -> int:
+        if path.is_dir():
+            total = 0
+            for candidate in sorted(path.glob("*.jsonl")):
+                total += DataCurationPipeline._count_jsonl(candidate)
+            return total
         count = 0
         with path.open("r", encoding="utf-8", errors="ignore") as handle:
             for line in handle:

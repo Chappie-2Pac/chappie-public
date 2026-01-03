@@ -36,7 +36,7 @@ def format_cpu_load_line() -> Optional[str]:
     if not load:
         return None
     one, five, fifteen = load
-    return f"CPU load: {one:.2f} {five:.2f} {fifteen:.2f}"
+    return f"CPU: {one:.2f} {five:.2f} {fifteen:.2f}"
 
 
 def format_memory_line() -> Optional[str]:

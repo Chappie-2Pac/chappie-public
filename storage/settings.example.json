@@ -36,8 +36,15 @@
   "jetson_target_root": "/home/chappie/chappie",
   "pipeline_defaults": {
     "mode": "lite",
+    "pipeline_source": "",
     "download_max_bytes": 52428800,
     "transcribe": false,
+    "performance_preset": "auto",
+    "performance_large_run_threshold": 200,
+    "quality": false,
+    "quality_keywords_from_dataset": false,
+    "quality_keyword_field": "keywords",
+    "quality_keyword_min_hits": 1,
     "teach_llm": false
   }
 }

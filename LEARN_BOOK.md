@@ -119,7 +119,7 @@ Understanding status (subjective): 94 / 100
 - `python scripts/run_chappie.py --mode artifacts --artifact-type execution_summary`
   - OK. At least one summary artifact found.
 - `python scripts/run_chappie.py --mode llm-pipeline --no-run-settings --pipeline-task "Smoke pipeline" --pipeline-source example_input --pipeline-allow "*.md" --pipeline-lite --pipeline-step scan --pipeline-step manifest --pipeline-step transcribe --pipeline-print-summary`
-  - OK. Only 1 file kept (md); transcribe produced `transcribed_text.jsonl` and `dataset_version.json`.
+  - OK. Only 1 file kept (md); transcribe produced `transcribed_text.jsonl` (or `transcribed_text/`) and `dataset_version.json`.
 - `python scripts/run_chappie.py --mode workflow --workflow-path workflows/examples/01_self_inspection.yaml --workflow-validate-only`
   - OK. YAML validated.
 - `python scripts/run_chappie.py --mode memory-query --memory-text "Chappie" --memory-limit 3`

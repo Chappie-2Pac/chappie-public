@@ -114,6 +114,16 @@ def parse_args() -> argparse.Namespace:
         help="Output JSONL for transcriptions",
     )
     parser.add_argument(
+        "--output-mode",
+        choices=["single", "per-file"],
+        default="single",
+        help="Output mode: single JSONL or per-file JSONL",
+    )
+    parser.add_argument(
+        "--output-dir",
+        help="Directory for per-file output (default: <output>/transcribed_text)",
+    )
+    parser.add_argument(
         "--engine",
         choices=["auto", "faster-whisper", "whisper", "vosk"],
         default="auto",
@@ -751,6 +761,39 @@ def _render_pdf_placeholders(images: List[Dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def _safe_output_name(path: Path) -> str:
+    stem = path.stem or path.name or "source"
+    safe = "".join(ch if (ch.isalnum() or ch in {"-", "_"}) else "_" for ch in stem).strip("_")
+    if not safe:
+        safe = "source"
+    digest = hashlib.sha1(str(path).encode("utf-8")).hexdigest()[:12]
+    return f"{safe}_{digest}.jsonl"
+
+
+def _split_text(text: str, max_chars: int) -> List[str]:
+    if max_chars <= 0 or len(text) <= max_chars:
+        return [text]
+    chunks: List[str] = []
+    cursor = 0
+    length = len(text)
+    while cursor < length:
+        end = min(cursor + max_chars, length)
+        if end < length:
+            window_start = max(cursor, end - 200)
+            cut = text.rfind("\n", window_start, end)
+            if cut == -1:
+                cut = text.rfind(" ", window_start, end)
+            if cut > cursor:
+                end = cut
+        chunk = text[cursor:end].strip()
+        if chunk:
+            chunks.append(chunk)
+        cursor = end
+        while cursor < length and text[cursor].isspace():
+            cursor += 1
+    return chunks or [text]
+
+
 def main() -> None:
     args = parse_args()
     if args.ocr_tessdata_prefix:
@@ -760,8 +803,17 @@ def main() -> None:
     if not input_path.exists():
         raise FileNotFoundError(input_path)
 
+    output_mode = args.output_mode
+    output_dir: Optional[Path] = None
+    if output_mode == "per-file":
+        if args.output_dir:
+            output_dir = Path(args.output_dir).expanduser()
+        else:
+            output_dir = output_path.parent / "transcribed_text"
+        output_dir.mkdir(parents=True, exist_ok=True)
+
     processed_paths = set()
-    if args.resume and output_path.exists():
+    if output_mode == "single" and args.resume and output_path.exists():
         for item in load_jsonl(output_path):
             path = item.get("path")
             if path:
@@ -796,11 +848,12 @@ def main() -> None:
             )
         return transcribers[key]
 
-    mode = "a" if args.resume and output_path.exists() else "w"
     written = 0
     skipped = 0
 
-    with output_path.open(mode, encoding="utf-8") as out:
+    mode = "a" if args.resume and output_mode == "single" and output_path.exists() else "w"
+    output_handle = output_path.open(mode, encoding="utf-8") if output_mode == "single" else None
+    try:
         for item in load_jsonl(input_path):
             raw_path = item.get("path") or ""
             path = Path(raw_path)
@@ -809,6 +862,12 @@ def main() -> None:
                 continue
             if str(path) in processed_paths:
                 continue
+
+            per_file_path: Optional[Path] = None
+            if output_mode == "per-file" and output_dir:
+                per_file_path = output_dir / _safe_output_name(path)
+                if args.resume and per_file_path.exists():
+                    continue
 
             ext = path.suffix.lower()
             text: Optional[str] = None
@@ -891,35 +950,56 @@ def main() -> None:
             base_text = (text or "").strip()
             if not base_text and not images:
                 continue
-            if args.max_chars > 0 and base_text and len(base_text) > args.max_chars:
-                base_text = base_text[: args.max_chars]
             placeholder_block = _render_pdf_placeholders(images)
             if placeholder_block:
-                text = f"{base_text}\n\n{placeholder_block}" if base_text else placeholder_block
-            else:
-                text = base_text
+                base_text = f"{base_text}\n\n{placeholder_block}" if base_text else placeholder_block
             if images and not entry_type:
                 entry_type = "pdf_images"
 
-            record = {
+            chunks = _split_text(base_text, args.max_chars)
+            chunk_total = len(chunks)
+            source_id = hashlib.sha1(str(path).encode("utf-8")).hexdigest()[:12]
+
+            record_base = {
                 "name": item.get("name", path.name),
                 "path": str(path),
                 "type": entry_type,
-                "text": text,
                 "language": language_hint,
                 "detected_language": detected_language,
                 "engine": engine,
                 "model": model,
+                "source_id": source_id,
             }
             if images:
-                record["images"] = images
-                record["image_dir"] = str(Path(images[0]["path"]).parent)
-            out.write(json.dumps(record, ensure_ascii=False) + "\n")
-            written += 1
+                record_base["images"] = images
+                record_base["image_dir"] = str(Path(images[0]["path"]).parent)
+
+            target_handle = output_handle
+            if output_mode == "per-file" and per_file_path:
+                target_handle = per_file_path.open("w", encoding="utf-8")
+
+            try:
+                for idx, chunk in enumerate(chunks, start=1):
+                    record = dict(record_base)
+                    record["text"] = chunk
+                    if chunk_total > 1:
+                        record["chunk_index"] = idx
+                        record["chunk_total"] = chunk_total
+                    target_handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+                    written += 1
+            finally:
+                if output_mode == "per-file" and per_file_path and target_handle:
+                    target_handle.close()
+    finally:
+        if output_handle:
+            output_handle.close()
 
     print(f"Transcriptions written: {written}")
     print(f"Skipped items: {skipped}")
-    print(f"Output: {output_path.resolve()}")
+    if output_mode == "per-file" and output_dir:
+        print(f"Output dir: {output_dir.resolve()}")
+    else:
+        print(f"Output: {output_path.resolve()}")
 
 
 if __name__ == "__main__":

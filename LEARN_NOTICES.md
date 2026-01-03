@@ -212,6 +212,22 @@ tests (new/changed in chappie-work):
 - Test gating:
   - custom-llm-lab/data_curator/test_generate.py skips unless CHAPPIE_RUN_CUSTOM_LLM_LAB_TESTS=1 is set.
 
+- Transcribe output split + performance preset:
+  - scripts/transcribe_media.py supports per-file output mode and splits long text into chunks.
+  - workflows/data_curation_pipeline.py selects per-file output for max-performance/auto large runs and handles dirs.
+  - settings add pipeline_defaults.performance_preset and performance_large_run_threshold; CLI + assistant wizard wired.
+
+- Quality gate keywords:
+  - scripts/quality_gate.py can filter using dataset-provided keywords (keywords field, min hits configurable).
+  - run_chappie + pipeline spec can enable dataset keyword filtering for quality runs.
+  - scripts/add_dataset_keywords.py can inject keyword lists into JSONL datasets.
+  - pipeline defaults now support pipeline_source for repeatable local runs.
+
+- Task visibility:
+  - TaskManager persists tasks to storage/tasks/tasks.json and CLI can follow logs via task follow <id>.
+  - Task IDs now auto-skip existing task_*.log files to avoid overwriting logs.
+  - Sidebar CPU line now uses CPU: prefix for alignment with RAM/GPU.
+
 - Booster web search gating:
   - interfaces/llm_booster.py now enforces Access Guard + network policy before SearxNG fetch.
 

@@ -21,6 +21,22 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-chars", type=int, default=4000, help="Max characters")
     parser.add_argument("--lang", help="Comma-separated language filter (langdetect)")
     parser.add_argument(
+        "--keywords-from-dataset",
+        action="store_true",
+        help="Use dataset-provided keywords field for filtering",
+    )
+    parser.add_argument(
+        "--keyword-field",
+        default="keywords",
+        help="Field name for dataset keywords (default: keywords)",
+    )
+    parser.add_argument(
+        "--keyword-min-hits",
+        type=int,
+        default=1,
+        help="Minimum keyword hits required when keyword filtering is active",
+    )
+    parser.add_argument(
         "--no-dedup",
         action="store_true",
         help="Disable duplicate filtering",
@@ -56,6 +72,30 @@ def sha1(text: str) -> str:
     return hashlib.sha1(text.encode("utf-8")).hexdigest()
 
 
+def normalize_keywords(raw: object) -> list[str]:
+    if raw is None:
+        return []
+    if isinstance(raw, list):
+        values = raw
+    elif isinstance(raw, str):
+        values = raw.split(",")
+    else:
+        values = [raw]
+    keywords: list[str] = []
+    for value in values:
+        text = str(value).strip().lower()
+        if text:
+            keywords.append(text)
+    return keywords
+
+
+def count_keyword_hits(text: str, keywords: list[str]) -> int:
+    if not text or not keywords:
+        return 0
+    lowered = text.lower()
+    return sum(1 for keyword in keywords if keyword in lowered)
+
+
 def main() -> None:
     args = parse_args()
     input_path = Path(args.input)
@@ -86,8 +126,14 @@ def main() -> None:
         "dropped_long": 0,
         "dropped_duplicate": 0,
         "dropped_language": 0,
+        "dropped_keyword": 0,
         "language_counts": {},
         "langdetect_available": bool(detect_lang),
+        "keywords_from_dataset": bool(args.keywords_from_dataset),
+        "keyword_field": args.keyword_field if args.keywords_from_dataset else None,
+        "keyword_min_hits": args.keyword_min_hits if args.keywords_from_dataset else None,
+        "keyword_records": 0,
+        "keyword_missing": 0,
     }
 
     with output_path.open("w", encoding="utf-8") as out:
@@ -112,6 +158,17 @@ def main() -> None:
                     stats["dropped_duplicate"] += 1
                     continue
                 seen_hashes.add(digest)
+
+            if args.keywords_from_dataset and args.keyword_min_hits > 0:
+                keywords = normalize_keywords(item.get(args.keyword_field))
+                if keywords:
+                    stats["keyword_records"] += 1
+                    hits = count_keyword_hits(text, keywords)
+                    if hits < args.keyword_min_hits:
+                        stats["dropped_keyword"] += 1
+                        continue
+                else:
+                    stats["keyword_missing"] += 1
 
             if detect_lang:
                 try:

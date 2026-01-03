@@ -17,6 +17,7 @@ WORKFLOW_DEFAULTS: Dict[str, Any] = {
 
 PIPELINE_DEFAULTS: Dict[str, Any] = {
     "mode": "lite",
+    "pipeline_source": "",
     "search_score_mode": "rank",
     "search_score_min": 0.0,
     "search_score_top_k": 0,
@@ -43,10 +44,15 @@ PIPELINE_DEFAULTS: Dict[str, Any] = {
     "transcribe_ocr_lang": "eng",
     "transcribe_pdf_images": False,
     "transcribe_pdf_images_dir": "",
+    "performance_preset": "auto",
+    "performance_large_run_threshold": 200,
     "quality": False,
     "quality_min_chars": 200,
     "quality_max_chars": 4000,
     "quality_lang": "",
+    "quality_keywords_from_dataset": False,
+    "quality_keyword_field": "keywords",
+    "quality_keyword_min_hits": 1,
     "evaluate": False,
     "eval_max_records": None,
     "train_stub": False,

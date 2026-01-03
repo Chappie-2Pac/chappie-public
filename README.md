@@ -142,6 +142,10 @@ python scripts/run_chappie.py --mode llm-pipeline \
   --pipeline-transcribe-pdf-images
 ```
 
+Performance preset:
+- `--pipeline-performance-preset auto` (auto switches large transcribe runs to per-file output).
+- `--pipeline-performance-large-threshold 200` overrides the record threshold.
+
 Download cap:
 - `--pipeline-download-max-bytes 0` disables the per-file cap (unlimited).
 - Default can be set in `storage/settings.json` (`pipeline_defaults.download_max_bytes`).

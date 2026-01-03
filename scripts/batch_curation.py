@@ -482,6 +482,11 @@ def _append_skip_list(path: Path, sources: set[str]) -> None:
 
 
 def _count_jsonl(path: Path) -> int:
+    if path.is_dir():
+        total = 0
+        for candidate in sorted(path.glob("*.jsonl")):
+            total += _count_jsonl(candidate)
+        return total
     count = 0
     with path.open("r", encoding="utf-8", errors="ignore") as handle:
         for line in handle:
@@ -1100,6 +1105,9 @@ def main() -> None:
             workspace = Path("storage") / "pipelines" / pipeline_run_id
             print(f"[Batch] Pipeline workspace: {workspace}")
             transcribed_path = workspace / "transcribed_text.jsonl"
+            transcribed_dir = workspace / "transcribed_text"
+            if not transcribed_path.exists() and transcribed_dir.exists():
+                transcribed_path = transcribed_dir
             teaching_units_path = workspace / "teaching_units.jsonl"
             training_ready_path = workspace / "training_ready_units.jsonl"
             if transcribed_path.exists():

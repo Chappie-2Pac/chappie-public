@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import os
+import re
 import signal
 import subprocess
 import threading
@@ -24,7 +26,20 @@ class TaskRecord:
 
     def summary(self) -> str:
         runtime = int(time.time() - self.started_at)
-        return f"{self.task_id} {self.status} {self.label} ({runtime}s)"
+        return f"{self.task_id} {self.status} pid={self.pid} {self.label} ({runtime}s)"
+
+    def to_dict(self) -> Dict[str, object]:
+        return {
+            "task_id": self.task_id,
+            "label": self.label,
+            "command": list(self.command),
+            "pid": self.pid,
+            "log_path": str(self.log_path),
+            "started_at": self.started_at,
+            "status": self.status,
+            "return_code": self.return_code,
+            "ended_at": self.ended_at,
+        }
 
 
 class TaskManager:
@@ -33,19 +48,21 @@ class TaskManager:
         *,
         log_dir: Path,
         on_update: Optional[Callable[[List[TaskRecord]], None]] = None,
+        state_path: Optional[Path] = None,
     ) -> None:
         self.log_dir = log_dir
         self.on_update = on_update
+        self.state_path = state_path or (log_dir / "tasks.json")
         self._tasks: Dict[str, TaskRecord] = {}
         self._processes: Dict[str, subprocess.Popen] = {}
         self._counter = 0
         self._lock = threading.Lock()
+        self._load_state()
+        self._sync_counter_with_logs()
 
     def start_task(self, command: List[str], *, label: str) -> TaskRecord:
-        with self._lock:
-            self._counter += 1
-            task_id = f"task_{self._counter:03d}"
         self.log_dir.mkdir(parents=True, exist_ok=True)
+        task_id = self._next_task_id()
         log_path = self.log_dir / f"{task_id}.log"
         log_handle = log_path.open("w", encoding="utf-8")
         process = subprocess.Popen(
@@ -66,6 +83,7 @@ class TaskManager:
         with self._lock:
             self._tasks[task_id] = record
             self._processes[task_id] = process
+        self._save_state()
         self._notify()
         watcher = threading.Thread(
             target=self._watch_task,
@@ -76,8 +94,13 @@ class TaskManager:
         return record
 
     def list_tasks(self) -> List[TaskRecord]:
+        self._refresh_detached_tasks()
         with self._lock:
             return sorted(self._tasks.values(), key=lambda item: item.started_at)
+
+    def get_task(self, task_id: str) -> Optional[TaskRecord]:
+        with self._lock:
+            return self._tasks.get(task_id)
 
     def latest_running(self) -> Optional[TaskRecord]:
         tasks = [task for task in self.list_tasks() if task.status == "running"]
@@ -88,9 +111,12 @@ class TaskManager:
     def stop_task(self, task_id: str) -> bool:
         with self._lock:
             process = self._processes.get(task_id)
-        if not process or process.poll() is not None:
-            return False
-        return self._send_interrupt(process.pid)
+            record = self._tasks.get(task_id)
+        if process and process.poll() is None:
+            return self._send_interrupt(process.pid)
+        if record and record.status == "running":
+            return self._send_interrupt(record.pid)
+        return False
 
     def stop_latest(self) -> bool:
         latest = self.latest_running()
@@ -125,6 +151,7 @@ class TaskManager:
                 record.ended_at = time.time()
                 record.status = "completed" if return_code == 0 else "failed"
             self._processes.pop(task_id, None)
+        self._save_state()
         self._notify()
 
     def _notify(self) -> None:
@@ -135,6 +162,97 @@ class TaskManager:
         except Exception:
             return
 
+    def _save_state(self) -> None:
+        if not self.state_path:
+            return
+        with self._lock:
+            payload = [record.to_dict() for record in self._tasks.values()]
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = self.state_path.with_suffix(".tmp")
+        tmp_path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+        tmp_path.replace(self.state_path)
+
+    def _load_state(self) -> None:
+        if not self.state_path or not self.state_path.exists():
+            return
+        try:
+            payload = json.loads(self.state_path.read_text(encoding="utf-8"))
+        except Exception:
+            return
+        if not isinstance(payload, list):
+            return
+        now = time.time()
+        with self._lock:
+            for item in payload:
+                if not isinstance(item, dict):
+                    continue
+                task_id = str(item.get("task_id") or "").strip()
+                if not task_id:
+                    continue
+                record = TaskRecord(
+                    task_id=task_id,
+                    label=str(item.get("label") or ""),
+                    command=list(item.get("command") or []),
+                    pid=int(item.get("pid") or 0),
+                    log_path=Path(str(item.get("log_path") or "")),
+                    started_at=float(item.get("started_at") or now),
+                    status=str(item.get("status") or "running"),
+                    return_code=item.get("return_code"),
+                    ended_at=item.get("ended_at"),
+                )
+                if record.status == "running" and not self._pid_running(record.pid):
+                    record.status = "unknown"
+                    if record.ended_at is None:
+                        record.ended_at = now
+                self._tasks[task_id] = record
+                try:
+                    suffix = int(task_id.split("_")[-1])
+                except (ValueError, IndexError):
+                    continue
+                if suffix > self._counter:
+                    self._counter = suffix
+
+    def _sync_counter_with_logs(self) -> None:
+        if not self.log_dir.exists():
+            return
+        max_counter = self._counter
+        for path in self.log_dir.glob("task_*.log"):
+            match = re.match(r"task_(\d+)\.log$", path.name)
+            if not match:
+                continue
+            try:
+                value = int(match.group(1))
+            except ValueError:
+                continue
+            if value > max_counter:
+                max_counter = value
+        self._counter = max_counter
+
+    def _next_task_id(self) -> str:
+        with self._lock:
+            while True:
+                self._counter += 1
+                task_id = f"task_{self._counter:03d}"
+                log_path = self.log_dir / f"{task_id}.log"
+                if task_id not in self._tasks and not log_path.exists():
+                    return task_id
+
+    def _refresh_detached_tasks(self) -> None:
+        now = time.time()
+        updated = False
+        with self._lock:
+            for task_id, record in self._tasks.items():
+                if record.status != "running":
+                    continue
+                if task_id in self._processes:
+                    continue
+                if not self._pid_running(record.pid):
+                    record.status = "unknown"
+                    record.ended_at = record.ended_at or now
+                    updated = True
+        if updated:
+            self._save_state()
+
     def _send_interrupt(self, pid: int) -> bool:
         try:
             if os.name == "posix":
@@ -144,3 +262,13 @@ class TaskManager:
             return True
         except Exception:
             return False
+
+    @staticmethod
+    def _pid_running(pid: int) -> bool:
+        if pid <= 0:
+            return False
+        try:
+            os.kill(pid, 0)
+        except Exception:
+            return False
+        return True

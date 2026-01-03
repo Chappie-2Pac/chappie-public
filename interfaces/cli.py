@@ -3,6 +3,7 @@ import os
 import shutil
 import sys
 import subprocess
+import time
 from pathlib import Path
 from typing import Any, List, Optional
 
@@ -54,11 +55,12 @@ class ChappieCLI:
         self.last_error: Optional[str] = None
         self._shutdown_requested: bool = False
         self.interface_manager = interface_manager
+        self._completed_task_ids: set[str] = set()
         self.task_manager = TaskManager(
             log_dir=Path("storage") / "tasks",
             on_update=self._update_task_status,
+            state_path=Path("storage") / "tasks" / "tasks.json",
         )
-        self._completed_task_ids: set[str] = set()
 
     def run(self) -> str:
         """
@@ -526,13 +528,16 @@ class ChappieCLI:
         if action in {"log", "tail"} and len(parts) >= 3:
             self._show_task_log(parts[2])
             return
+        if action in {"follow", "f"} and len(parts) >= 3:
+            self._follow_task_log(parts[2])
+            return
         if action in {"stop", "kill"} and len(parts) >= 3:
             self._stop_task(parts[2])
             return
         if action in {"list"}:
             self._print_task_list()
             return
-        print("Usage: tasks | task log <id> | task stop <id>")
+        print("Usage: tasks | task log <id> | task follow <id> | task stop <id>")
 
     def _print_task_list(self) -> None:
         tasks = self.task_manager.list_tasks()
@@ -541,7 +546,11 @@ class ChappieCLI:
             return
         print("Tasks:")
         for task in tasks:
-            print(f"- {task.summary()}")
+            runtime = int(time.time() - task.started_at)
+            print(
+                f"- {task.task_id} {task.status} pid={task.pid} {task.label} "
+                f"({runtime}s) log={task.log_path}"
+            )
 
     def _show_task_log(self, task_id: str) -> None:
         text = self.task_manager.tail_log(task_id)
@@ -549,6 +558,33 @@ class ChappieCLI:
             print(f"[Task] No log found for {task_id}.")
             return
         print(text)
+
+    def _follow_task_log(self, task_id: str) -> None:
+        record = self.task_manager.get_task(task_id)
+        if not record:
+            print(f"[Task] Unknown task: {task_id}.")
+            return
+        if not record.log_path.exists():
+            print(f"[Task] No log found for {task_id}.")
+            return
+        print(f"[Task] Following {record.log_path} (Ctrl+C to stop).")
+        tail = self.task_manager.tail_log(task_id, lines=30)
+        if tail:
+            print(tail)
+        try:
+            with record.log_path.open("r", encoding="utf-8", errors="ignore") as handle:
+                handle.seek(0, os.SEEK_END)
+                while True:
+                    line = handle.readline()
+                    if line:
+                        print(line, end="")
+                        continue
+                    latest = self.task_manager.get_task(task_id)
+                    if latest and latest.status != "running":
+                        break
+                    time.sleep(0.3)
+        except KeyboardInterrupt:
+            print("\n[Task] Follow stopped.")
 
     def _stop_task(self, task_id: str) -> None:
         if self.task_manager.stop_task(task_id):
@@ -1479,6 +1515,9 @@ class ChappieCLI:
             quality_min = defaults.get("quality_min_chars", 200)
             quality_max = defaults.get("quality_max_chars", 4000)
             quality_lang = defaults.get("quality_lang") or ""
+            quality_keywords_from_dataset = bool(defaults.get("quality_keywords_from_dataset", False))
+            quality_keyword_field = defaults.get("quality_keyword_field") or "keywords"
+            quality_keyword_min_hits = defaults.get("quality_keyword_min_hits", 1)
             evaluate = bool(defaults.get("evaluate", False))
             eval_max = defaults.get("eval_max_records")
             train_stub = bool(defaults.get("train_stub", True))
@@ -1493,6 +1532,11 @@ class ChappieCLI:
             teach_max = defaults.get("teach_llm_max_tokens")
             rkc = bool(defaults.get("rkc", False))
             curriculum = bool(defaults.get("curriculum", True))
+            performance_preset = str(defaults.get("performance_preset", "auto") or "auto").lower()
+            if performance_preset not in {"balanced", "max-performance", "auto"}:
+                performance_preset = "auto"
+            performance_threshold = defaults.get("performance_large_run_threshold", 200)
+            pipeline_source = str(defaults.get("pipeline_source") or "").strip()
 
             if language == "de":
                 print("")
@@ -1518,7 +1562,13 @@ class ChappieCLI:
                 print(f"19) Teach Max Tokens: {self._format_optional_int(teach_max)}")
                 print(f"20) RKC Gate: {self._flag(rkc)}")
                 print(f"21) Curriculum: {self._flag(curriculum)}")
-                print("22) Zurueck")
+                print(f"22) Performance Preset: {performance_preset}")
+                print(f"23) Large Run Threshold: {self._format_optional_int(performance_threshold)}")
+                print(f"24) Quality Keywords (Dataset): {self._flag(quality_keywords_from_dataset)}")
+                print(f"25) Quality Keyword Field: {quality_keyword_field}")
+                print(f"26) Quality Keyword Min Hits: {self._format_optional_int(quality_keyword_min_hits)}")
+                print(f"27) Pipeline Quelle: {self._format_optional_str(pipeline_source)}")
+                print("28) Zurueck")
                 choice = input("> ").strip()
             else:
                 print("")
@@ -1544,7 +1594,13 @@ class ChappieCLI:
                 print(f"19) Teach max tokens: {self._format_optional_int(teach_max)}")
                 print(f"20) RKC gate: {self._flag(rkc)}")
                 print(f"21) Curriculum: {self._flag(curriculum)}")
-                print("22) Back")
+                print(f"22) Performance preset: {performance_preset}")
+                print(f"23) Large run threshold: {self._format_optional_int(performance_threshold)}")
+                print(f"24) Quality keywords (dataset): {self._flag(quality_keywords_from_dataset)}")
+                print(f"25) Quality keyword field: {quality_keyword_field}")
+                print(f"26) Quality keyword min hits: {self._format_optional_int(quality_keyword_min_hits)}")
+                print(f"27) Pipeline source: {self._format_optional_str(pipeline_source)}")
+                print("28) Back")
                 choice = input("> ").strip()
 
             if not choice:
@@ -1610,6 +1666,28 @@ class ChappieCLI:
             elif choice == "21":
                 defaults["curriculum"] = not curriculum
             elif choice == "22":
+                value = input("Performance preset (balanced/max-performance/auto): ").strip().lower()
+                if value in {"balanced", "max-performance", "auto"}:
+                    defaults["performance_preset"] = value
+            elif choice == "23":
+                value = input("Large run threshold (empty = 200): ").strip()
+                if value == "":
+                    defaults["performance_large_run_threshold"] = 200
+                elif value.isdigit():
+                    defaults["performance_large_run_threshold"] = int(value)
+            elif choice == "24":
+                defaults["quality_keywords_from_dataset"] = not quality_keywords_from_dataset
+            elif choice == "25":
+                value = input("Quality keyword field (empty = keywords): ").strip()
+                defaults["quality_keyword_field"] = value or "keywords"
+            elif choice == "26":
+                value = input("Quality keyword min hits (empty = 1): ").strip()
+                parsed = self._parse_optional_int(value)
+                defaults["quality_keyword_min_hits"] = 1 if parsed is None else parsed
+            elif choice == "27":
+                value = input("Pipeline source (empty = none): ").strip()
+                defaults["pipeline_source"] = value
+            elif choice == "28":
                 break
 
         pending["pipeline_defaults"] = defaults

@@ -1121,6 +1121,22 @@ def parse_args() -> argparse.Namespace:
         help="Comma-separated language filter (requires langdetect)",
     )
     pipeline.add_argument(
+        "--pipeline-quality-keywords-from-dataset",
+        action="store_true",
+        help="Use dataset keywords for quality filtering",
+    )
+    pipeline.add_argument(
+        "--pipeline-quality-keyword-field",
+        default="keywords",
+        help="Dataset keyword field name (default: keywords)",
+    )
+    pipeline.add_argument(
+        "--pipeline-quality-keyword-min-hits",
+        type=int,
+        default=1,
+        help="Minimum keyword hits when using dataset keywords",
+    )
+    pipeline.add_argument(
         "--pipeline-evaluate",
         action="store_true",
         help="Generate evaluation report for training dataset",
@@ -1180,6 +1196,17 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=200_000,
         help="Max characters per transcription entry",
+    )
+    pipeline.add_argument(
+        "--pipeline-performance-preset",
+        choices=["balanced", "max-performance", "auto"],
+        default="auto",
+        help="Performance preset for large pipeline runs (default: auto)",
+    )
+    pipeline.add_argument(
+        "--pipeline-performance-large-threshold",
+        type=int,
+        help="Record threshold for auto max-performance (default from settings)",
     )
     pipeline.add_argument(
         "--pipeline-transcribe-ocr-pdf",
@@ -2156,6 +2183,10 @@ def _apply_pipeline_defaults(
         ocr_engine = str(defaults.get("transcribe_ocr_engine", "") or "").strip().lower()
         if ocr_engine:
             args.pipeline_transcribe_ocr_engine = ocr_engine
+    if force or not args.pipeline_source:
+        source = str(defaults.get("pipeline_source", "") or "").strip()
+        if source:
+            args.pipeline_source = [source]
     if force:
         args.pipeline_transcribe_pdf_images = bool(defaults.get("transcribe_pdf_images", False))
     elif not args.pipeline_transcribe_pdf_images:
@@ -2165,6 +2196,14 @@ def _apply_pipeline_defaults(
         pdf_dir = str(defaults.get("transcribe_pdf_images_dir", "") or "").strip()
         if force or pdf_dir:
             args.pipeline_transcribe_pdf_images_dir = pdf_dir
+    if force or args.pipeline_performance_preset == "auto":
+        preset = str(defaults.get("performance_preset", "") or "").strip().lower()
+        if preset in {"balanced", "max-performance", "auto"}:
+            args.pipeline_performance_preset = preset
+    if force or args.pipeline_performance_large_threshold is None:
+        threshold = defaults.get("performance_large_run_threshold")
+        if isinstance(threshold, int):
+            args.pipeline_performance_large_threshold = threshold
 
     if force:
         args.pipeline_quality = bool(defaults.get("quality", False))
@@ -2181,6 +2220,21 @@ def _apply_pipeline_defaults(
     if force or not args.pipeline_quality_lang:
         lang = str(defaults.get("quality_lang", "") or "").strip()
         args.pipeline_quality_lang = lang if (force or lang) else args.pipeline_quality_lang
+    if force:
+        args.pipeline_quality_keywords_from_dataset = bool(
+            defaults.get("quality_keywords_from_dataset", False)
+        )
+    elif not args.pipeline_quality_keywords_from_dataset:
+        if defaults.get("quality_keywords_from_dataset", False):
+            args.pipeline_quality_keywords_from_dataset = True
+    if force or args.pipeline_quality_keyword_field == "keywords":
+        field = str(defaults.get("quality_keyword_field", "") or "").strip()
+        if field:
+            args.pipeline_quality_keyword_field = field
+    if force or args.pipeline_quality_keyword_min_hits == 1:
+        min_hits = defaults.get("quality_keyword_min_hits")
+        if isinstance(min_hits, int):
+            args.pipeline_quality_keyword_min_hits = min_hits
 
     if force:
         args.pipeline_evaluate = bool(defaults.get("evaluate", False))
@@ -2258,10 +2312,12 @@ def _apply_pipeline_overrides(spec: PipelineSpec, overrides: Dict[str, Any]) -> 
 
 def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) -> None:
     mode = "full" if args.pipeline_full else "lite"
+    source_text = ", ".join(args.pipeline_source or [])
     lines = []
     if language == "de":
         lines.append("Pipeline-Settings (Run)")
         lines.append(f"- Mode: {mode}")
+        lines.append(f"- Source: {_format_optional_str(source_text)}")
         lines.append(
             f"- Search Score: mode={args.pipeline_search_score_mode} | "
             f"min={_format_optional_float(args.pipeline_search_score_min)} | "
@@ -2294,6 +2350,10 @@ def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) ->
             f"| lang={_format_optional_str(args.pipeline_transcribe_language)}"
         )
         lines.append(
+            f"- Performance: preset={args.pipeline_performance_preset} | "
+            f"large_threshold={_format_optional_int(args.pipeline_performance_large_threshold)}"
+        )
+        lines.append(
             f"- OCR PDFs: {_flag(bool(args.pipeline_transcribe_ocr_pdf))} | "
             f"engine={args.pipeline_transcribe_ocr_engine} | "
             f"ocr_lang={args.pipeline_transcribe_ocr_lang}"
@@ -2305,6 +2365,11 @@ def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) ->
         lines.append(
             f"- Quality: {_flag(bool(args.pipeline_quality))} | min={args.pipeline_quality_min_chars} "
             f"| max={args.pipeline_quality_max_chars} | lang={_format_optional_str(args.pipeline_quality_lang)}"
+        )
+        lines.append(
+            f"- Quality Keywords: {_flag(bool(args.pipeline_quality_keywords_from_dataset))} | "
+            f"field={_format_optional_str(args.pipeline_quality_keyword_field)} | "
+            f"min_hits={_format_optional_int(args.pipeline_quality_keyword_min_hits)}"
         )
         lines.append(
             f"- Evaluate: {_flag(bool(args.pipeline_evaluate))} | "
@@ -2324,6 +2389,7 @@ def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) ->
     else:
         lines.append("Pipeline settings (run)")
         lines.append(f"- Mode: {mode}")
+        lines.append(f"- Source: {_format_optional_str(source_text)}")
         lines.append(
             f"- Search score: mode={args.pipeline_search_score_mode} | "
             f"min={_format_optional_float(args.pipeline_search_score_min)} | "
@@ -2356,6 +2422,10 @@ def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) ->
             f"| lang={_format_optional_str(args.pipeline_transcribe_language)}"
         )
         lines.append(
+            f"- Performance: preset={args.pipeline_performance_preset} | "
+            f"large_threshold={_format_optional_int(args.pipeline_performance_large_threshold)}"
+        )
+        lines.append(
             f"- OCR PDFs: {_flag(bool(args.pipeline_transcribe_ocr_pdf))} | "
             f"engine={args.pipeline_transcribe_ocr_engine} | "
             f"ocr_lang={args.pipeline_transcribe_ocr_lang}"
@@ -2367,6 +2437,11 @@ def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) ->
         lines.append(
             f"- Quality: {_flag(bool(args.pipeline_quality))} | min={args.pipeline_quality_min_chars} "
             f"| max={args.pipeline_quality_max_chars} | lang={_format_optional_str(args.pipeline_quality_lang)}"
+        )
+        lines.append(
+            f"- Quality keywords: {_flag(bool(args.pipeline_quality_keywords_from_dataset))} | "
+            f"field={_format_optional_str(args.pipeline_quality_keyword_field)} | "
+            f"min_hits={_format_optional_int(args.pipeline_quality_keyword_min_hits)}"
         )
         lines.append(
             f"- Evaluate: {_flag(bool(args.pipeline_evaluate))} | "
@@ -2418,6 +2493,7 @@ def _edit_pipeline_defaults(defaults: Dict[str, Any], language: str) -> Dict[str
         if download_cache_mode not in {"off", "bridge", "cache"}:
             download_cache_mode = "off"
         download_cache_dir = pending.get("download_cache_dir") or ""
+        pipeline_source = str(pending.get("pipeline_source") or "").strip()
         transcribe = bool(pending.get("transcribe", False))
         transcribe_engine = str(pending.get("transcribe_engine", "auto") or "auto").lower()
         transcribe_device = str(pending.get("transcribe_device", "auto") or "auto").lower()
@@ -2429,10 +2505,19 @@ def _edit_pipeline_defaults(defaults: Dict[str, Any], language: str) -> Dict[str
         transcribe_ocr_lang = pending.get("transcribe_ocr_lang", "eng") or "eng"
         transcribe_pdf_images = bool(pending.get("transcribe_pdf_images", False))
         transcribe_pdf_images_dir = pending.get("transcribe_pdf_images_dir") or ""
+        performance_preset = str(pending.get("performance_preset", "auto") or "auto").lower()
+        if performance_preset not in {"balanced", "max-performance", "auto"}:
+            performance_preset = "auto"
+        performance_threshold = pending.get("performance_large_run_threshold", 200)
         quality = bool(pending.get("quality", True))
         quality_min = pending.get("quality_min_chars", 200)
         quality_max = pending.get("quality_max_chars", 4000)
         quality_lang = pending.get("quality_lang") or ""
+        quality_keywords_from_dataset = bool(pending.get("quality_keywords_from_dataset", False))
+        quality_keyword_field = str(pending.get("quality_keyword_field") or "keywords").strip()
+        if not quality_keyword_field:
+            quality_keyword_field = "keywords"
+        quality_keyword_min_hits = pending.get("quality_keyword_min_hits", 1)
         evaluate = bool(pending.get("evaluate", False))
         eval_max = pending.get("eval_max_records")
         train_stub = bool(pending.get("train_stub", True))
@@ -2486,7 +2571,13 @@ def _edit_pipeline_defaults(defaults: Dict[str, Any], language: str) -> Dict[str
             print(f"33) Upload Limit KB/s: {_format_optional_int(download_upload_kbps)}")
             print(f"34) Download Cache Mode: {download_cache_mode}")
             print(f"35) Download Cache Dir: {_format_optional_str(download_cache_dir)}")
-            print("36) Zurueck")
+            print(f"36) Performance Preset: {performance_preset}")
+            print(f"37) Large Run Threshold: {_format_optional_int(performance_threshold)}")
+            print(f"38) Quality Keywords (Dataset): {_flag(quality_keywords_from_dataset)}")
+            print(f"39) Quality Keyword Field: {quality_keyword_field}")
+            print(f"40) Quality Keyword Min Hits: {_format_optional_int(quality_keyword_min_hits)}")
+            print(f"41) Pipeline Quelle: {_format_optional_str(pipeline_source)}")
+            print("42) Zurueck")
             choice = input("> ").strip()
         else:
             print("")
@@ -2526,7 +2617,13 @@ def _edit_pipeline_defaults(defaults: Dict[str, Any], language: str) -> Dict[str
             print(f"33) Upload limit KB/s: {_format_optional_int(download_upload_kbps)}")
             print(f"34) Download cache mode: {download_cache_mode}")
             print(f"35) Download cache dir: {_format_optional_str(download_cache_dir)}")
-            print("36) Back")
+            print(f"36) Performance preset: {performance_preset}")
+            print(f"37) Large run threshold: {_format_optional_int(performance_threshold)}")
+            print(f"38) Quality keywords (dataset): {_flag(quality_keywords_from_dataset)}")
+            print(f"39) Quality keyword field: {quality_keyword_field}")
+            print(f"40) Quality keyword min hits: {_format_optional_int(quality_keyword_min_hits)}")
+            print(f"41) Pipeline source: {_format_optional_str(pipeline_source)}")
+            print("42) Back")
             choice = input("> ").strip()
 
         if not choice:
@@ -2667,6 +2764,27 @@ def _edit_pipeline_defaults(defaults: Dict[str, Any], language: str) -> Dict[str
             value = input("Download cache dir (empty = default): ").strip()
             pending["download_cache_dir"] = value
         elif choice == "36":
+            value = input("Performance preset (balanced/max-performance/auto): ").strip().lower()
+            if value in {"balanced", "max-performance", "auto"}:
+                pending["performance_preset"] = value
+        elif choice == "37":
+            value = input("Large run threshold (empty = 200): ").strip()
+            if value == "":
+                pending["performance_large_run_threshold"] = 200
+            elif value.isdigit():
+                pending["performance_large_run_threshold"] = int(value)
+        elif choice == "38":
+            pending["quality_keywords_from_dataset"] = not quality_keywords_from_dataset
+        elif choice == "39":
+            value = input("Quality keyword field (empty = keywords): ").strip()
+            pending["quality_keyword_field"] = value or "keywords"
+        elif choice == "40":
+            value = input("Quality keyword min hits (empty = 1): ").strip()
+            pending["quality_keyword_min_hits"] = int(value) if value.isdigit() else 1
+        elif choice == "41":
+            value = input("Pipeline source (empty = none): ").strip()
+            pending["pipeline_source"] = value
+        elif choice == "42":
             break
     return pending
 
@@ -2956,6 +3074,9 @@ def _run_llm_pipeline(
     spec.quality_min_chars = args.pipeline_quality_min_chars
     spec.quality_max_chars = args.pipeline_quality_max_chars
     spec.quality_lang = args.pipeline_quality_lang
+    spec.quality_keywords_from_dataset = args.pipeline_quality_keywords_from_dataset
+    spec.quality_keyword_field = args.pipeline_quality_keyword_field
+    spec.quality_keyword_min_hits = args.pipeline_quality_keyword_min_hits
     spec.evaluation_enabled = args.pipeline_evaluate
     if args.pipeline_eval_max_records:
         spec.evaluation_max_records = args.pipeline_eval_max_records
@@ -2976,6 +3097,9 @@ def _run_llm_pipeline(
     spec.transcribe_pdf_images = args.pipeline_transcribe_pdf_images
     if args.pipeline_transcribe_pdf_images_dir:
         spec.transcribe_pdf_images_dir = Path(args.pipeline_transcribe_pdf_images_dir).expanduser()
+    spec.performance_preset = args.pipeline_performance_preset
+    if args.pipeline_performance_large_threshold is not None:
+        spec.performance_large_run_threshold = max(0, int(args.pipeline_performance_large_threshold))
     spec.locks_enabled = not args.pipeline_no_locks
     if args.pipeline_lock_wait is not None:
         spec.lock_wait_seconds = None if args.pipeline_lock_wait < 0 else args.pipeline_lock_wait

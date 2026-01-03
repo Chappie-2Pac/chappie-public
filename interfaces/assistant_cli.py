@@ -11,7 +11,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional
 
-from chappie_core.settings_store import SETTINGS_PATH, load_settings, parse_language_list
+from chappie_core.settings_store import (
+    SETTINGS_PATH,
+    get_pipeline_defaults,
+    load_settings,
+    parse_language_list,
+)
 from workflows.data_curation_pipeline import DataCurationPipeline, PipelineSpec
 from chappie_core.access_guard import ensure_access_guard
 
@@ -75,6 +80,31 @@ def _default_languages() -> List[str]:
     return parse_language_list(settings.get("model_languages"))
 
 
+def _default_performance_settings() -> tuple[str, int]:
+    settings = load_settings()
+    defaults = get_pipeline_defaults(settings)
+    preset = str(defaults.get("performance_preset", "auto") or "auto").lower()
+    if preset not in {"balanced", "max-performance", "auto"}:
+        preset = "auto"
+    threshold = defaults.get("performance_large_run_threshold", 200)
+    if not isinstance(threshold, int):
+        threshold = 200
+    return preset, threshold
+
+
+def _default_quality_keyword_settings() -> tuple[bool, str, int]:
+    settings = load_settings()
+    defaults = get_pipeline_defaults(settings)
+    enabled = bool(defaults.get("quality_keywords_from_dataset", False))
+    field = str(defaults.get("quality_keyword_field", "keywords") or "keywords").strip()
+    if not field:
+        field = "keywords"
+    min_hits = defaults.get("quality_keyword_min_hits", 1)
+    if not isinstance(min_hits, int):
+        min_hits = 1
+    return enabled, field, min_hits
+
+
 @dataclass
 class AssistantPlan:
     request: str
@@ -100,6 +130,11 @@ class AssistantPlan:
     transcribe_language_map: Optional[str] = None
     transcribe_ocr: bool = True
     quality_lang: Optional[str] = "de,en"
+    quality_keywords_from_dataset: bool = False
+    quality_keyword_field: str = "keywords"
+    quality_keyword_min_hits: int = 1
+    performance_preset: str = "auto"
+    performance_large_run_threshold: int = 200
     training_script: Optional[Path] = None
     training_model_id: Optional[str] = None
     auto_verify: bool = True
@@ -131,6 +166,11 @@ class HarvestPlan:
     transcribe_ocr: bool = True
     transcribe_pdf_images: bool = False
     quality_lang: Optional[str] = "de,en"
+    quality_keywords_from_dataset: bool = False
+    quality_keyword_field: str = "keywords"
+    quality_keyword_min_hits: int = 1
+    performance_preset: str = "auto"
+    performance_large_run_threshold: int = 200
     rkc_enabled: bool = True
     rkc_require_human_review: bool = False
 
@@ -406,6 +446,13 @@ def infer_plan_from_request(text: str) -> AssistantPlan:
         topics=topics,
         include_internet=include_internet,
     )
+    preset, threshold = _default_performance_settings()
+    plan.performance_preset = preset
+    plan.performance_large_run_threshold = threshold
+    kw_enabled, kw_field, kw_min_hits = _default_quality_keyword_settings()
+    plan.quality_keywords_from_dataset = kw_enabled
+    plan.quality_keyword_field = kw_field
+    plan.quality_keyword_min_hits = kw_min_hits
     if _request_disables_stt(text):
         plan.transcribe_media = False
         plan.allow_patterns = _remove_media_patterns(plan.allow_patterns)
@@ -509,6 +556,28 @@ def interactive_plan(request: Optional[str]) -> AssistantPlan:
     if plan.transcribe_ocr and not shutil.which("ocrmypdf"):
         if confirm("ocrmypdf fehlt. OCR fuer PDFs deaktivieren?", True):
             plan.transcribe_ocr = False
+
+    if wizard_settings.get("advanced_mode", False):
+        preset = _prompt_with_recommendation(
+            "Performance Preset (auto/balanced/max-performance)",
+            plan.performance_preset,
+            help_text="Steuert Transcribe-Ausgabe (auto = per-file bei grossen Runs).",
+            recommendations=recommendations,
+            wizard_settings=wizard_settings,
+            key="performance_preset",
+        ).lower()
+        if preset in {"auto", "balanced", "max-performance"}:
+            plan.performance_preset = preset
+        threshold = _prompt_with_recommendation(
+            "Large Run Threshold (records)",
+            str(plan.performance_large_run_threshold),
+            help_text="Schwellwert fuer auto->max-performance (Anzahl Eintraege).",
+            recommendations=recommendations,
+            wizard_settings=wizard_settings,
+            key="performance_threshold",
+        )
+        if threshold.isdigit():
+            plan.performance_large_run_threshold = int(threshold)
 
     plan.use_inbox = _confirm_with_recommendation(
         "Inbox-Staging verwenden",
@@ -661,6 +730,13 @@ def interactive_harvest_plan() -> HarvestPlan:
         search_terms = [task]
 
     plan = HarvestPlan(task=task, topics=merged_topics, search_terms=search_terms)
+    preset, threshold = _default_performance_settings()
+    plan.performance_preset = preset
+    plan.performance_large_run_threshold = threshold
+    kw_enabled, kw_field, kw_min_hits = _default_quality_keyword_settings()
+    plan.quality_keywords_from_dataset = kw_enabled
+    plan.quality_keyword_field = kw_field
+    plan.quality_keyword_min_hits = kw_min_hits
     plan.use_full_pipeline = _confirm_with_recommendation(
         "Full Pipeline verwenden",
         full_available,
@@ -731,6 +807,28 @@ def interactive_harvest_plan() -> HarvestPlan:
         wizard_settings=wizard_settings,
         key="transcribe_pdf_images",
     )
+
+    if wizard_settings.get("advanced_mode", False):
+        preset = _prompt_with_recommendation(
+            "Performance Preset (auto/balanced/max-performance)",
+            plan.performance_preset,
+            help_text="Steuert Transcribe-Ausgabe (auto = per-file bei grossen Runs).",
+            recommendations=recommendations,
+            wizard_settings=wizard_settings,
+            key="performance_preset",
+        ).lower()
+        if preset in {"auto", "balanced", "max-performance"}:
+            plan.performance_preset = preset
+        threshold = _prompt_with_recommendation(
+            "Large Run Threshold (records)",
+            str(plan.performance_large_run_threshold),
+            help_text="Schwellwert fuer auto->max-performance (Anzahl Eintraege).",
+            recommendations=recommendations,
+            wizard_settings=wizard_settings,
+            key="performance_threshold",
+        )
+        if threshold.isdigit():
+            plan.performance_large_run_threshold = int(threshold)
 
     provider = _prompt_with_recommendation(
         "Search-Provider (searxng/duckduckgo/qbittorrent)",
@@ -863,6 +961,14 @@ def print_harvest_plan(plan: HarvestPlan) -> None:
     print(f"  Transcribe media: {plan.transcribe_media}")
     print(f"  OCR PDFs: {plan.transcribe_ocr}")
     print(f"  PDF images: {plan.transcribe_pdf_images}")
+    print(
+        f"  Performance preset: {plan.performance_preset} "
+        f"(threshold {plan.performance_large_run_threshold})"
+    )
+    print(
+        f"  Quality keywords: {plan.quality_keywords_from_dataset} "
+        f"(field {plan.quality_keyword_field}, min hits {plan.quality_keyword_min_hits})"
+    )
     print(f"  RKC gate: {plan.rkc_enabled}")
     print(f"  Auto-verify: {plan.auto_verify}")
 
@@ -898,8 +1004,13 @@ def run_harvest_pipeline(plan: HarvestPlan) -> Optional[dict]:
     spec.transcribe_language_map = plan.transcribe_language_map
     spec.transcribe_ocr_pdf = plan.transcribe_ocr
     spec.transcribe_pdf_images = plan.transcribe_pdf_images
+    spec.performance_preset = plan.performance_preset
+    spec.performance_large_run_threshold = plan.performance_large_run_threshold
     spec.quality_enabled = True
     spec.quality_lang = plan.quality_lang
+    spec.quality_keywords_from_dataset = plan.quality_keywords_from_dataset
+    spec.quality_keyword_field = plan.quality_keyword_field
+    spec.quality_keyword_min_hits = plan.quality_keyword_min_hits
     spec.evaluation_enabled = True
     spec.rkc_enabled = plan.rkc_enabled
     spec.rkc_require_human_review = plan.rkc_require_human_review
@@ -939,7 +1050,15 @@ def print_plan(plan: AssistantPlan) -> None:
     if plan.transcribe_language_map:
         print(f"  Language map: {plan.transcribe_language_map}")
     print(f"  OCR PDFs: {plan.transcribe_ocr}")
+    print(
+        f"  Performance preset: {plan.performance_preset} "
+        f"(threshold {plan.performance_large_run_threshold})"
+    )
     print(f"  Quality lang: {plan.quality_lang}")
+    print(
+        f"  Quality keywords: {plan.quality_keywords_from_dataset} "
+        f"(field {plan.quality_keyword_field}, min hits {plan.quality_keyword_min_hits})"
+    )
     print(f"  Training script: {plan.training_script or 'scripts/train_unsloth.py'}")
     if plan.training_model_id:
         print(f"  Training model id: {plan.training_model_id}")
@@ -1013,8 +1132,13 @@ def run_local_pipeline(plan: AssistantPlan, inbox_dir: Optional[Path]) -> dict:
     spec.transcribe_language_detect_seconds = 30
     spec.transcribe_ocr_pdf = plan.transcribe_ocr
     spec.transcribe_ocr_lang = "deu"
+    spec.performance_preset = plan.performance_preset
+    spec.performance_large_run_threshold = plan.performance_large_run_threshold
     spec.quality_enabled = True
     spec.quality_lang = plan.quality_lang
+    spec.quality_keywords_from_dataset = plan.quality_keywords_from_dataset
+    spec.quality_keyword_field = plan.quality_keyword_field
+    spec.quality_keyword_min_hits = plan.quality_keyword_min_hits
     spec.evaluation_enabled = True
     if spec.lite_mode and not spec.transcribe_enabled:
         spec.quality_enabled = False
@@ -1061,8 +1185,13 @@ def run_internet_pipeline(plan: AssistantPlan) -> Optional[dict]:
     spec.transcribe_auto_language = plan.transcribe_auto_language
     spec.transcribe_language_map = plan.transcribe_language_map
     spec.transcribe_ocr_pdf = plan.transcribe_ocr
+    spec.performance_preset = plan.performance_preset
+    spec.performance_large_run_threshold = plan.performance_large_run_threshold
     spec.quality_enabled = True
     spec.quality_lang = plan.quality_lang
+    spec.quality_keywords_from_dataset = plan.quality_keywords_from_dataset
+    spec.quality_keyword_field = plan.quality_keyword_field
+    spec.quality_keyword_min_hits = plan.quality_keyword_min_hits
     spec.evaluation_enabled = True
     if spec.lite_mode and not spec.transcribe_enabled:
         spec.quality_enabled = False

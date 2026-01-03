@@ -40,7 +40,7 @@ def render_onboarding(language: str = "en") -> str:
             "",
             "Tipp:",
             "- `help` zeigt alle Buchstaben-Shortcuts.",
-            "- `tasks` listet Hintergrund-Jobs.",
+            "- `tasks` listet Hintergrund-Jobs (`task follow <id>` zeigt Live-Log).",
         ]
     else:
         lines = [
@@ -54,7 +54,7 @@ def render_onboarding(language: str = "en") -> str:
             "",
             "Tip:",
             "- `help` shows all letter shortcuts.",
-            "- `tasks` lists background jobs.",
+            "- `tasks` lists background jobs (`task follow <id>` shows live logs).",
         ]
     return "\n".join(lines)
 
@@ -217,6 +217,9 @@ HELP_TOPICS: List[HelpTopic] = [
                     "Mit Transkription + OCR:",
                     "- --pipeline-transcribe --pipeline-transcribe-ocr-pdf",
                     "",
+                    "Performance (große Runs):",
+                    "- --pipeline-performance-preset auto (auto: per-file Transcribe-Ausgabe)",
+                    "",
                     "LLM-Refinement + Curriculum:",
                     "- --pipeline-teach-llm --pipeline-teach-llm-quantization 4bit --pipeline-curriculum",
                     "",
@@ -240,6 +243,9 @@ HELP_TOPICS: List[HelpTopic] = [
                     "",
                     "With transcription + OCR:",
                     "- --pipeline-transcribe --pipeline-transcribe-ocr-pdf",
+                    "",
+                    "Performance (large runs):",
+                    "- --pipeline-performance-preset auto (auto: per-file transcribe output)",
                     "",
                     "LLM refinement + curriculum:",
                     "- --pipeline-teach-llm --pipeline-teach-llm-quantization 4bit --pipeline-curriculum",

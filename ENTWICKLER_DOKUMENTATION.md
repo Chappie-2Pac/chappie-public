@@ -140,6 +140,7 @@ Artefakte in `storage/artifacts/`.
 Playbook: `CURATION_PLAYBOOK.md`.
 Run-Defaults (Workflow/Pipeline): `storage/settings.json` -> `workflow_defaults` / `pipeline_defaults`.
 Interaktive Runs zeigen Settings vor Start (`--no-run-settings` zum Ueberspringen).
+Pipeline-Quelle kann als Default gesetzt werden (`pipeline_defaults.pipeline_source`).
 Download-Cap:
 - `pipeline_defaults.download_max_bytes` (0 = unlimited) wirkt auf HTTP-Downloads und Magnet-Backends.
 
@@ -157,6 +158,11 @@ Transkription:
 - Text/HTML/JSON werden direkt gelesen (kein OCR/ASR noetig).
 - Auto-Language + Routing: `--pipeline-transcribe-auto-language` und
   `--pipeline-transcribe-language-map` (JSON Mapping).
+- Performance-Preset: `--pipeline-performance-preset` (balanced/max-performance/auto).
+  Auto nutzt per-file Transcribe-Ausgabe bei grossen Runs (Schwelle via
+  `--pipeline-performance-large-threshold`).
+- Per-file Output schreibt nach `transcribed_text/` und wird fuer Downstream in
+  `transcribed_text_merged.jsonl` zusammengefuehrt.
 
 Scan-Filter + Inbox:
 - Allow/Deny-Listen: `--pipeline-allow` / `--pipeline-deny` (oder File-Listen).
@@ -169,6 +175,9 @@ Review-Tool:
 
 Quality-Gate:
 - `scripts/quality_gate.py` fuer Filter + Statistik
+- Optional: Dataset-Keywords fuer Quality-Filter (z.B. `--pipeline-quality-keywords-from-dataset`,
+  Field via `--pipeline-quality-keyword-field`, Min-Hits via `--pipeline-quality-keyword-min-hits`).
+- Helper: `scripts/add_dataset_keywords.py` erzeugt Keyword-Listen fuer JSONL-Datasets.
 
 Dataset-Manifest:
 - `dataset_manifest.json` im Workspace, inkl. Hashes (Limit via `--pipeline-manifest-hash-limit`)

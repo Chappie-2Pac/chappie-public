@@ -347,6 +347,16 @@ python scripts/run_chappie.py --mode llm-pipeline \
   --pipeline-auto-verify \
   --pipeline-transcribe --pipeline-transcribe-ocr-pdf
 ```
+Performance-Preset (grosse Runs -> per-file Transcribe-Ausgabe):
+```
+python scripts/run_chappie.py --mode llm-pipeline \
+  --pipeline-task "Video Notes" \
+  --pipeline-source media/ \
+  --pipeline-auto-verify \
+  --pipeline-transcribe \
+  --pipeline-performance-preset auto \
+  --pipeline-performance-large-threshold 200
+```
 PDF-Bilder mit Platzhaltern:
 ```
 python scripts/run_chappie.py --mode llm-pipeline \
@@ -465,6 +475,14 @@ python scripts/review_classification.py --workspace storage/pipelines/<id>
 Quality-Gate:
 ```
 python scripts/run_chappie.py --mode llm-pipeline --pipeline-quality
+```
+Quality-Gate mit Datensatz-Keywords:
+```
+python scripts/add_dataset_keywords.py --input storage/pipelines/<id>/training_ready_units.jsonl --in-place
+python scripts/run_chappie.py --mode llm-pipeline --pipeline-quality \
+  --pipeline-quality-keywords-from-dataset \
+  --pipeline-quality-keyword-field keywords \
+  --pipeline-quality-keyword-min-hits 1
 ```
 Evaluation (Report):
 ```
