@@ -1,0 +1,43 @@
+{
+  "language": "de",
+  "model_languages": [
+    "de",
+    "en"
+  ],
+  "ui_preset": "balanced",
+  "advanced_mode": false,
+  "llm_front_enabled": false,
+  "llm_interface_mode": "deterministic",
+  "llm_interface_use_kb": false,
+  "llm_interface_kb_profile": "docs",
+  "llm_interface_kb_path": "storage/llm/knowledge_base.jsonl",
+  "boost_llm_strategy": "auto",
+  "boost_llm_provider": "transformers",
+  "boost_llm_model_id": "storage/models/<your-boost-model>",
+  "boost_llm_quantization": "4bit",
+  "boost_llm_max_gpu_memory_gb": 3.0,
+  "access_guard_enabled": true,
+  "access_guard_mode": "persistent",
+  "access_guard_passphrase_mode": "derived",
+  "access_guard_allow_rekey": false,
+  "network_policy_profile": "custom",
+  "network_policy": {
+    "allow_http": false,
+    "allow_https": true,
+    "allow_localhost": true,
+    "allow_private": false,
+    "allow_hosts": [],
+    "deny_hosts": []
+  },
+  "jetson_transport": "ssh",
+  "jetson_host": "",
+  "jetson_user": "",
+  "jetson_port": 22,
+  "jetson_target_root": "/home/chappie/chappie",
+  "pipeline_defaults": {
+    "mode": "lite",
+    "download_max_bytes": 52428800,
+    "transcribe": false,
+    "teach_llm": false
+  }
+}

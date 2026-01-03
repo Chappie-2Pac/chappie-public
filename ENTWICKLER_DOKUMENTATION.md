@@ -1,0 +1,219 @@
+# Entwickler-Dokumentation (Chappie)
+
+## Projektstruktur
+- `chappie_core/`: Core, Config, Constraints, Lifecycle, Model-Manager
+- `memory/`: STM/MTM/LTM, Memory-Manager, Persistence
+- `reasoning/`: Reasoning-Module, RKC-Logik
+- `interfaces/`: CLI, LLM-Adapter, STT/TTS Interfaces
+- `workflows/`: Workflow-Basis + RKC + Pipeline-Orchestrierung
+- `scripts/`: Einstiegspunkte und Tools
+- `tests/`: Pytest-Suite
+- `CHAPPIE_LOGIC.md`: Architektur + Modul-Zusammenspiel (kompakt + detailliert)
+
+## Entwicklungs-Setup
+```
+python -m venv .venv
+source .venv/bin/activate
+pip install -e .[dev]
+```
+
+Optional:
+```
+pip install -e .[llm,speech]
+```
+
+## Config Loader
+- JSON/YAML via `--config`
+- Env-Overrides mit `CHAPPIE__` und `__` als Trenner
+- YAML benoetigt PyYAML
+
+## Tests
+```
+pytest
+```
+Schnelllauf:
+```
+pytest tests/test_memory.py tests/test_reasoning.py
+```
+Interaktive Suite:
+```
+python scripts/test_suite.py
+```
+
+## Coding Style
+- Python 3.10+
+- Formatter: `black` (line-length 100)
+- Lint: `ruff` (E,F,I; E501 ignoriert)
+
+## Core-Designprinzipien
+- Keine Autonomie, keine externen Aktionen ohne User.
+- Constraints sind hart (siehe `chappie_core/constraints.py`).
+- Konfiguration ist immutable (nur Lesen).
+- Artefakte sind persistiert und nachvollziehbar.
+
+## Wichtige Komponenten
+### Core
+- `ChappieCore` initialisiert Config, Constraints, Memory, Interfaces.
+- `ExecutionPipeline` verbindet Constraints, Reasoning, Artefakte und Memory
+  (Contract: `CHAPPIE_EXECUTION_CONTRACT.md`).
+- Execution-Artefakte: `execution_plan`, `execution_summary` in `storage/artifacts/`.
+- `LifecycleManager` steuert Startup/Shutdown.
+- Profile: `chappie_core/profiles.py` (z.B. `jetson-orin-nano`)
+
+### Memory
+- `MemoryManager` orchestriert STM/MTM/LTM.
+- `MemoryRecord.metadata["rkc"]` speichert Curation-Entscheidungen.
+
+### Workflows
+Neue Workflows erben von `WorkflowBase` und implementieren `step()`.
+- `RKCCurationWorkflow`: minimaler Curation-Flow
+- `DataCurationPipeline`: Orchestrierung externer Curations-Skripte
+Lite-Mode kann jetzt Teaching-Units offline erzeugen:
+`scripts/build_teaching_units.py` (Markdown/TXT -> JSONL).
+Example-Workflows liegen in `workflows/examples/` und koennen per
+`python scripts/run_chappie.py --mode workflow` ausgefuehrt werden
+(PyYAML erforderlich). Unterstuetzte Actions im Runner:
+`analyze.structure`, `analyze.modules`, `analyze.architecture`,
+`analyze.subsystem`, `verify.constraints`, `document.generate`.
+Workflow-Artefakte werden zusaetzlich in `storage/artifacts/` registriert,
+Versionen unter `storage/artifacts/workflow_versions.json`.
+Validierung ohne Ausfuehrung: `python scripts/run_chappie.py --mode workflow --workflow-validate-only`.
+Pipeline Status/Resume:
+- `pipeline_manifest.json` wird pro Step gecheckpointet.
+- `pipeline_status.json` liefert Live-Snapshots (aktueller Step/Status).
+- Auto-Resume greift, wenn `--pipeline-run-id` ein Manifest hat (abschaltbar via `--pipeline-no-auto-resume`).
+
+### Interfaces
+- `llm_factory.build_llm()` erzeugt LLMs je nach `LLMConfig`.
+- `llama_cpp_llm.py` fuer GGUF/Jetson.
+- `tts_factory.build_tts()` erzeugt TTS-Backends (`piper`, `espeak`, `command`).
+- `chappie_core/llm_interface.py` stellt einen deterministischen Template-Flow bereit
+  (kein externes LLM; Logging via `human_summary.log`).
+
+### Security / Integrity
+- `chappie_core/access_guard.py` (Passphrase, derived Mode, Session/Persistent).
+- `chappie_core/access_guard_ca.py` (AG-CA: Certs + Trust + Revocation).
+- `chappie_core/network_policy.py` (URL/Host/Port Policy; blockt unsichere URLs).
+- `chappie_core/module_integrity.py` (Modul-Hash-Ledger + Verify/Restore).
+- `chappie_core/log_router.py` (Human/Security-Logs).
+
+### Todo Runner
+- `scripts/chappie_todo.py` fuehrt Task-Listen aus (parallel + GPU-aware).
+- Plan: `storage/todo/pipeline_todo.json`, Logs: `storage/todo/logs/`.
+
+### Jetson Deploy Tools
+- `scripts/jetson_deploy.py` erstellt Deploy-Plaene und synchronisiert per rsync/ssh.
+- Transport: `--transport local` erlaubt USB/Local Copy ohne SSH.
+- `scripts/hub_policy_check.py` prueft lokale Socket/Firewall-Policy fuer den Hub.
+
+### LLM Function Roadmap (current)
+- Deterministic layer: `chappie_core/llm_interface.py` (template-only, traceable).
+- Knowledge base: `chappie_core/llm_knowledge_base.py` (JSONL loader + search).
+- Training tool: `scripts/chappie_llm_train.py` (teaching_units.jsonl -> KB).
+- Next: RKC dictionary + templates for a deterministic chat layer (no model).
+- Optional hybrid: gated LLM augmentation (Access Guard scopes + network policy).
+
+### Custom Search Engine (design outline)
+- Ziel: unify Search-Provider (SearxNG, DuckDuckGo, qBittorrent, qBittorrent CLI, lokale Indizes).
+- Adapter-Layer: Provider liefern normalisierte Records (title/url/score/source/metadata).
+- Query-Expansion: Keywords aus RKC + Pipeline-Kontext + Teaching-Units.
+- Scoring: Term-Overlap, Source-Trust, Recency, Format-Quality, Dedup.
+- Cache: Pipeline-Workspace + optional global Cache (kein Netzwerk ohne Access Guard).
+
+Access Guard Recovery (kurz):
+- Rekey nach Code-Aenderungen: `CHAPPIE_ACCESS_REKEY=1` oder `access_guard_allow_rekey=true` (settings).
+- Bei Fingerprint-Mismatch: Access Guard faellt auf Session + Localhost-only zurueck.
+- Nach Rekey: Chappie neu starten, damit Netzpolicy wieder normal greift.
+- Security: Network-Policy + AG-CA Scopes (blockt unzul. Hosts/Ports).
+
+## Pipeline-Integration (Custom LLM Lab)
+Standard ist Lite-Mode ohne externes Repo. Fuer den vollen Ablauf:
+`python scripts/run_chappie.py --mode llm-pipeline --pipeline-full`.
+Optional laeuft die Pipeline gegen:
+`./custom-llm-lab/data_curator` (falls vorhanden), sonst `~/Downloads/custom-llm-lab/data_curator`.
+Voraussetzung fuer den externen Curator: `duckdb` im venv.
+Python 3.11 empfohlen (falls `datetime.UTC` verwendet wird).
+Sie erzeugt Outputs in `storage/pipelines/<run_id>/` und speichert
+Artefakte in `storage/artifacts/`.
+Playbook: `CURATION_PLAYBOOK.md`.
+Run-Defaults (Workflow/Pipeline): `storage/settings.json` -> `workflow_defaults` / `pipeline_defaults`.
+Interaktive Runs zeigen Settings vor Start (`--no-run-settings` zum Ueberspringen).
+Download-Cap:
+- `pipeline_defaults.download_max_bytes` (0 = unlimited) wirkt auf HTTP-Downloads und Magnet-Backends.
+
+Wichtige Schritte:
+- `scan` -> `classify` -> `verify` -> `build` -> `transcribe` -> `extract`
+- `chunk` -> `dedup` -> `teach` -> `init_db` -> `ingest_units` -> `export_ready`
+- optional `wrap` + `train`
+
+Transkription:
+- Script: `scripts/transcribe_media.py`
+- Engines: `whisper`, `faster-whisper`, `vosk`
+- Vosk braucht ein lokales Modell (`--pipeline-transcribe-model` oder `VOSK_MODEL_PATH`)
+- OCR fuer PDFs: `ocrmypdf` + tesseract
+- Optionaler GPU-OCR: `--pipeline-transcribe-ocr-engine easyocr` (benoetigt `easyocr` + `pdftoppm`)
+- Text/HTML/JSON werden direkt gelesen (kein OCR/ASR noetig).
+- Auto-Language + Routing: `--pipeline-transcribe-auto-language` und
+  `--pipeline-transcribe-language-map` (JSON Mapping).
+
+Scan-Filter + Inbox:
+- Allow/Deny-Listen: `--pipeline-allow` / `--pipeline-deny` (oder File-Listen).
+- Inbox-Only: `--pipeline-inbox <pfad>` + `--pipeline-inbox-only`.
+- Staging-Tool: `scripts/curation_inbox.py`.
+- Cleanup-Tool: `scripts/cleanup_sources.py` (nur mit `--confirm`).
+
+Review-Tool:
+- `scripts/review_classification.py` fuer interaktives Review von `classified.jsonl`
+
+Quality-Gate:
+- `scripts/quality_gate.py` fuer Filter + Statistik
+
+Dataset-Manifest:
+- `dataset_manifest.json` im Workspace, inkl. Hashes (Limit via `--pipeline-manifest-hash-limit`)
+
+Dataset-Versionierung:
+- `dataset_version.json` pro Run, inkl. Lineage und Diff zur vorherigen Version.
+
+Model-Registry:
+- `storage/models/registry.json` wird beim `train`-Schritt mit Metadaten und
+  Report-Referenzen erweitert.
+- `python scripts/run_chappie.py --mode model-registry` zeigt Eintraege.
+- Filter: `--registry-limit`, `--registry-run-id`, `--registry-model-id`, `--registry-nonzero`, `--registry-path`.
+
+Evaluation:
+- `eval_report.json` via `--pipeline-evaluate` fuer Statistik/Sprachenverteilung.
+
+Lite-Mode:
+- `--pipeline-lite` fuehrt nur interne Schritte aus (ohne `custom-llm-lab`).
+- Lite-Mode setzt `scripts/train_stub.py`, sofern kein eigenes Train-Script gesetzt ist.
+  Fuer echtes Training im Lite-Mode: `--pipeline-train-real`.
+- Lite-Mode erzeugt `teaching_units.jsonl` und `training_ready_units.jsonl` aus lokalen Quellen,
+  falls keine externen Curator-Skripte vorhanden sind.
+- Optionaler LLM-Refiner: `scripts/refine_teaching_units.py` (aktivierbar via `--pipeline-teach-llm`).
+- Teaching-Quality-Gate: `--pipeline-teach-quality` erzeugt `teaching_units_quality.jsonl`.
+- Curriculum-Ordering: `--pipeline-curriculum` sortiert `training_ready_units.jsonl` und
+  schreibt `curriculum_index.json`.
+
+Stub-Training:
+- `--pipeline-train-stub` erzeugt einen Trainingsplatzhalter ohne Dependencies.
+
+Chat Log Units:
+- `scripts/chatlog_to_units.py` erzeugt training-ready JSONL aus Chat-Logs.
+- `scripts/run_units_pipeline.py` startet Quality/Eval/Train ab `training_ready_units.jsonl`.
+
+Diagnostics:
+- `--mode memory-stats` und `--mode artifacts` in `scripts/run_chappie.py`
+- `--mode overview` zeigt Docs, Registry und letzte Pipeline-Runs (optional: `--overview-save`).
+
+## TTS / Voice Profiles
+- Profile-CLI: `scripts/tts_profiles.py` (create/list/show/speak)
+- Profiles liegen standardmaessig in `storage/voice_profiles/`
+
+## CLI Assistant
+- Wizard: `scripts/chappie_assistant.py`
+- CLI-Trigger: im `ChappieCLI` kann `assistant` eingegeben werden.
+
+## Beitragshinweise
+- Keine Logik in `config.py`.
+- Keine Auto-Aktionen ohne Userbestaetigung.
+- Tests aktualisieren, wenn Verhalten geaendert wird.

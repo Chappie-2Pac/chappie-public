@@ -1,2 +1,305 @@
-# Chappie
+# Chappie (Alpha)
 Chappie_1.0-alpha
+
+Chappie is a modular orchestration system for LLM work: harvest data, curate, transcribe, build teaching units,
+and keep everything traceable. It is GPU-first, layered, and non-autonomous by design. The project is in active
+alpha, so interfaces and pipelines can still evolve.
+
+## What Chappie does
+
+- Runs a CLI with a start menu, letter shortcuts, and a layered status UI.
+- Executes the LLM data pipeline (lite/full) for scan -> transcribe -> curate -> teach.
+- Runs YAML workflows for repeatable tasks and artifacts.
+- Harvests internet sources (SearxNG / DuckDuckGo / qBittorrent / qBittorrent CLI) behind Access Guard.
+- Provides a deterministic LLM interface (template-only) with optional knowledge base hits.
+- LLM Front UI is currently disabled by policy (use the deterministic interface or Mistral).
+- Uses a todo runner to execute multiple pipeline tasks in parallel (GPU-aware).
+- Logs security + pipeline events for auditability.
+
+## What Chappie is becoming
+
+- A deploy assistant for Jetson-class devices with GPU-only profiles.
+- A safer, faster LLM layer that can run deterministic or hybrid modes.
+- A multi-device orchestration hub (laptop + Jetson + server) with strict security gates.
+
+## Core principles
+
+- Non-autonomous: no external actions without user intent.
+- GPU-first: no silent CPU fallback, explicit `--allow-cpu` only.
+- Layered architecture: new capabilities are added as modules and UI layers.
+- Security gates: Access Guard + AG-CA + network policy + module integrity.
+
+## Quick start
+
+Create a venv and install dependencies:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+Start the CLI:
+
+```bash
+python scripts/run_chappie.py --mode cli
+```
+
+In CLI, type `start` for the Windows-style start menu.
+
+## Main modes
+
+- CLI:
+  ```bash
+  python scripts/run_chappie.py --mode cli
+  ```
+- Workflows (YAML):
+  ```bash
+  python scripts/run_chappie.py --mode workflow
+  ```
+- LLM Pipeline:
+  ```bash
+  python scripts/run_chappie.py --mode llm-pipeline --pipeline-source data/ --pipeline-auto-verify
+  ```
+- LLM Interface (deterministic, no model):
+  ```bash
+  python scripts/run_chappie.py --mode llm-interface --llm-prompt "Status?"
+  ```
+  Optional knowledge base (after training):
+  ```bash
+  python scripts/chappie_llm_train.py --input storage/pipelines/<run_id>/teaching_units.jsonl
+  ```
+- Assistant Wizard:
+  ```bash
+  python scripts/chappie_assistant.py
+  ```
+- Harvest Wizard (internet search + download + pipeline):
+  - In CLI: press `R` or type `harvest`.
+
+## Harvest Wizard
+
+The Harvest Wizard guides internet search and downloads, then runs the pipeline.
+It supports SearxNG, DuckDuckGo, qBittorrent, and qBittorrent CLI search. Access Guard prompts for a passphrase
+before any internet feature is used.
+
+Typical flow:
+- Define topic mix + keywords.
+- Choose search provider (SearxNG, DuckDuckGo, qBittorrent, or qBittorrent CLI).
+- Download, scan, transcribe, teach, and evaluate.
+
+Outputs land in `storage/pipelines/<run_id>/`.
+
+## LLM Data Pipeline (lite vs full)
+
+- Lite mode: internal scripts only; no external data_curator required.
+- Full mode: uses `custom-llm-lab/data_curator` for deeper curation steps.
+- Pipeline builder + preflight help assemble and validate commands.
+
+Examples:
+
+```bash
+# Local sources, no download
+python scripts/run_chappie.py --mode llm-pipeline \
+  --pipeline-task "Edge AI Notes" \
+  --pipeline-source data/ \
+  --pipeline-auto-verify
+```
+
+```bash
+# Internet search (qBittorrent) + download
+python scripts/run_chappie.py --mode llm-pipeline \
+  --pipeline-task "LLM Harvest" \
+  --pipeline-search-term "LLM advanced" \
+  --pipeline-search-provider qbittorrent \
+  --qb-url http://localhost:8080 --qb-username <user> --qb-password <pass> \
+  --pipeline-allow-torrents --pipeline-download --pipeline-download-search-results \
+  --pipeline-auto-verify
+
+# Internet search (DuckDuckGo) without credentials
+python scripts/run_chappie.py --mode llm-pipeline \
+  --pipeline-task "LLM Harvest" \
+  --pipeline-search-term "LLM advanced" \
+  --pipeline-search-provider duckduckgo \
+  --pipeline-auto-verify
+
+# Internet search (qBittorrent CLI) without WebUI
+python scripts/run_chappie.py --mode llm-pipeline \
+  --pipeline-task "LLM Harvest" \
+  --pipeline-search-term "LLM advanced" \
+  --pipeline-search-provider qbittorrent-cli \
+  --qb-cli-command "qbt search {term}" \
+  --pipeline-allow-torrents \
+  --pipeline-auto-verify
+```
+
+```bash
+# Transcribe + OCR + PDF image placeholders
+python scripts/run_chappie.py --mode llm-pipeline \
+  --pipeline-task "PDF Notes" \
+  --pipeline-source media/ \
+  --pipeline-auto-verify \
+  --pipeline-transcribe --pipeline-transcribe-ocr-pdf \
+  --pipeline-transcribe-pdf-images
+```
+
+Download cap:
+- `--pipeline-download-max-bytes 0` disables the per-file cap (unlimited).
+- Default can be set in `storage/settings.json` (`pipeline_defaults.download_max_bytes`).
+
+Pipeline status + resume:
+- `pipeline_manifest.json`: persistent state + outputs (checkpointed per step).
+- `pipeline_status.json`: current step snapshot for live UI/status.
+- `pipeline_summary.json`: written on completion and on failure.
+- Auto-resume: if `--pipeline-run-id` points to an existing manifest, Chappie resumes unless `--pipeline-no-auto-resume` is set.
+
+## GPU-first behavior
+
+Chappie prefers GPU for LLM and transcription steps. CPU fallback is explicit
+via `--allow-cpu`. If GPU is required and not detected, the run warns or fails
+instead of silently switching to CPU.
+
+## Internet features and Access Guard
+
+Internet search and downloads require Access Guard. Set or pass a passphrase:
+
+```bash
+python scripts/run_chappie.py --set-access-pass
+# or via env
+export CHAPPIE_ACCESS_PASS="..."
+```
+
+Derived mode (no prompt) uses the module fingerprint + device id + CA epoch:
+
+- `access_guard_passphrase_mode=derived` in `storage/settings.json`
+- Rekey after authorized changes: `CHAPPIE_ACCESS_REKEY=1`
+- On mismatch: fallback to session + localhost-only policy
+- Optional: set `access_guard_allow_rekey=true` in `storage/settings.json` to permit rekey without env var.
+
+Recovery tip:
+- If Access Guard drops to localhost-only after code changes, re-run with `CHAPPIE_ACCESS_REKEY=1` or enable `access_guard_allow_rekey=true`, then restart Chappie.
+
+AG-CA issues short-lived certs with scopes + trust tracking. Security events are logged in
+`storage/logs/security_events.jsonl`.
+
+## Todo runner (max-performance)
+
+Run multiple pipeline tasks efficiently (GPU tasks stay serialized by default):
+
+```bash
+python scripts/chappie_todo.py --plan storage/todo/pipeline_todo.json --mode max-performance
+```
+
+CLI shortcut: type `to-do` in the main menu.
+
+## Jetson profile
+
+Chappie can apply a Jetson Orin Nano profile automatically and prefers GPU
+for all supported steps. Use the prompt at startup or set the profile in
+`storage/settings.json`.
+
+Jetson deploy helper (rsync-based):
+```
+python scripts/jetson_deploy.py --host <JETSON_IP> --user <USER> --print-plan
+```
+You can also set defaults in `storage/settings.json`:
+`jetson_host`, `jetson_user`, `jetson_port`, `jetson_target_root`.
+USB/local deploy (no SSH):
+```
+python scripts/jetson_deploy.py --transport local --target-root /run/media/<user>/USB/chappie --execute
+```
+
+## Storage layout (high level)
+
+- `storage/pipelines/<run_id>/` pipeline workspaces
+- `storage/pipelines/<run_id>/pipeline_status.json` live status snapshots
+- `storage/artifacts/` workflow outputs
+- `storage/errors/` fatal error logs
+- `storage/diagnostics/` self-diagnostics
+- `storage/logs/` human_summary.log + security_events.jsonl
+- `storage/todo/` todo plan + todo events/logs
+- `storage/llm/knowledge_base.jsonl` deterministic LLM knowledge base
+
+## Docs and help
+
+- `README.md` (this file)
+- `CHAPPIE_LOGIC.md` (architecture + module interaction)
+- `BENUTZER_DOKUMENTATION.md` (user guide)
+- `ENTWICKLER_DOKUMENTATION.md` (developer guide)
+- `LEARN_BOOK.md` (learning log + glossary)
+- `kurs_chappie/` (course part 1, 12 parts)
+- `kurs_chappie_advanced/` (course part 2, 12 parts)
+- `kurs_chappie_complete/` (complete 5-part reference course)
+- `kurs_chappie_projects/` (practice projects, 6 parts)
+- `help/` (per-file explanations)
+
+## New contributor map (first 60 minutes)
+
+Read order:
+- `README.md` -> `CHAPPIE_LOGIC.md` -> `final_plan.md` -> `LEARN_BOOK.md`
+
+Folder map (high level):
+- `chappie_core/`: core services (Access Guard, settings, pipeline builder, recovery)
+- `interfaces/`: CLI + UI layers (start menu, sidebar, status)
+- `workflows/`: pipeline + YAML workflows
+- `scripts/`: entrypoints + wizards + utilities
+- `storage/`: runtime state (pipelines, logs, llm, todo)
+- `custom-llm-lab/`: external data curator (full mode only)
+
+Key entrypoints:
+- `scripts/run_chappie.py` (main)
+- `workflows/data_curation_pipeline.py` (pipeline core)
+- `chappie_core/access_guard.py` (security gate)
+
+Safe first run (no network):
+- `python scripts/diagnostics.py`
+- `python scripts/run_chappie.py --mode cli` then `start` for menu
+- `python scripts/run_chappie.py --mode llm-interface --llm-prompt "Status?"`
+
+60-minute checklist:
+1) Inspect `storage/settings.json` (LLM front disabled, network policy, pipeline defaults).
+2) Run diagnostics and verify GPU status (no changes needed).
+3) Run a non-network pipeline on `example_input/` (scan/manifest only).
+4) Check outputs in `storage/pipelines/<run_id>/` (manifest/status/summary).
+5) Review logs in `storage/logs/` and todo plan in `storage/todo/`.
+
+## Chappie in 10 bullets
+
+- GPU-first orchestration for data, pipelines, and training
+- Deterministic LLM interface with optional knowledge base
+- Secure-by-default network access via Access Guard
+- Resumable pipelines with status snapshots and summaries
+- CLI with start menu, shortcuts, and layered status UI
+- Todo runner for parallel task execution (GPU-aware)
+- Workflow engine for repeatable YAML tasks
+- Clear storage structure for artifacts, logs, and pipelines
+- Jetson deploy helper with SSH or USB/local transport
+- Alpha-stage architecture designed for modular growth
+
+## Glossary (quick)
+
+- Access Guard: gatekeeper for any network action
+- AG-CA: certificate issuer with TTL, trust score, and scopes
+- Pipeline: multi-step data curation flow (lite or full)
+- Workflow: YAML task flow for repeatable operations
+- KB: knowledge base for deterministic LLM answers
+- Teaching Units: curated training examples emitted by pipelines
+- RKC: reasoning knowledge cache for structured context
+- Artifacts: persistent outputs from workflows and runs
+- Todo runner: queue executor for pipeline tasks
+- LLM Front: UI chat layer, currently disabled by policy
+
+## Safety and legal
+
+- Use only sources you have rights to.
+- qBittorrent search is powerful; enable torrents only when appropriate.
+
+## Project vision (context)
+
+Chappie started as a tool to build better robots and evolved into a general
+LLM boost system. Primary target: a senior-friendly assistant that runs on
+Jetson Orin Nano 8GB Super.
+
+## TODO (ops)
+
+- USB deploy: sync `chappie-work` -> `chappie`, mount USB, then run
+  `python scripts/jetson_deploy.py --transport local --target-root <USB>/chappie --execute`

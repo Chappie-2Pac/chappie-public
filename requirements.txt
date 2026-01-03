@@ -1,0 +1,21 @@
+# Core runtime
+python-dotenv>=1.0.0
+
+# Data validation & schemas (leichtgewichtig, stabil)
+pydantic>=2.12.5
+
+# YAML support (Config + Workflows)
+PyYAML>=6.0.3
+
+# Optional: numerical helpers (leicht, oft vorinstalliert auf Jetson)
+numpy>=1.23
+
+# Optional: transcription + language filter
+langdetect>=1.0.9
+vosk>=0.3.45
+
+# Optional: external curator (custom-llm-lab) database
+duckdb>=1.4.0
+
+# Testing (nur für Entwicklung, nicht zur Laufzeit notwendig)
+pytest>=7.4

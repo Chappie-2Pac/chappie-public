@@ -1,0 +1,55 @@
+{
+  "name": "assistant_builder_example",
+  "task": "Assistant Builder Example",
+  "sources": [
+    "example_input"
+  ],
+  "pipeline": {
+    "allow": [
+      "*.md",
+      "*.pdf"
+    ],
+    "lite_mode": true,
+    "auto_verify": true,
+    "transcribe": true,
+    "transcribe_engine": "auto",
+    "transcribe_model": "small",
+    "transcribe_device": "auto",
+    "transcribe_ocr_pdf": true,
+    "transcribe_ocr_lang": "deu+eng",
+    "transcribe_ocr_tessdata": "storage/tessdata",
+    "teach_llm": {
+      "enabled": true,
+      "provider": "transformers",
+      "model_id": "mistralai/Mistral-7B-Instruct-v0.3",
+      "quantization": "4bit",
+      "max_gpu_memory_gb": 4,
+      "max_new_tokens": 256,
+      "temperature": 0.1,
+      "thinking_mode": "fast",
+      "languages": [
+        "de",
+        "en"
+      ],
+      "max_units": 2
+    },
+    "teach_quality": {
+      "enabled": true,
+      "max_output_ratio": 1.5
+    },
+    "curriculum": true,
+    "quality": true,
+    "evaluate": true,
+    "train": {
+      "mode": "stub"
+    }
+  },
+  "promotion": {
+    "enabled": true,
+    "min_quality_kept": 1,
+    "min_eval_records": 1,
+    "min_avg_chars": 120,
+    "registry_path": "storage/models/registry.json",
+    "promotions_path": "storage/models/promotions.json"
+  }
+}

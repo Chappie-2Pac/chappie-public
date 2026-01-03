@@ -1,0 +1,37 @@
+{
+  "id": "chappie_trainer",
+  "name": "Chappie Trainer",
+  "domain": "computer_science",
+  "purpose": "Create and improve LLM assistants using Chappie pipelines, artifacts, and constraints.",
+  "base_model": {
+    "family": "Magistral",
+    "size": "7B",
+    "quantization": "Q4_K_M",
+    "backend": "llama_cpp"
+  },
+  "runtime": {
+    "gpu": "GTX 1660 Ti",
+    "ram_gb": 64,
+    "offline_only": true
+  },
+  "constraints": {
+    "no_autonomy": true,
+    "no_external_actions": true,
+    "no_self_modification": true,
+    "requires_human_approval_for_training": true
+  },
+  "outputs": [
+    "assistant_specs",
+    "teaching_units",
+    "evaluation_reports",
+    "improvement_suggestions"
+  ],
+  "data_sources": {
+    "allowed_roots": [
+      "assistants/chappie_trainer",
+      "storage/inbox",
+      "data/informatik_sources"
+    ],
+    "disallow_network": true
+  }
+}

@@ -1,0 +1,163 @@
+# Final Plan: Project Chappie
+
+## Goals (from README)
+- Strukturieren komplexer Aufgaben.
+- Systeme vergleichen und iterativ verbessern (A/B -> C).
+- Reflexives Wissen speichern, transparent und nachvollziehbar.
+- Benutzerfreundlich fuer Mensch und LLM, ohne Autonomie.
+- Chappie als Chat/LLM-Booster ("Exo-Skelett") fuer schwache und starke LLMs.
+
+## Constraints
+- Keine Autonomie, keine externen Aktionen ohne User.
+- Ordnerstruktur stabil halten; Aenderungen dokumentieren.
+- ASCII-First fuer Texte.
+- Tests muessen nach relevanten Aenderungen laufen.
+- Frontend-LLM bleibt deaktiviert, bis explizit anders entschieden.
+
+## Known blockers (current)
+- CUDA/NVML not healthy on this host (torch.cuda.is_available=false; nvidia-smi NVML init failed).
+- Jetson reachable IP/user known, but SSH currently not reachable from laptop (likely WLAN isolation or sshd/firewall on Jetson).
+- Sync chappie-work -> chappie needed for USB deploy; earlier permission denied (user reports write test now works, verify).
+
+## Roadmap (Prioritaeten)
+
+### Must (Alpha-Exit, GPU-first + stabil)
+- Training-Engine Adapter: Unsloth/Transformers/NeMo als austauschbare Backends.
+- Pipeline-Orchestrierung: Queue + Resume + Step-Idempotenz + Auto-Verify.
+- Security-Ende-zu-Ende: Access Guard + AG-CA Scopes + Network-Policy fuer alle Netzkanten.
+- Beobachtbarkeit: Human-Log + Event-Log + Fatal-Error-Policy + Recovery.
+- Deterministisches LLM-Interface mit KB-Layern (Docs + Code) + KB-Auswahl pro Kontext.
+- Jetson-Profile + Preflight: GPU-only erzwingen, CPU-Fallback nur explizit.
+
+### Wish (Beta)
+- Visualer Pipeline/Workflow-Builder (TUI) + Presets + Auto-Preflight.
+- Connector-Library: Webhooks, Filesystem-Watch, Email, Torrent, Web-Search, Chatlog.
+- Multi-Device Hub (Laptop/Jetson/Server) mit Zertifikaten + Handshake.
+- Auto-Tuning: Benchmark pro Step + Hardware-Profile.
+- Dataset-Lineage + Versionierung (Input -> Units -> Train -> Deploy).
+
+### Optional (Post-Beta)
+- Plugin-System fuer neue Module/Builder (n8n-aehnliches Ecosystem).
+- Hybrid-Layer: deterministisch + LLM (gated, GPU-aware).
+- Deploy-Assistent fuer modulare Builds + schlanke Forks.
+
+## Zielbild (Wettbewerb)
+- Gegen n8n: GPU-first, Offline/Edge, deterministische Layer, Datenpipeline + Training in einem Tool.
+- Gegen Unsloth/NeMo: Orchestrator obendrueber (End-to-End statt nur Training).
+
+## Execution Backlog (sequenced, vorrausschauend)
+
+### Phase A (Alpha-Exit)
+- A1 Pipeline Reliability
+  - A1.1 Step-Idempotenz + Locking konsolidieren (parallel safe).
+  - A1.2 Resume-Status in Pipeline-Summary + session_state.
+  - A1.3 Auto-Verify + GPU-first Gate (CPU nur mit --allow-cpu).
+- A2 Security Gates
+  - A2.1 Access Guard Coverage fuer alle Netzwerkpfade (fetch/pipeline/hub/qbt-cli).
+  - A2.2 AG-CA Enforcement fuer Hub + Multi-Device Handshake.
+  - A2.3 Network-Policy Default-Profile + Allowlist-UI.
+- A3 Observability + Recovery
+  - A3.1 Fatal-Error-Policy (retry, backoff, GPU-overload handling).
+  - A3.2 Human-Log + Event-Log konsistent (Pipeline/Workflow/Hub).
+  - A3.3 Step-Durations + Status-Snapshots (Debug-Overlap in Pipelines).
+- A4 Deterministisches LLM-Interface
+  - A4.1 KB-Profil Auswahl (docs vs code) per setting/context.
+  - A4.2 KB-Refresh Task + Verifikation (todo runner).
+- A5 Training-Engine Adapter
+  - A5.1 Adapter-Interface (run/train/status/export).
+  - A5.2 Transformers/Unsloth Backend anhaengen (GPU-first).
+  - A5.3 NeMo/Megatron Stub (cluster-spaeter).
+- A6 Jetson GPU-Only Profile
+  - A6.1 GPU-Preflight hart erzwingen, CPU-Fallback nur explizit.
+  - A6.2 Benchmark + Auto-Tuning pro Pipeline-Step.
+- A7 UI/UX
+  - A7.1 Startmenue als Hauptmenue (shortcuts aus Help integrieren).
+  - A7.2 Sidebar/Statusbar (Hardware + Status + Shortcuts).
+  - A7.3 Input-Router: CLI bleibt steuerbar waehrend Jobs laufen.
+
+### Phase B (Beta)
+- B1 Visualer Pipeline/Workflow-Builder (TUI) + Presets + Auto-Preflight.
+- B2 Connector-Library (Webhooks, Filewatch, Email, Torrent, Web-Search, Chatlog).
+- B3 Multi-Device Hub (Laptop/Jetson/Server) mit Zertifikaten + Trust.
+- B4 Dataset-Lineage + Versionierung (Input -> Units -> Train -> Deploy).
+
+### Phase C (Post-Beta)
+- C1 Plugin-System fuer neue Module/Builder (n8n-aehnlich).
+- C2 Hybrid-Layer (deterministisch + LLM, gated + GPU-aware).
+- C3 Deploy-Assistent fuer modulare Builds/Forks.
+
+## Plan nach Ordnerstruktur
+
+### chappie_core/
+- Run-Defaults: `workflow_defaults` + `pipeline_defaults` weiter ausbauen.
+- Reasoning-Profile je Modul (fast/adaptive/deep) konsolidieren.
+- Settings-Migrationen robust halten (Merge + Defaults).
+
+### interfaces/
+- Einheitliche Prompt-Layouts fuer LLM-Front, Mistral, Booster.
+- Settings-UI pro Modul/Workflow (nur relevante Optionen anzeigen).
+- Onboarding-Flow fuer neue Nutzer (kurze Guided CLI).
+- Interface-Layer-Manager (Statusbar, Pipeline-Progress, Sidebar).
+- Sidebar rechts: Hardware-Status + Prozessliste + Chappie-Status (langsam aktualisiert).
+- Eingabe-Router: waehrend Scripts laufen bleibt CLI steuerbar (stdin wird abgefangen).
+
+### UI Runtime (Sidebar/Taskmanager)
+- Layout-Engine fuer 2 Spalten (links CLI, rechts Sidebar), Fallback bei zu schmalem Terminal.
+- Sidebar-Quellen: GPU/CPU/RAM (nvidia-smi/torch/proc), Prozessliste (ps/proc), Status-Events.
+- Status-Aggregator: gefilterte Meldungen aus Pipeline/Errors/Workflow.
+- Update-Throttling (z.B. 1-2s) fuer geringe Performance-Last.
+- Input-Router: Child-Process ohne stdin; Ctrl+C sendet SIGINT an Child.
+- Xbox-Style: gruene Header, dunkler Look, Lava-Lampen-Animation im Idle-Modus.
+
+### workflows/
+- Modul-Registry: deklarative Metadaten fuer Optionen/Abhaengigkeiten.
+- Pre-Run-Checks fuer Modul-Symbiosen (z.B. Transcribe + OCR + Quality).
+- Workflow-Templates fuer Chatlog/Downloads/Jetson-Sync.
+
+### scripts/
+- Test-Suite erweitern (Auswahl + Quick + Full + Pipeline).
+- Chatlog-Import: Standardpfad + Checks + Pipeline-Run.
+- Downloads-Batch: sicherer Dry-Run + Report + Freigabe-Check.
+- Jetson-Tools: Sync-Skripte (rsync) + Validierung.
+
+### memory/ + reasoning/
+- Session-Summaries fuer Mensch/LLM konsistent formatieren.
+- Memory-Qualitaetssignale fuer Curriculum-Ordering nutzbar machen.
+
+### storage/ + artifacts/
+- Klare Ablage fuer Teaching-Units (lokal + Jetson).
+- Registry-Updates fuer Runs/Modelle stabil halten.
+
+## Execution Status (aktueller Stand)
+
+Erledigt:
+- Run-Defaults + Pre-Run-Settings fuer Workflow/Pipeline.
+- Settings-Menu fuer Verhalten/Faehigkeiten/Features + Runs/Workflows.
+- Test-Suite `scripts/test_suite.py`.
+- Docs aktualisiert (README/Benutzer/Entwickler/Projekt-Doku).
+- Beispiel-Pipeline mit `Beispiel.pdf` / `Beispiel_large.pdf`.
+- Transcribe: Text/HTML/JSON-Unterstuetzung + Resume-Flag im Pipeline-Transcribe.
+- Batch-Curation: Skip bereits gestagter Dateien (per Manifest).
+- Chatlog-Pipeline (PDF-Review) inkl. Teaching-Units abgeschlossen.
+- Downloads-Batch `20251228_145225_batch01` komplett durch Pipeline (Teach/Quality/Eval/Train).
+- Downloads-Batch `20251228_185719_batch01` komplett durch Pipeline.
+- Interface-Layer-Stack + Sidebar + Background Task Manager (CLI bleibt aktiv).
+- Xbox-Style UI Akzente (gruen, idle lava animation).
+- Frontend-LLM deaktiviert (Policy-Gate + Settings).
+
+Offen (naechste Schritte):
+1) A1 Pipeline Reliability (Idempotenz + Resume + Auto-Verify).
+2) A2 Security Gates (Access Guard coverage + AG-CA enforcement).
+3) A3 Observability + Recovery (Fatal-Error-Policy, Logs).
+4) A4 Deterministisches LLM-Interface (KB-Profile + Refresh Task).
+5) A6 Jetson GPU-Only Profile (Preflight + Auto-Tuning).
+6) A7 UI/UX (Startmenue + Sidebar + Input-Router).
+7) Session handoff packen (Restart-Prompt + aktuelle Blocker) in LEARN_BOOK.
+8) USB Deploy: chappie-work -> chappie sync, USB mount, local transport deploy.
+
+## Minimaler Ausfuehrungsplan (Reihenfolge)
+1) A1 Pipeline Reliability + A3 Observability (Stabilitaet zuerst).
+2) A2 Security Gates (alle Netzwerkpfade unter Kontrolle).
+3) A4 LLM-Interface KB-Profile + A7 UI/UX (Bedienung + Wissen).
+4) A6 Jetson GPU-Only + Benchmarking (Deploy-Readiness).
+5) A5 Training-Engine Adapter (Unsloth/Transformers/NeMo).

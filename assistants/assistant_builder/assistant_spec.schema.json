@@ -1,0 +1,218 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Assistant Builder Spec",
+  "type": "object",
+  "required": [
+    "task",
+    "sources",
+    "pipeline"
+  ],
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "task": {
+      "type": "string"
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
+    },
+    "pipeline": {
+      "type": "object",
+      "properties": {
+        "allow": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "deny": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "lite_mode": {
+          "type": "boolean"
+        },
+        "manifest": {
+          "type": "boolean"
+        },
+        "auto_verify": {
+          "type": "boolean"
+        },
+        "transcribe": {
+          "type": "boolean"
+        },
+        "transcribe_engine": {
+          "type": "string"
+        },
+        "transcribe_model": {
+          "type": "string"
+        },
+        "transcribe_device": {
+          "type": "string"
+        },
+        "transcribe_ocr_pdf": {
+          "type": "boolean"
+        },
+        "transcribe_ocr_lang": {
+          "type": "string"
+        },
+        "transcribe_ocr_tessdata": {
+          "type": "string"
+        },
+        "teach_llm": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "provider": {
+              "type": "string",
+              "enum": [
+                "transformers",
+                "llama_cpp"
+              ]
+            },
+            "model_id": {
+              "type": "string"
+            },
+            "model_path": {
+              "type": "string"
+            },
+            "quantization": {
+              "type": "string",
+              "enum": [
+                "none",
+                "4bit",
+                "8bit"
+              ]
+            },
+            "max_gpu_memory_gb": {
+              "type": "number"
+            },
+            "max_new_tokens": {
+              "type": "integer"
+            },
+            "temperature": {
+              "type": "number"
+            },
+            "thinking_mode": {
+              "type": "string",
+              "enum": [
+                "fast",
+                "adaptive",
+                "deep"
+              ]
+            },
+            "languages": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "max_units": {
+              "type": "integer"
+            },
+            "boost_mode": {
+              "type": "string",
+              "enum": [
+                "off",
+                "safe",
+                "full",
+                "auto"
+              ]
+            },
+            "boost_use_llm": {
+              "type": "boolean"
+            },
+            "boost_language": {
+              "type": "string"
+            }
+          }
+        },
+        "teach_quality": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "preset": {
+              "type": "string"
+            },
+            "max_output_ratio": {
+              "type": "number"
+            }
+          }
+        },
+        "curriculum": {
+          "type": "boolean"
+        },
+        "quality": {
+          "type": "boolean"
+        },
+        "evaluate": {
+          "type": "boolean"
+        },
+        "rkc": {
+          "type": "boolean"
+        },
+        "train": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "type": "string",
+              "enum": [
+                "stub",
+                "real"
+              ]
+            },
+            "model_id": {
+              "type": "string"
+            },
+            "output_dir": {
+              "type": "string"
+            },
+            "extra_args": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "promotion": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "min_quality_kept": {
+          "type": "integer"
+        },
+        "min_eval_records": {
+          "type": "integer"
+        },
+        "min_avg_chars": {
+          "type": "integer"
+        },
+        "allow_if_no_eval": {
+          "type": "boolean"
+        },
+        "registry_path": {
+          "type": "string"
+        },
+        "promotions_path": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

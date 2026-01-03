@@ -1,0 +1,555 @@
+# Benutzer-Dokumentation (Chappie)
+
+## Zweck
+Chappie ist ein nicht-autonomes KI-Kernsystem zum Strukturieren, Vergleichen
+und Verbessern technischer Systeme. Es trifft keine eigenen Entscheidungen.
+
+## Schnellstart
+```
+python scripts/run_chappie.py --mode cli
+```
+
+## Einsteiger-Karte (60 Minuten)
+
+Ordnerkarte:
+- `chappie_core/`: Core-Logik (Access Guard, Settings, Pipeline Builder, Recovery)
+- `interfaces/`: CLI + UI Layer (Startmenue, Sidebar, Status)
+- `workflows/`: Pipeline + YAML Workflows
+- `scripts/`: Entry Points + Wizards
+- `storage/`: Laufzeitdaten (pipelines/logs/llm/todo)
+- `custom-llm-lab/`: Externe Curation (nur Full Mode)
+
+Erste Schritte (ohne Internet):
+1) `python scripts/diagnostics.py`
+2) `python scripts/run_chappie.py --mode cli` und `start` tippen
+3) `python scripts/run_chappie.py --mode llm-interface --llm-prompt "Status?"`
+4) Optional: lokale Pipeline nur mit scan/manifest auf `example_input/`
+5) Ergebnisse in `storage/pipelines/<run_id>/` ansehen
+
+Kurs-Teile (12 Teile):
+- siehe `kurs_chappie/` fuer Schritt-fuer-Schritt Doku
+Kurs Teil 2 (Advanced, 12 Teile):
+- siehe `kurs_chappie_advanced/`
+Vollkurs (5 Teile, komplette Referenz):
+- siehe `kurs_chappie_complete/`
+Praxis-Kurs (6 Projekte):
+- siehe `kurs_chappie_projects/`
+
+## 12-teiliger Kurs: IT mit Chappie (Anfaenger bis Profi)
+
+1) Einstieg und Orientierung | Ziel: Verstehen wie Chappie startet und navigiert | Chappie: CLI + Startmenue | Aufgabe: `run_chappie.py --mode cli`, dann `start`
+2) Ordnerstruktur und Speicher | Ziel: Wissen wo Outputs landen | Chappie: storage/ | Aufgabe: eine Pipeline laufen lassen und Manifest/Summary finden
+3) Sicherer Modus | Ziel: Grundregeln fuer Access Guard | Chappie: Access Guard | Aufgabe: Einstellungen lesen und HTTPS erlauben pruefen
+4) Workflows verstehen | Ziel: YAML Workflows nutzen | Chappie: workflow runner | Aufgabe: Beispiel-Workflow ausfuehren und Artifact finden
+5) Pipeline Lite | Ziel: lokale Daten kuratieren ohne externe Tools | Chappie: Pipeline lite | Aufgabe: `example_input/` durch scan/manifest schicken
+6) Pipeline Full | Ziel: externe Curation verstehen | Chappie: custom-llm-lab | Aufgabe: full-mode Pipeline planen (ohne Download)
+7) Harvest Basics | Ziel: Internet-Suche kontrolliert nutzen | Chappie: Harvest Wizard | Aufgabe: Suchbegriff testen, Download auslassen
+8) Transcribe + OCR | Ziel: PDFs sauber extrahieren | Chappie: transcribe | Aufgabe: PDF transcribe mit OCR und Ausgabe pruefen
+9) Teaching Units | Ziel: Trainingsdaten verstehen | Chappie: teach/quality/eval | Aufgabe: Teaching Units aus Pipeline sammeln
+10) Deterministische LLM-Interface | Ziel: KB Antworten nutzen | Chappie: llm-interface | Aufgabe: KB trainieren und Status-Abfrage testen
+11) Automatisierung | Ziel: todo runner nutzen | Chappie: chappie_todo | Aufgabe: kleine Todo-Plan Datei ausfuehren
+12) Deploy Grundlagen | Ziel: Jetson Vorbereitung verstehen | Chappie: jetson_deploy | Aufgabe: Deploy-Plan erzeugen (print plan)
+
+## Beispiel für einen kompletten Funktionsaufruf: 
+.venv/chappie/
+``` 
+scripts/run_chappie.py --mode llm-pipeline --pipeline-run-id 20251228_145225_batch01 --pipeline-resume --pipeline-step transcribe --pipeline-transcribe --pipeline-transcribe-ocr-pdf --no-run-settings
+```
+um PDF Dokumente zu transkribieren.
+
+## Wichtige Modi
+### CLI
+- Startet die interaktive CLI fuer Analysen und Vergleich.
+- Jede Anweisung erzeugt `execution_plan` und `execution_summary` in `storage/artifacts/`.
+- Zusaetzlich wird ein Memory-Record (`execution_<id>`) angelegt, wenn Memory-Persistence aktiv ist.
+- Default: LLM-Front ist deaktiviert (Policy); CLI startet direkt im Hauptmenue.
+- Kurzbefehle: Buchstaben A/B/C/... plus `help`, `help.A`, `llm`, `boost`, `settings`, `preset`, `mistral`, `assistant`, `continue`, `exit`
+- Todo-Runner: `to-do` startet `scripts/chappie_todo.py` (parallel, GPU-aware).
+- GPU ist Standard; CPU-Fallback nur mit `--allow-cpu`.
+- Log-Report: `python scripts/run_chappie.py --mode log-report` (optional: `--log-run-id <id>`).
+- Verhalten/Faehigkeiten/Features: im CLI `settings` auswaehlen (z.B. Auto-Boost, Reasoning, Internet-Suche).
+- Run/Workflow-Defaults: im `settings`-Menue; interaktive Runs zeigen die Settings vor Start
+  (abschaltbar mit `--no-run-settings`).
+- UI-Presets: `preset human|llm|balanced` (stellt Ausgabe/Boost/Hilfen ein).
+- LLM-Front ist derzeit deaktiviert (Policy). Wenn reaktiviert, gelten:
+  `orchestrate on/off` (Tool-Calls mit Bestaetigung) und `tools` (Tool-Liste).
+  LLM-Front Tool-Calls max (Advanced Mode) steuert die maximale Tool-Loop.
+- `exit`/`quit` startet die Shutdown-Sequence mit Bestaetigung.
+- Fortsetzen eines offenen Laufs: `continue` oder `python scripts/run_chappie_continue.py`
+- Selfdiagnostics laufen einmalig beim Start und werden gespeichert:
+  - Logs: `storage/diagnostics/`
+  - Status: `storage/diagnostics_state.json`
+- Assistant-Wizard nutzt Selfdiagnostics fuer Empfehlungen und zeigt Help-Texte
+  (beide in Settings/Advanced abschaltbar).
+- LLM-Doctor prueft das LLM-Setup und laeuft einmalig bei aktiver LLM-Config:
+  - Logs: `storage/llm_doctor/`
+  - Status: `storage/llm_doctor_state.json`
+- Access Guard kann im derived Modus laufen (Fingerprint + device_id), siehe `storage/settings.json`.
+- Rekey nach Code-Aenderungen: `CHAPPIE_ACCESS_REKEY=1` oder `access_guard_allow_rekey=true`.
+- Wenn Access Guard auf Localhost-only faellt: Rekey erlauben und Chappie neu starten.
+
+### Boost (LLM-Enhancer)
+Der Boost-Modus ergaenzt Prompts mit Kontext, um LLM-Schwaechen zu reduzieren
+(z.B. Kontext-Limit, Halluzinationen, veraltete Infos).
+```
+python scripts/run_chappie.py --mode boost --boost-prompt "Installiere Tool X"
+```
+Optional fuer Web-Suche (SearxNG) in `settings` aktivieren.
+Im CLI:
+```
+boost "Installiere Tool X"
+```
+Auto-Boost:
+- In `settings` aktivieren, dann wird jeder Prompt automatisch geboostet.
+- Optional: LLM-Antwort im Advanced Mode aktivieren.
+Default: Auto-Boost ist aktiv (kann in `settings` deaktiviert werden).
+Kontextquellen (je nach Settings):
+- Memory, Systeminfo (OS/Python), Command-Versionen, Git-Status, Artefakte, RKC-Reports
+- Lokale Dateien, die im Prompt genannt werden (z.B. `Beispiel.pdf`, PDF-Extraktion via `pdftotext`)
+- Optional Web-Suche via SearxNG
+Hinweis: SearxNG benoetigt `searx_url` in den Settings.
+Boost-Fallback (kleineres Modell, GPU-schonend):
+- settings.json: `boost_llm_strategy` = primary|fallback|auto
+- settings.json: `boost_llm_model_id`, `boost_llm_quantization`, `boost_llm_max_gpu_memory_gb`
+Boost-Answer (CLI):
+```
+python scripts/run_chappie.py --mode boost --boost-prompt "Installiere Tool X" --boost-answer --boost-use-tools
+```
+GPU-Limit (falls OOM):
+```
+python scripts/run_chappie.py --mode boost --boost-prompt "..." --boost-answer --boost-max-gpu-memory 5
+```
+Token-Limit (falls OOM):
+```
+python scripts/run_chappie.py --mode boost --boost-prompt "..." --boost-answer --boost-answer-max-tokens 128
+```
+Prompt-Limit (falls OOM):
+```
+python scripts/run_chappie.py --mode boost --boost-prompt "..." --boost-answer --boost-answer-max-chars 1200
+```
+
+### RKC (Reflexive Knowledge Curriculum)
+Kuratiert Wissenseinheiten mit Policy-Checks.
+```
+python scripts/run_chappie.py --mode rkc --rkc-input data/
+python scripts/run_chappie.py --mode rkc --rkc-unit "Short note"
+```
+Artefakte anzeigen:
+```
+python scripts/run_chappie.py --mode rkc-artifacts
+```
+
+### Workflow (Example-Workflows)
+Fuehrt YAML-Workflows aus `workflows/examples/` aus (PyYAML erforderlich).
+```
+python scripts/run_chappie.py --mode workflow
+python scripts/run_chappie.py --mode workflow --workflow-path workflows/examples/01_self_inspection.yaml
+python scripts/run_chappie.py --mode workflow --workflow-id module_documentation
+python scripts/run_chappie.py --mode workflow --workflow-path workflows/examples/04_llm_summary.yaml
+python scripts/run_chappie.py --mode workflow --workflow-path workflows/examples/05_compare_synthesize.yaml
+python scripts/run_chappie.py --mode workflow --workflow-output-root storage/artifacts/workflows
+python scripts/run_chappie.py --mode workflow --workflow-validate-only
+```
+Artefakte landen im Workflow-Zielverzeichnis und werden zusaetzlich in
+`storage/artifacts/` registriert (Versionen in `storage/artifacts/workflow_versions.json`).
+`llm.generate` erstellt LLM-Ausgaben (optional mit Tool-Calls und Memory-Retrieval).
+
+### LLM Download (optional)
+```
+python scripts/run_chappie.py --mode llm-download \
+  --llm-model-id org/model --llm-model-file model.gguf
+```
+Transformers (Mistral lokal):
+```
+python scripts/mistral_download.py --model mistral-7b-instruct --set-config
+```
+Jetson-Profil (Inference):
+```
+python scripts/run_chappie.py --profile jetson-orin-nano --mode cli
+```
+
+Jetson Deploy (Sync):
+```
+python scripts/jetson_deploy.py --host <JETSON_IP> --user <USER> --print-plan
+python scripts/jetson_deploy.py --host <JETSON_IP> --user <USER> --execute
+```
+Defaults in settings:
+- `storage/settings.json` -> `jetson_host`, `jetson_user`, `jetson_port`, `jetson_target_root`.
+USB/Local (kein SSH):
+```
+python scripts/jetson_deploy.py --transport local --target-root /run/media/<user>/USB/chappie --execute
+```
+
+### LLM Interface (deterministisch)
+Minimaler Template-Output ohne LLM-Backend.
+```
+python scripts/run_chappie.py --mode llm-interface --llm-prompt "Status?"
+```
+Optional: Knowledge-Base fuer bessere Antworten.
+```
+python scripts/chappie_llm_train.py --input storage/pipelines/<run_id>/teaching_units.jsonl
+```
+Aktivieren in `storage/settings.json`:
+- `llm_interface_use_kb=true`
+- `llm_interface_kb_path=storage/llm/knowledge_base.jsonl`
+
+### Todo Runner (max-performance)
+Fuehrt mehrere Pipeline-Tasks parallel aus (GPU bleibt standardmaessig seriell).
+```
+python scripts/chappie_todo.py --plan storage/todo/pipeline_todo.json --mode max-performance
+```
+
+### Diagnose / Uebersicht
+Memory-Status:
+```
+python scripts/run_chappie.py --mode memory-stats
+```
+Memory-Query (persistierte Records):
+```
+python scripts/run_chappie.py --mode memory-query --memory-level ltm --memory-text "Jetson"
+python scripts/run_chappie.py --mode memory-query --memory-tag design --memory-show-content
+python scripts/run_chappie.py --mode memory-query --memory-after 2025-01-01T00:00:00 --memory-sort importance
+python scripts/run_chappie.py --mode memory-query --memory-before 2025-12-31T23:59:59 --memory-order asc
+```
+Artefakte listen:
+```
+python scripts/run_chappie.py --mode artifacts --artifact-dir storage/artifacts
+```
+CLI-Assistent:
+```
+python scripts/chappie_assistant.py
+```
+Im CLI-Modus kannst du `assistant` tippen, um den Wizard zu starten.
+Direkt mit Request:
+```
+python scripts/chappie_assistant.py --request "Erstelle ein LLM aus Downloads fuer Python/LLM/AI" --yes
+```
+Optional mit vollem Curator-Flow:
+```
+python scripts/chappie_assistant.py --request "..." --yes --full
+```
+Assistant Builder Loop (Spec):
+```
+python scripts/assistant_builder.py --spec assistants/assistant_builder/assistant_spec.json --print-summary
+```
+Loop-Iterations:
+```
+python scripts/assistant_builder.py --spec assistants/assistant_builder/assistant_spec.json --iterations 3 --sleep 60
+```
+Optional ueber den Haupt-CLI:
+```
+python scripts/run_chappie.py --mode assistant-builder --assistant-spec assistants/assistant_builder/assistant_spec.json --assistant-print-summary
+```
+Wizard (Spec-Generator, optional mit Run):
+```
+python scripts/assistant_wizard.py
+```
+Schema:
+`assistants/assistant_builder/assistant_spec.schema.json`
+
+### LLM Datenpipeline (optional)
+Standard ist Lite-Mode (ohne `custom-llm-lab`). Fuer den vollen Ablauf:
+```
+python scripts/run_chappie.py --mode llm-pipeline --pipeline-full
+```
+Lite-Mode PDF-Extraktion nutzt `pdftotext` (Poppler) falls vorhanden.
+Assistant Factory (offline, nur lokale Quellen):
+```
+python scripts/run_chappie.py --mode llm-pipeline \
+  --pipeline-task "Chappie Trainer" \
+  --pipeline-source assistants/chappie_trainer \
+  --pipeline-allow "*.md" \
+  --pipeline-auto-verify \
+  --pipeline-train-stub
+```
+Batch-Downloads (200er Schritte, move, inkl. OCR/Transcribe fuer Audio/Video/PDF/Text/HTML/JSON):
+```
+python scripts/batch_curation.py --source ~/Downloads --mode move
+```
+Playbook: `CURATION_PLAYBOOK.md`.
+Standard: installiert fehlende Abhaengigkeiten automatisch und loescht
+gestagte Dateien nach dem Pipeline-Run (Ausnahme: `custom-llm-lab`).
+Danach werden verbleibende Inhalte im Source-Ordner geloescht (ausser `custom-llm-lab`).
+Teaching-Units werden standardmaessig qualitaetsgefiltert und als Curriculum sortiert.
+Falls du das nicht willst:
+```
+python scripts/batch_curation.py --source ~/Downloads --mode move --keep-staged --keep-source --no-auto-install --no-teach-quality --no-curriculum
+```
+Optional (LLM-Refinement + RKC):
+```
+python scripts/batch_curation.py --source ~/Downloads --mode move --teach-llm --use-rkc
+```
+Optional (Teach-LLM Quantization):
+```
+python scripts/batch_curation.py --source ~/Downloads --mode move --teach-llm --teach-llm-quantization 4bit
+```
+Optional (Teach-LLM GPU-Limit):
+```
+python scripts/batch_curation.py --source ~/Downloads --mode move --teach-llm --teach-llm-max-gpu-memory 4
+```
+Optional (Teach-LLM Boost, prompt-tuning ohne externe Quellen):
+```
+python scripts/batch_curation.py --source ~/Downloads --mode move --teach-llm --teach-llm-boost-mode safe --teach-llm-boost-use-llm
+```
+Standard: bereits gestagte Dateien werden uebersprungen. Re-Staging erlauben mit:
+```
+python scripts/batch_curation.py --source ~/Downloads --mode move --no-skip-processed
+```
+GPU fuer Transkription ist Standard (Override):
+```
+python scripts/batch_curation.py --source ~/Downloads --mode move --transcribe-device cpu
+```
+OCR-Engine auf Tesseract (CPU) umstellen:
+```
+python scripts/batch_curation.py --source ~/Downloads --mode move --ocr-engine tesseract
+```
+Optional (OCR abschalten, wenn `ocrmypdf` fehlt):
+```
+python scripts/batch_curation.py --source ~/Downloads --mode move --skip-ocr
+```
+Optional (lokales Tessdata statt System-Sprachpakete):
+```
+python scripts/batch_curation.py --source ~/Downloads --mode move --ocr-tessdata-prefix storage/tessdata
+```
+Optional (echtes Training mit Unsloth):
+```
+python scripts/batch_curation.py --source ~/Downloads --mode move --train-real --train-model-id mistralai/Mistral-7B-Instruct-v0.3
+```
+Optional kann man vorab Teaching-Units bauen:
+```
+python scripts/build_teaching_units.py --source assistants/chappie_trainer --output storage/teaching_units.jsonl
+```
+Optional orchestriert Chappie externe Curations-Skripte in
+`./custom-llm-lab/data_curator` (falls vorhanden), sonst `~/Downloads/custom-llm-lab/data_curator`.
+```
+python scripts/run_chappie.py --mode llm-pipeline \
+  --pipeline-task "Edge AI Notes" \
+  --pipeline-source data/ \
+  --pipeline-auto-verify
+```
+Harvest Wizard (Internet-Suche + Download + Pipeline):
+- Im CLI: `R` oder `harvest`
+Keyword-Filter als Vorstufe (Allowlist fuer Pipeline):
+```
+python scripts/filter_by_keywords.py --source ~/Downloads \
+  --keywords "jetson,robot" \
+  --allowlist-out storage/filters/allow.txt
+```
+Offline-Test fuer data_curator (Syntax):
+```
+python scripts/test_data_curator.py --root ./custom-llm-lab/data_curator
+```
+Mit Transkription/OCR:
+```
+python scripts/run_chappie.py --mode llm-pipeline \
+  --pipeline-task "Video Notes" \
+  --pipeline-source media/ \
+  --pipeline-auto-verify \
+  --pipeline-transcribe --pipeline-transcribe-ocr-pdf
+```
+PDF-Bilder mit Platzhaltern:
+```
+python scripts/run_chappie.py --mode llm-pipeline \
+  --pipeline-task "PDF Notes" \
+  --pipeline-source media/ \
+  --pipeline-auto-verify \
+  --pipeline-transcribe --pipeline-transcribe-pdf-images
+```
+Teach-LLM Quantization (GPU-freundlich):
+```
+python scripts/run_chappie.py --mode llm-pipeline \
+  --pipeline-task "Teach Units" \
+  --pipeline-source data/ \
+  --pipeline-auto-verify \
+  --pipeline-teach-llm --pipeline-teach-llm-provider transformers \
+  --pipeline-teach-llm-model-id mistralai/Mistral-7B-Instruct-v0.3 \
+  --pipeline-teach-llm-quantization 4bit \
+  --pipeline-teach-llm-max-gpu-memory 4
+```
+Teach-LLM Boost (prompt-tuning ohne externe Quellen):
+```
+python scripts/run_chappie.py --mode llm-pipeline \
+  --pipeline-task "Teach Units" \
+  --pipeline-source data/ \
+  --pipeline-auto-verify \
+  --pipeline-teach-llm \
+  --pipeline-teach-llm-boost-mode safe \
+  --pipeline-teach-llm-boost-use-llm
+```
+OCR ohne System-Sprachpakete:
+```
+python scripts/run_chappie.py --mode llm-pipeline \
+  --pipeline-task "Video Notes" \
+  --pipeline-source media/ \
+  --pipeline-auto-verify \
+  --pipeline-transcribe --pipeline-transcribe-ocr-pdf \
+  --pipeline-transcribe-ocr-tessdata storage/tessdata
+```
+Vosk (leichtgewichtig, sprachspezifisch):
+```
+python scripts/run_chappie.py --mode llm-pipeline \
+  --pipeline-task "Audio Notes" \
+  --pipeline-source audio/ \
+  --pipeline-auto-verify \
+  --pipeline-transcribe --pipeline-transcribe-engine vosk \
+  --pipeline-transcribe-model /pfad/zum/vosk-model-de
+```
+Auto-Language + Modell-Routing:
+```
+python scripts/run_chappie.py --mode llm-pipeline \
+  --pipeline-task "Mixed Audio" \
+  --pipeline-source media/ \
+  --pipeline-auto-verify \
+  --pipeline-transcribe --pipeline-transcribe-auto-language \
+  --pipeline-transcribe-language-map '{"de":{"engine":"vosk","model":"/pfad/de"},"en":{"engine":"vosk","model":"/pfad/en"}}'
+```
+Inbox (gezieltes Curating):
+```
+python scripts/curation_inbox.py --source /home/christoph/Downloads --allow "*.pdf" --inbox storage/inbox
+python scripts/run_chappie.py --mode llm-pipeline --pipeline-inbox storage/inbox --pipeline-inbox-only
+```
+
+### End-to-End Loop (Template)
+Minimaler lokaler Durchlauf (Beispielordner):
+```
+python scripts/run_chappie.py --mode llm-pipeline \
+  --pipeline-task "Example Loop" \
+  --pipeline-source storage/example_run/input \
+  --pipeline-allow "*.md" \
+  --pipeline-auto-verify \
+  --pipeline-transcribe --pipeline-transcribe-ocr-pdf \
+  --pipeline-transcribe-ocr-tessdata storage/tessdata \
+  --pipeline-teach-llm --pipeline-teach-llm-provider transformers \
+  --pipeline-teach-llm-model-id mistralai/Mistral-7B-Instruct-v0.3 \
+  --pipeline-teach-llm-quantization 4bit \
+  --pipeline-teach-llm-max-gpu-memory 4 \
+  --pipeline-teach-quality --pipeline-teach-quality-preset small --pipeline-curriculum \
+  --pipeline-train-stub --pipeline-quality --pipeline-evaluate
+```
+Pipeline Summary:
+Jeder Run schreibt `pipeline_summary.json` im Workspace (auch bei Fehlern).
+Zusatz: `pipeline_status.json` zeigt den aktuellen Schritt/Status waehrend des Laufs.
+Optional auf STDOUT:
+```
+python scripts/run_chappie.py --mode llm-pipeline --pipeline-print-summary ...
+```
+Cleanup nach Inbox-Run (explizit bestaetigen):
+```
+python scripts/cleanup_sources.py --manifest storage/inbox/inbox_manifest.json --delete-sources --confirm
+```
+Allow/Deny Filter beim Scannen:
+```
+python scripts/run_chappie.py --mode llm-pipeline --pipeline-source /home/christoph/Downloads \
+  --pipeline-allow "*.pdf" --pipeline-deny "*_tmp*"
+```
+Resume nach Abbruch:
+```
+python scripts/run_chappie.py --mode llm-pipeline --pipeline-run-id <id> --pipeline-resume
+```
+Auto-Resume (wenn Manifest existiert, Standard bei gesetzter run-id):
+```
+python scripts/run_chappie.py --mode llm-pipeline --pipeline-run-id <id>
+```
+Auto-Resume deaktivieren (wenn du bewusst neu starten willst):
+```
+python scripts/run_chappie.py --mode llm-pipeline --pipeline-run-id <id> --pipeline-no-auto-resume
+```
+Download-Cap deaktivieren:
+```
+python scripts/run_chappie.py --mode llm-pipeline --pipeline-download-max-bytes 0
+```
+Review-Tool:
+```
+python scripts/review_classification.py --workspace storage/pipelines/<id>
+```
+Quality-Gate:
+```
+python scripts/run_chappie.py --mode llm-pipeline --pipeline-quality
+```
+Evaluation (Report):
+```
+python scripts/run_chappie.py --mode llm-pipeline --pipeline-evaluate
+```
+Lite-Mode (ohne `custom-llm-lab`):
+```
+python scripts/run_chappie.py --mode llm-pipeline --pipeline-lite
+```
+Hinweis: Lite-Mode nutzt automatisch `scripts/train_stub.py`, sofern kein
+Training-Script gesetzt ist.
+Stub-Training (ohne Trainings-Abhaengigkeiten):
+```
+python scripts/run_chappie.py --mode llm-pipeline --pipeline-train-stub
+```
+Model-Registry anzeigen:
+```
+python scripts/run_chappie.py --mode model-registry
+```
+Filter optional:
+```
+python scripts/run_chappie.py --mode model-registry --registry-limit 5
+python scripts/run_chappie.py --mode model-registry --registry-run-id <id>
+python scripts/run_chappie.py --mode model-registry --registry-model-id <model>
+python scripts/run_chappie.py --mode model-registry --registry-nonzero
+```
+Projekt-Overview:
+```
+python scripts/run_chappie.py --mode overview
+python scripts/run_chappie.py --mode overview --overview-limit 5 --overview-save
+```
+
+Chat Log Curation (Teaching Units):
+```
+python scripts/chatlog_to_units.py --input /pfad/chatlog.txt --output storage/inbox/chat_logs/chat_units.jsonl
+python scripts/run_units_pipeline.py --units storage/inbox/chat_logs/chat_units.jsonl --task "Chat Log Units"
+```
+Bei kurzen Chats: `--quality-min-chars 10`.
+
+## TTS / Voice Profiles
+Profile anlegen und nutzen:
+```
+python scripts/tts_profiles.py create --name de-piper --engine piper --model /pfad/model.onnx --language de
+python scripts/tts_profiles.py speak --name de-piper --text "Hallo!" --output hello.wav
+```
+
+## Konfiguration
+Die zentrale Konfiguration liegt in `chappie_core/config.py` (immutable).
+Wichtige Bereiche:
+- `ChappieIdentity`: Selbstbeschreibung (nicht agentisch).
+- `MemoryPolicy`: Speichergrenzen (STM/MTM/LTM).
+- `RKCPolicy`: Regeln fuer Curation.
+- `LLMConfig`: LLM Provider, Model-IDs, llama.cpp Parameter.
+- `SystemConstraints`: harte Grenzen (kein Internet, keine Autonomie).
+Optional kann eine Config-Datei geladen werden:
+```
+python scripts/run_chappie.py --config config.json
+```
+Default-Dateien:
+- `storage/config.json` (LLM-Defaults)
+- `storage/config.llm.provider` (Provider: none/transformers/llama_cpp)
+Env-Overrides: `CHAPPIE__LLM__MODEL_PATH=/pfad/model.gguf`
+Optional: `storage/settings.json` -> `pipeline_workspace_root` fuer externen Pipeline-Output.
+Auto-Load von persistiertem Memory (optional):
+`CHAPPIE__MEMORY_POLICY__LOAD_PERSISTED_ON_START=true`
+
+## Speicher und Artefakte
+- Memory-Layer: STM/MTM/LTM in `memory/`
+- Artefakte liegen in `storage/artifacts/`
+- RKC speichert Entscheidungen in `MemoryRecord.metadata["rkc"]`
+
+## Abhaengigkeiten (optional)
+- LLM: `pip install .[llm]` (inkl. bitsandbytes fuer 4bit)
+- Speech: `pip install .[speech]`
+- Workflows/YAML: `pip install PyYAML`
+- Pipeline: externe Dependencies aus `data_curator` (pdfminer, bs4, docx, pptx, duckdb)
+- Transkription: `ffmpeg` + `whisper`/`faster-whisper` oder `vosk`
+- OCR: `ocrmypdf` + tesseract (oder optional `easyocr` mit GPU; benoetigt `pdftoppm`)
+- PDF-Text (ohne OCR): `pdftotext` (poppler-utils)
+- Vosk-Modelle sind sprachspezifisch (z.B. de/en getrennt).
+- Tesseract benoetigt Sprachpakete (z.B. `deu`, `eng`).
+- YAML-Config optional (benoetigt PyYAML).
+
+## Fehlerbehebung
+Diagnose:
+```
+python scripts/diagnostics.py
+```

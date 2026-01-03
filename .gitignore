@@ -1,0 +1,110 @@
+# ===============================
+# Python
+# ===============================
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# ===============================
+# Virtual Environments
+# ===============================
+.venv/
+venv/
+env/
+
+# ===============================
+# Build / Distribution
+# ===============================
+*.egg-info/
+build/
+dist/
+
+# ===============================
+# Environment / Secrets
+# ===============================
+.env
+.env.local
+
+# ===============================
+# Logs & Diagnostics
+# ===============================
+*.log
+logs/
+
+# ===============================
+# Runtime State
+# ===============================
+*.pid
+*.lock
+
+# ===============================
+# Caches
+# ===============================
+.pytest_cache/
+unsloth_compiled_cache/
+custom-llm-lab/data_curator/unsloth_compiled_cache/
+
+# ===============================
+# Memory Storage (Runtime Data)
+# ===============================
+storage/stm/
+storage/mtm/
+storage/ltm/
+storage/artifacts/
+
+# ===============================
+# Project Data / Outputs
+# ===============================
+storage/*
+!storage/config.example.json
+!storage/config.llm.provider.example
+!storage/settings.example.json
+scan_index.jsonl
+CHAPPIE_INVENTORY.csv
+CHAPPIE_INVENTORY.json
+CHAPPIE_INVENTORY.md
+README.backup_*.md
+Beispiel*.pdf
+custom-llm-lab - Data curation script review*
+
+# ===============================
+# Custom LLM Lab Outputs
+# ===============================
+custom-llm-lab/data_curator/data/
+custom-llm-lab/data_curator/extracted_outputs/
+custom-llm-lab/data_curator/mistral-7b-custom/
+custom-llm-lab/data_curator/*.jsonl
+custom-llm-lab/data_curator/*.db
+custom-llm-lab/data_curator/*cache*.json
+custom-llm-lab/data_curator/llm_rule_suggestions.txt
+custom-llm-lab/data_curator/test.json
+
+# ===============================
+# Models & Weights
+# ===============================
+models/
+*.bin
+*.gguf
+*.safetensors
+
+# ===============================
+# Example Inputs (keep markdown placeholders)
+# ===============================
+example_input/*
+!example_input/*.md
+example_double_input/*
+!example_double_input/README.md
+example_run_input/*
+!example_run_input/README.md
+example_single_input/*
+!example_single_input/README.md
+
+# ===============================
+# OS / Editor
+# ===============================
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

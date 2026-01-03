@@ -1,0 +1,58 @@
+id: llm_summary
+version: 1.0
+difficulty: medium
+
+description: >
+  Use an LLM to summarize the module map and constraint model.
+
+inputs:
+  source:
+    type: repository
+    path: .
+
+capabilities_required:
+  - analyze
+  - structure
+  - suggest
+
+constraints:
+  allow_suggestions: true
+  allow_code_changes: false
+  allow_goal_inference: false
+  require_traceability: false
+
+steps:
+  - id: scan_modules
+    action: analyze.structure
+    output: module_map
+
+  - id: constraints
+    action: verify.constraints
+    output: constraints_summary
+
+  - id: llm_summary
+    action: llm.generate
+    instruction: >
+      Summarize the module map and constraints in plain language.
+    context_keys:
+      - module_map
+      - constraints_summary
+    use_tools: true
+    tools:
+      - project.module_map
+      - project.read_file
+      - artifacts.list
+    memory:
+      query: "constraints"
+      limit: 3
+    output: llm_summary
+
+outputs:
+  artifacts:
+    - type: llm_output
+      name: module_constraints_summary
+      format: markdown
+      source_key: llm_summary
+
+storage:
+  save_to: storage/artifacts/workflow_examples

@@ -1,0 +1,41 @@
+id: self_inspection_basic
+version: 1.0
+difficulty: easy
+
+description: >
+  Analyze the Chappie codebase and produce a structural overview
+  of modules and their responsibilities.
+
+inputs:
+  source:
+    type: repository
+    path: .
+
+capabilities_required:
+  - analyze
+  - structure
+
+constraints:
+  allow_suggestions: false
+  allow_code_changes: false
+  allow_goal_inference: false
+
+steps:
+  - id: scan_modules
+    action: analyze.structure
+    target: chappie/
+    output: module_map
+
+outputs:
+  artifacts:
+    - type: analysis_report
+      name: module_overview
+      format: markdown
+      content:
+        includes:
+          - module_name
+          - file_list
+          - responsibility_summary
+
+storage:
+  save_to: storage/artifacts/workflow_examples

@@ -1,0 +1,1225 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional
+
+from interfaces.start_menu import render_start_menu
+from interfaces.ui_theme import style, xbox_title, ANSI_GREEN
+
+
+@dataclass(frozen=True)
+class HelpTopic:
+    letter: str
+    command: str
+    title: Dict[str, str]
+    short: Dict[str, str]
+    detail: Dict[str, str]
+    aliases: List[str] = field(default_factory=list)
+
+
+def _normalize_language(value: str) -> str:
+    lowered = (value or "").strip().lower()
+    if lowered.startswith("de"):
+        return "de"
+    if lowered.startswith("en"):
+        return "en"
+    return "en"
+
+
+def render_onboarding(language: str = "en") -> str:
+    lang = _normalize_language(language)
+    if lang == "de":
+        lines = [
+            "CHAPPIE ONBOARDING (Kurz)",
+            "",
+            "1) Startmenue: tippe `start` fuer die Windows-Style Navigation.",
+            "2) Pipeline Builder: `pipeline-builder` (oder Startmenue -> Daten & Kuratierung).",
+            "3) Pipeline starten: `run_chappie.py --mode llm-pipeline --pipeline-source <pfad>`.",
+            "4) Bei Crash: `continue` oder `run_chappie_continue.py`.",
+            "5) Sync nach Run: `sync-after-run` (wartet und kopiert chappie-work -> chappie).",
+            "",
+            "Tipp:",
+            "- `help` zeigt alle Buchstaben-Shortcuts.",
+            "- `tasks` listet Hintergrund-Jobs.",
+        ]
+    else:
+        lines = [
+            "CHAPPIE ONBOARDING (Short)",
+            "",
+            "1) Start menu: type `start` for the Windows-style navigation.",
+            "2) Pipeline builder: `pipeline-builder` (or Start menu -> Data & Curation).",
+            "3) Run pipeline: `run_chappie.py --mode llm-pipeline --pipeline-source <path>`.",
+            "4) After crash: `continue` or `run_chappie_continue.py`.",
+            "5) Sync after run: `sync-after-run` (waits and copies chappie-work -> chappie).",
+            "",
+            "Tip:",
+            "- `help` shows all letter shortcuts.",
+            "- `tasks` lists background jobs.",
+        ]
+    return "\n".join(lines)
+
+HELP_TOPICS: List[HelpTopic] = [
+    HelpTopic(
+        letter="A",
+        command="analyze",
+        title={
+            "de": "Analyse und klare Antworten",
+            "en": "Analysis and clear answers",
+        },
+        short={
+            "de": "Freie Anweisung tippen, Chappie liefert Plan, Schritte, Artefakte.",
+            "en": "Type any instruction, Chappie returns plan, steps, artifacts.",
+        },
+        detail={
+            "de": "\n".join(
+                [
+                    "A) ANALYZE",
+                    "",
+                    "Zweck:",
+                    "- Stelle eine klare Aufgabe in Alltagssprache.",
+                    "- Chappie antwortet strukturiert und nachvollziehbar.",
+                    "",
+                    "Typische Eingaben:",
+                    "- \"Analysiere das Projekt und fasse die Module zusammen.\"",
+                    "- \"Vergleiche Modul X und Y und nenne Risiken.\"",
+                    "- \"Erstelle eine Checkliste fuer einen neuen Workflow.\"",
+                    "",
+                    "Erwartete Ausgaben:",
+                    "- execution_plan (Plan mit Schritten)",
+                    "- execution_summary (kurze Zusammenfassung)",
+                    "- optionale Artefakte in storage/artifacts",
+                    "",
+                    "Fuer LLMs (Template):",
+                    "1) Ziel als 1 Satz nennen.",
+                    "2) Fehlende Infos als Fragen listen.",
+                    "3) Dann einen klaren Auftrag an Chappie formulieren.",
+                    "",
+                    "Tipp:",
+                    "- Wenn du nicht weisst, wo du anfangen sollst: frag nach einer",
+                    "  Minimalversion oder nach einem 3-Schritte-Vorgehen.",
+                ]
+            ),
+            "en": "\n".join(
+                [
+                    "A) ANALYZE",
+                    "",
+                    "Purpose:",
+                    "- Ask a clear task in plain language.",
+                    "- Chappie replies with a structured, traceable answer.",
+                    "",
+                    "Typical inputs:",
+                    "- \"Analyze the project and summarize the modules.\"",
+                    "- \"Compare module X vs Y and list risks.\"",
+                    "- \"Create a checklist for a new workflow.\"",
+                    "",
+                    "Expected outputs:",
+                    "- execution_plan (step plan)",
+                    "- execution_summary (short summary)",
+                    "- optional artifacts in storage/artifacts",
+                    "",
+                    "For LLMs (template):",
+                    "1) State the goal in 1 sentence.",
+                    "2) List missing info as questions.",
+                    "3) Then send a clear instruction to Chappie.",
+                    "",
+                    "Tip:",
+                    "- If unsure, ask for a minimal version or a 3-step approach.",
+                ]
+            ),
+        },
+        aliases=["analysis", "analyse"],
+    ),
+    HelpTopic(
+        letter="B",
+        command="workflow",
+        title={
+            "de": "Workflows (YAML Runner)",
+            "en": "Workflows (YAML Runner)",
+        },
+        short={
+            "de": "Vordefinierte YAML-Workflows ausfuehren.",
+            "en": "Run predefined YAML workflows.",
+        },
+        detail={
+            "de": "\n".join(
+                [
+                    "B) WORKFLOW",
+                    "",
+                    "Zweck:",
+                    "- Wiederholbare Ablaufe aus YAML-Dateien starten.",
+                    "",
+                    "Beispiele:",
+                    "- python scripts/run_chappie.py --mode workflow",
+                    "- python scripts/run_chappie.py --mode workflow --workflow-path workflows/examples/01_self_inspection.yaml",
+                    "- python scripts/run_chappie.py --mode workflow --workflow-id module_documentation",
+                    "",
+                    "LLM-Workflow:",
+                    "- workflows/examples/04_llm_summary.yaml (benoetigt LLM-Config)",
+                    "",
+                    "Ausgaben:",
+                    "- Markdown-Artefakte im Workflow-Ordner",
+                    "- Registry in storage/artifacts/workflow_versions.json",
+                    "",
+                    "Fuer LLMs:",
+                    "- Waehl einen Workflow, setze Pfade, pruefe constraints.",
+                    "- Verwende --workflow-validate-only fuer schnelle Checks.",
+                ]
+            ),
+            "en": "\n".join(
+                [
+                    "B) WORKFLOW",
+                    "",
+                    "Purpose:",
+                    "- Run repeatable pipelines defined in YAML.",
+                    "",
+                    "Examples:",
+                    "- python scripts/run_chappie.py --mode workflow",
+                    "- python scripts/run_chappie.py --mode workflow --workflow-path workflows/examples/01_self_inspection.yaml",
+                    "- python scripts/run_chappie.py --mode workflow --workflow-id module_documentation",
+                    "",
+                    "LLM workflow:",
+                    "- workflows/examples/04_llm_summary.yaml (requires LLM config)",
+                    "",
+                    "Outputs:",
+                    "- Markdown artifacts in the workflow output folder",
+                    "- Registry in storage/artifacts/workflow_versions.json",
+                    "",
+                    "For LLMs:",
+                    "- Pick a workflow, set paths, validate constraints.",
+                    "- Use --workflow-validate-only for quick checks.",
+                ]
+            ),
+        },
+        aliases=["wf", "workflows"],
+    ),
+    HelpTopic(
+        letter="C",
+        command="pipeline",
+        title={
+            "de": "LLM Datenpipeline",
+            "en": "LLM Data Pipeline",
+        },
+        short={
+            "de": "Kuratiert Daten, erstellt Teaching-Units, optional Training.",
+            "en": "Curate data, build teaching units, optional training.",
+        },
+        detail={
+            "de": "\n".join(
+                [
+                    "C) PIPELINE",
+                    "",
+                    "Zweck:",
+                    "- Daten sammeln, reinigen, Teaching-Units bauen.",
+                    "",
+                    "Minimal (Lite-Mode):",
+                    "- python scripts/run_chappie.py --mode llm-pipeline --pipeline-task \"Notes\" --pipeline-source data/ --pipeline-auto-verify",
+                    "",
+                    "Mit Transkription + OCR:",
+                    "- --pipeline-transcribe --pipeline-transcribe-ocr-pdf",
+                    "",
+                    "LLM-Refinement + Curriculum:",
+                    "- --pipeline-teach-llm --pipeline-teach-llm-quantization 4bit --pipeline-curriculum",
+                    "",
+                    "Outputs:",
+                    "- storage/pipelines/<run_id>/ (manifest, teaching units, reports)",
+                    "",
+                    "Fuer LLMs:",
+                    "- Frage nach Quelle(n), Ziel, Sprache, Groesse, OCR ja/nein.",
+                    "- Dann baue die Pipeline-Flags daraus zusammen.",
+                ]
+            ),
+            "en": "\n".join(
+                [
+                    "C) PIPELINE",
+                    "",
+                    "Purpose:",
+                    "- Collect, clean, and build teaching units for training.",
+                    "",
+                    "Minimal (lite mode):",
+                    "- python scripts/run_chappie.py --mode llm-pipeline --pipeline-task \"Notes\" --pipeline-source data/ --pipeline-auto-verify",
+                    "",
+                    "With transcription + OCR:",
+                    "- --pipeline-transcribe --pipeline-transcribe-ocr-pdf",
+                    "",
+                    "LLM refinement + curriculum:",
+                    "- --pipeline-teach-llm --pipeline-teach-llm-quantization 4bit --pipeline-curriculum",
+                    "",
+                    "Outputs:",
+                    "- storage/pipelines/<run_id>/ (manifest, teaching units, reports)",
+                    "",
+                    "For LLMs:",
+                    "- Ask for sources, goal, language, size, OCR yes/no.",
+                    "- Then compose the pipeline flags accordingly.",
+                ]
+            ),
+        },
+        aliases=["llm-pipeline", "data"],
+    ),
+    HelpTopic(
+        letter="D",
+        command="memory",
+        title={
+            "de": "Memory (STM/MTM/LTM)",
+            "en": "Memory (STM/MTM/LTM)",
+        },
+        short={
+            "de": "Memory-Status und Suche in gespeicherten Records.",
+            "en": "Memory status and search in stored records.",
+        },
+        detail={
+            "de": "\n".join(
+                [
+                    "D) MEMORY",
+                    "",
+                    "Zweck:",
+                    "- Einblick in gespeicherte Memory-Records.",
+                    "",
+                    "Beispiele:",
+                    "- python scripts/run_chappie.py --mode memory-stats",
+                    "- python scripts/run_chappie.py --mode memory-query --memory-text \"Jetson\"",
+                    "- python scripts/run_chappie.py --mode memory-query --memory-level ltm --memory-show-content",
+                    "",
+                    "Hinweis:",
+                    "- Persistence wird ueber config.memory_policy gesteuert.",
+                    "",
+                    "Fuer LLMs:",
+                    "- Stelle eine konkrete Suchanfrage (kurze Keywords).",
+                    "- Gib an, ob LTM oder alle Level relevant sind.",
+                ]
+            ),
+            "en": "\n".join(
+                [
+                    "D) MEMORY",
+                    "",
+                    "Purpose:",
+                    "- Inspect stored memory records.",
+                    "",
+                    "Examples:",
+                    "- python scripts/run_chappie.py --mode memory-stats",
+                    "- python scripts/run_chappie.py --mode memory-query --memory-text \"Jetson\"",
+                    "- python scripts/run_chappie.py --mode memory-query --memory-level ltm --memory-show-content",
+                    "",
+                    "Note:",
+                    "- Persistence is controlled by config.memory_policy.",
+                    "",
+                    "For LLMs:",
+                    "- Use short, specific search keywords.",
+                    "- Specify whether LTM-only or all levels are relevant.",
+                ]
+            ),
+        },
+        aliases=["mem"],
+    ),
+    HelpTopic(
+        letter="E",
+        command="artifacts",
+        title={
+            "de": "Artefakte",
+            "en": "Artifacts",
+        },
+        short={
+            "de": "Ergebnisse finden (JSON/Markdown) und Versionen ansehen.",
+            "en": "Locate outputs (JSON/Markdown) and view versions.",
+        },
+        detail={
+            "de": "\n".join(
+                [
+                    "E) ARTIFACTS",
+                    "",
+                    "Zweck:",
+                    "- Ergebnisse finden, die Chappie erzeugt hat.",
+                    "",
+                    "Beispiele:",
+                    "- python scripts/run_chappie.py --mode artifacts",
+                    "- python scripts/run_chappie.py --mode artifacts --artifact-type rkc_curation_report",
+                    "",
+                    "Versionen:",
+                    "- storage/artifacts/workflow_versions.json",
+                    "",
+                    "Fuer LLMs:",
+                    "- Frag nach dem Artefakt-Typ und dem Ursprung (workflow id).",
+                    "- Dann filtere gezielt mit --artifact-type/--artifact-source.",
+                ]
+            ),
+            "en": "\n".join(
+                [
+                    "E) ARTIFACTS",
+                    "",
+                    "Purpose:",
+                    "- Locate outputs generated by Chappie.",
+                    "",
+                    "Examples:",
+                    "- python scripts/run_chappie.py --mode artifacts",
+                    "- python scripts/run_chappie.py --mode artifacts --artifact-type rkc_curation_report",
+                    "",
+                    "Versions:",
+                    "- storage/artifacts/workflow_versions.json",
+                    "",
+                    "For LLMs:",
+                    "- Ask for artifact type and source (workflow id).",
+                    "- Filter with --artifact-type/--artifact-source.",
+                ]
+            ),
+        },
+        aliases=["artifact", "outputs"],
+    ),
+    HelpTopic(
+        letter="F",
+        command="assistant",
+        title={
+            "de": "Assistant Wizard",
+            "en": "Assistant Wizard",
+        },
+        short={
+            "de": "Interaktiver Wizard fuer schnelle Pipelines.",
+            "en": "Interactive wizard for quick pipelines.",
+        },
+        detail={
+            "de": "\n".join(
+                [
+                    "F) ASSISTANT",
+                    "",
+                    "Zweck:",
+                    "- Ein Wizard fuehrt dich durch Datenkuration.",
+                    "",
+                    "Starten:",
+                    "- Im CLI: assistant",
+                    "- Direkt: python scripts/chappie_assistant.py",
+                    "",
+                    "Typische Nutzung:",
+                    "- Downloads kuratieren",
+                    "- OCR/Transkription aktivieren",
+                    "",
+                    "Wizard-Extras:",
+                    "- Empfehlungen aus Selfdiagnostics",
+                    "- Hilfe-Texte fuer komplexe Optionen",
+                    "",
+                    "Fuer LLMs:",
+                    "- Wenn ein Nutzer 'mach das fuer mich' sagt,",
+                    "  schlage den Assistant-Wizard vor.",
+                ]
+            ),
+            "en": "\n".join(
+                [
+                    "F) ASSISTANT",
+                    "",
+                    "Purpose:",
+                    "- Wizard that guides data curation.",
+                    "",
+                    "Start:",
+                    "- In CLI: assistant",
+                    "- Direct: python scripts/chappie_assistant.py",
+                    "",
+                    "Typical usage:",
+                    "- Curate Downloads",
+                    "- Enable OCR/transcription",
+                    "",
+                    "Wizard extras:",
+                    "- Recommendations from self diagnostics",
+                    "- Help texts for complex options",
+                    "",
+                    "For LLMs:",
+                    "- If the user says 'do it for me',",
+                    "  suggest the assistant wizard.",
+                ]
+            ),
+        },
+        aliases=["wizard", "guide"],
+    ),
+    HelpTopic(
+        letter="R",
+        command="harvest",
+        title={
+            "de": "Harvest Wizard",
+            "en": "Harvest Wizard",
+        },
+        short={
+            "de": "Internet-Suche + Download + Pipeline (Searx/DuckDuckGo/qBittorrent).",
+            "en": "Internet search + download + pipeline (Searx/DuckDuckGo/qBittorrent).",
+        },
+        detail={
+            "de": "\n".join(
+                [
+                    "R) HARVEST",
+                    "",
+                    "Zweck:",
+                    "- Neue Inhalte automatisch suchen, laden und kuratieren.",
+                    "- Themenmix + Keywords definieren.",
+                    "- Optional RKC Gate fuer Teaching-Units.",
+                    "",
+                    "Starten:",
+                    "- Im CLI: R oder harvest",
+                    "",
+                    "Voraussetzungen:",
+                    "- Search Provider (SearxNG, DuckDuckGo oder qBittorrent).",
+                    "- Access Guard fragt Passphrase.",
+                    "",
+                    "Outputs:",
+                    "- storage/pipelines/<run_id>/",
+                    "",
+                    "Tipp:",
+                    "- Kombiniere Oberthemen + Unterthemen (z.B. LLM + Jetson + ASR).",
+                ]
+            ),
+            "en": "\n".join(
+                [
+                    "R) HARVEST",
+                    "",
+                    "Purpose:",
+                    "- Automatically search, download, and curate new sources.",
+                    "- Define topic mixes + keywords.",
+                    "- Optional RKC gate for teaching units.",
+                    "",
+                    "Start:",
+                    "- In CLI: R or harvest",
+                    "",
+                    "Prerequisites:",
+                    "- Search provider (SearxNG, DuckDuckGo, or qBittorrent).",
+                    "- Access guard prompts for passphrase.",
+                    "",
+                    "Outputs:",
+                    "- storage/pipelines/<run_id>/",
+                    "",
+                    "Tip:",
+                    "- Mix broad + narrow terms (e.g. LLM + Jetson + ASR).",
+                ]
+            ),
+        },
+        aliases=["harvest_wizard", "harvest-wizard", "ernte"],
+    ),
+    HelpTopic(
+        letter="G",
+        command="builder",
+        title={
+            "de": "Assistant Builder Loop",
+            "en": "Assistant Builder Loop",
+        },
+        short={
+            "de": "Spec-driven Pipeline fuer Assistants.",
+            "en": "Spec-driven pipeline for assistants.",
+        },
+        detail={
+            "de": "\n".join(
+                [
+                    "G) BUILDER",
+                    "",
+                    "Zweck:",
+                    "- JSON-Specs steuern eine komplette Builder-Pipeline.",
+                    "",
+                    "Beispiele:",
+                    "- python scripts/assistant_builder.py --spec assistants/assistant_builder/assistant_spec.json --print-summary",
+                    "- Loop: python scripts/assistant_builder.py --spec assistants/assistant_builder/assistant_spec.json --iterations 3 --sleep 60",
+                    "- python scripts/run_chappie.py --mode assistant-builder --assistant-spec assistants/assistant_builder/assistant_spec.json",
+                    "",
+                    "Outputs:",
+                    "- Pipeline-Summary und Registry-Updates",
+                    "",
+                    "Fuer LLMs:",
+                    "- Wenn ein fester Prozess benoetigt wird,",
+                    "  baue eine Spec statt ad-hoc Aufrufe.",
+                ]
+            ),
+            "en": "\n".join(
+                [
+                    "G) BUILDER",
+                    "",
+                    "Purpose:",
+                    "- JSON specs drive a full assistant builder pipeline.",
+                    "",
+                    "Examples:",
+                    "- python scripts/assistant_builder.py --spec assistants/assistant_builder/assistant_spec.json --print-summary",
+                    "- Loop: python scripts/assistant_builder.py --spec assistants/assistant_builder/assistant_spec.json --iterations 3 --sleep 60",
+                    "- python scripts/run_chappie.py --mode assistant-builder --assistant-spec assistants/assistant_builder/assistant_spec.json",
+                    "",
+                    "Outputs:",
+                    "- Pipeline summary and registry updates",
+                    "",
+                    "For LLMs:",
+                    "- If you need a repeatable process,",
+                    "  build a spec instead of ad-hoc calls.",
+                ]
+            ),
+        },
+        aliases=["assistant-builder", "spec"],
+    ),
+    HelpTopic(
+        letter="H",
+        command="settings",
+        title={
+            "de": "Einstellungen",
+            "en": "Settings",
+        },
+        short={
+            "de": "Verhalten, Faehigkeiten, Features, Advanced Mode.",
+            "en": "Behavior, capabilities, features, advanced mode.",
+        },
+        detail={
+            "de": "\n".join(
+                [
+                    "H) SETTINGS",
+                    "",
+                    "Zweck:",
+                    "- Systemweite Grundeinstellungen verwalten.",
+                    "",
+                    "Starten:",
+                    "- Im CLI: settings (oder s)",
+                    "",
+                    "Basis-Optionen:",
+                    "- Verhalten: Sprache, Modellsprachen, Auto-Boost, Reasoning-Mode",
+                    "- Faehigkeiten: Orchestrator, Memory-Summary, Tool-Calls, History-Limit",
+                    "- Features: Internet-Suche, Search Provider, Auto-Start, LLM Doctor",
+                    "- Runs/Workflows: Default-Profile fuer Workflow/Pipeline Runs",
+                    "- Advanced Mode: schaltet erweiterte Optionen frei",
+                    "",
+                    "Datei:",
+                    "- storage/settings.json",
+                    "",
+                    "Fuer LLMs:",
+                    "- Wenn Nutzer eine Sprache will, zuerst settings anpassen.",
+                ]
+            ),
+            "en": "\n".join(
+                [
+                    "H) SETTINGS",
+                    "",
+                    "Purpose:",
+                    "- Manage system-wide base settings.",
+                    "",
+                    "Start:",
+                    "- In CLI: settings (or s)",
+                    "",
+                    "Basic options:",
+                    "- Behavior: language, model languages, auto-boost, reasoning mode",
+                    "- Capabilities: orchestrator, memory summary, tool calls, history limit",
+                    "- Features: internet search, search provider, auto-start, LLM doctor",
+                    "- Runs/Workflows: default profiles for workflow/pipeline runs",
+                    "- Advanced mode: enables advanced options",
+                    "",
+                    "File:",
+                    "- storage/settings.json",
+                    "",
+                    "For LLMs:",
+                    "- If user wants a language change, update settings first.",
+                ]
+            ),
+        },
+        aliases=["prefs", "config"],
+    ),
+    HelpTopic(
+        letter="I",
+        command="mistral",
+        title={
+            "de": "Mistral Copilot (optional)",
+            "en": "Mistral Copilot (optional)",
+        },
+        short={
+            "de": "Optionaler LLM-Co-Pilot fuer Erklaerungen und Planung.",
+            "en": "Optional LLM copilot for explanations and planning.",
+        },
+        detail={
+            "de": "\n".join(
+                [
+                    "I) MISTRAL",
+                    "",
+                    "Zweck:",
+                    "- Erklaert Befehle, fasst Ziele zusammen, hilft beim Planen.",
+                    "",
+                    "Starten:",
+                    "- Im CLI: mistral (oder m)",
+                    "",
+                    "Voraussetzung:",
+                    "- LLM-Config muss gesetzt sein (transformers oder llama_cpp).",
+                    "",
+                    "Hinweis:",
+                    "- Mistral ist ein optionaler Copilot. Chappie fuehrt weiterhin",
+                    "  nur explizite Nutzerauftraege aus.",
+                    "",
+                    "Fuer LLMs:",
+                    "- Nutze Mistral als Erklaerer und Prompt-Refiner.",
+                ]
+            ),
+            "en": "\n".join(
+                [
+                    "I) MISTRAL",
+                    "",
+                    "Purpose:",
+                    "- Explains commands, summarizes goals, helps planning.",
+                    "",
+                    "Start:",
+                    "- In CLI: mistral (or m)",
+                    "",
+                    "Requirement:",
+                    "- LLM config must be set (transformers or llama_cpp).",
+                    "",
+                    "Note:",
+                    "- Mistral is an optional copilot. Chappie still executes",
+                    "  only explicit user instructions.",
+                    "",
+                    "For LLMs:",
+                    "- Use Mistral for explanations and prompt refinement.",
+                ]
+            ),
+        },
+        aliases=["copilot", "llm"],
+    ),
+    HelpTopic(
+        letter="J",
+        command="docs",
+        title={
+            "de": "Dokumentation",
+            "en": "Documentation",
+        },
+        short={
+            "de": "Verweise auf README und Benutzer-Doku.",
+            "en": "Links to README and user docs.",
+        },
+        detail={
+            "de": "\n".join(
+                [
+                    "J) DOCS",
+                    "",
+                    "Zweck:",
+                    "- Tiefergehende Informationen nachlesen.",
+                    "",
+                    "Wichtige Dateien:",
+                    "- README.md",
+                    "- BENUTZER_DOKUMENTATION.md",
+                    "- ENTWICKLER_DOKUMENTATION.md",
+                    "",
+                    "Fuer LLMs:",
+                    "- Verweise bei Detailfragen auf die Doku-Dateien.",
+                ]
+            ),
+            "en": "\n".join(
+                [
+                    "J) DOCS",
+                    "",
+                    "Purpose:",
+                    "- Read deeper documentation.",
+                    "",
+                    "Key files:",
+                    "- README.md",
+                    "- BENUTZER_DOKUMENTATION.md",
+                    "- ENTWICKLER_DOKUMENTATION.md",
+                    "",
+                    "For LLMs:",
+                    "- Point detailed questions to the docs.",
+                ]
+            ),
+        },
+        aliases=["readme", "documentation"],
+    ),
+    HelpTopic(
+        letter="K",
+        command="boost",
+        title={
+            "de": "LLM Booster",
+            "en": "LLM Booster",
+        },
+        short={
+            "de": "Ergaenzt Prompts mit Kontext gegen LLM-Schwaechen.",
+            "en": "Augments prompts with context to counter LLM weaknesses.",
+        },
+        detail={
+            "de": "\n".join(
+                [
+                    "K) BOOST",
+                    "",
+                    "Zweck:",
+                    "- Staerkt LLM-Schwaechen wie Kontext-Limit, Vergessen,",
+                    "  Halluzinationen oder veraltete Infos.",
+                    "",
+                    "Wie es funktioniert:",
+                    "1) Prompt analysieren (optional mit Mistral).",
+                    "2) Kontext aus Memory, Systeminfo, Dateien, Artefakten, RKC sammeln.",
+                    "3) Optional Web-Suche via SearxNG (wenn konfiguriert).",
+                    "4) Ergebnis als 'boosted_prompt' ausgeben.",
+                    "",
+                    "Start:",
+                    "- Im CLI: boost",
+                    "",
+                    "Beispiel:",
+                    "- boost \"Wie installiere ich X auf Ubuntu?\"",
+                    "",
+                    "Auto-Boost:",
+                    "- settings -> Auto Boost aktivieren (optional LLM-Antwort)",
+                    "",
+                    "Fallback-Modell:",
+                    "- settings.json: boost_llm_strategy + boost_llm_model_id",
+                    "",
+                    "Boost-Answer (CLI):",
+                    "- python scripts/run_chappie.py --mode boost --boost-prompt \"...\" --boost-answer",
+                    "- Mit Tools: --boost-use-tools",
+                    "- GPU-Limit: --boost-max-gpu-memory 5",
+                    "- Token-Limit: --boost-answer-max-tokens 128",
+                    "- Prompt-Limit: --boost-answer-max-chars 1200",
+                    "",
+                    "Hinweis:",
+                    "- Web-Suche ist optional und erfordert SearxNG.",
+                    "  Searx-URL in settings setzen (Advanced Mode).",
+                ]
+            ),
+            "en": "\n".join(
+                [
+                    "K) BOOST",
+                    "",
+                    "Purpose:",
+                    "- Strengthen LLM weaknesses like context limits, forgetting,",
+                    "  hallucinations, or outdated information.",
+                    "",
+                    "How it works:",
+                    "1) Analyze the prompt (optional with Mistral).",
+                    "2) Gather context from memory, system info, files, artifacts, RKC.",
+                    "3) Optional web search via SearxNG (if configured).",
+                    "4) Output a 'boosted_prompt'.",
+                    "",
+                    "Start:",
+                    "- In CLI: boost",
+                    "",
+                    "Example:",
+                    "- boost \"How do I install X on Ubuntu?\"",
+                    "",
+                    "Auto-boost:",
+                    "- settings -> enable Auto Boost (optional LLM answer)",
+                    "",
+                    "Fallback model:",
+                    "- settings.json: boost_llm_strategy + boost_llm_model_id",
+                    "",
+                    "Boost answer (CLI):",
+                    "- python scripts/run_chappie.py --mode boost --boost-prompt \"...\" --boost-answer",
+                    "- With tools: --boost-use-tools",
+                    "- GPU limit: --boost-max-gpu-memory 5",
+                    "- Token limit: --boost-answer-max-tokens 128",
+                    "- Prompt limit: --boost-answer-max-chars 1200",
+                    "",
+                    "Note:",
+                    "- Web search is optional and requires SearxNG.",
+                    "  Set the Searx URL in settings (Advanced Mode).",
+                ]
+            ),
+        },
+        aliases=["booster", "augment"],
+    ),
+    HelpTopic(
+        letter="L",
+        command="llm",
+        title={
+            "de": "LLM-Front (Chappie steuern)",
+            "en": "LLM Front (control Chappie)",
+        },
+        short={
+            "de": "Derzeit deaktiviert (Policy). Nutze LLM-Interface oder Mistral.",
+            "en": "Disabled by policy. Use LLM interface or Mistral.",
+        },
+        detail={
+            "de": "\n".join(
+                [
+                    "L) LLM-FRONT",
+                    "",
+                    "Zweck:",
+                    "- Ein LLM hilft beim Verstehen der Anfrage und erstellt",
+                    "  bessere Prompts (Auto-Boost ist aktiv).",
+                    "",
+                    "Status:",
+                    "- Deaktiviert (Policy).",
+                    "",
+                    "Start:",
+                    "- aktuell gesperrt, siehe Settings llm_front_enabled.",
+                    "",
+                    "Kommandos im LLM-Front:",
+                    "- quit_llm: zur CLI zurueck",
+                    "- quit: Shutdown-Sequence starten",
+                    "- settings: Einstellungsmenue",
+                    "- help: Kurzuebersicht (beendet LLM-Front)",
+                    "- gibber on/off: LLM-zu-LLM Austausch aktivieren",
+                    "- gibber talk <prompt>: 2-Schritt Austausch",
+                    "- orchestrate on/off: Tool-Calls mit Bestaetigung",
+                    "- tools: verfuegbare Tools anzeigen",
+                    "",
+                    "Memory:",
+                    "- Optional wird eine kurze Session-Zusammenfassung",
+                    "  ins Memory geschrieben (Settings).",
+                    "",
+                    "Hinweis:",
+                    "- 'quit_llm' zeigt das Hauptmenue.",
+                ]
+            ),
+            "en": "\n".join(
+                [
+                    "L) LLM-FRONT",
+                    "",
+                    "Purpose:",
+                    "- An LLM helps interpret the request and crafts",
+                    "  better prompts (auto-boost is active).",
+                    "",
+                    "Status:",
+                    "- Disabled by policy.",
+                    "",
+                    "Start:",
+                    "- currently locked, see settings llm_front_enabled.",
+                    "",
+                    "Commands in LLM front:",
+                    "- quit_llm: return to CLI",
+                    "- quit: start shutdown sequence",
+                    "- settings: open settings menu",
+                    "- help: quick overview (exits LLM front)",
+                    "- gibber on/off: enable LLM-to-LLM exchange",
+                    "- gibber talk <prompt>: 2-step exchange",
+                    "- orchestrate on/off: tool calls with confirmation",
+                    "- tools: list available tools",
+                    "",
+                    "Memory:",
+                    "- Optionally a short session summary is stored",
+                    "  in memory (settings).",
+                    "",
+                    "Note:",
+                    "- 'quit_llm' shows the main menu.",
+                ]
+            ),
+        },
+        aliases=["front", "llm_front", "chat"],
+    ),
+    HelpTopic(
+        letter="M",
+        command="mistral",
+        title={
+            "de": "Mistral Copilot (manuell)",
+            "en": "Mistral Copilot (manual)",
+        },
+        short={
+            "de": "Manueller Copilot-Chat fuer Erklaerungen.",
+            "en": "Manual copilot chat for explanations.",
+        },
+        detail={
+            "de": "\n".join(
+                [
+                    "M) MISTRAL",
+                    "",
+                    "Zweck:",
+                    "- Erklaert Konzepte, faehrt keine Aktionen aus.",
+                    "",
+                    "Start:",
+                    "- mistral (oder m)",
+                    "",
+                    "Download (lokal):",
+                    "- python scripts/mistral_download.py --model mistral-7b-instruct --set-config",
+                    "",
+                    "Beenden:",
+                    "- back",
+                    "",
+                    "Hinweis:",
+                    "- Auto-Start kann im Settings-Advanced aktiviert werden.",
+                ]
+            ),
+            "en": "\n".join(
+                [
+                    "M) MISTRAL",
+                    "",
+                    "Purpose:",
+                    "- Explains concepts, does not execute actions.",
+                    "",
+                    "Start:",
+                    "- mistral (or m)",
+                    "",
+                    "Download (local):",
+                    "- python scripts/mistral_download.py --model mistral-7b-instruct --set-config",
+                    "",
+                    "Exit:",
+                    "- back",
+                    "",
+                    "Note:",
+                    "- Auto-start can be enabled in settings (advanced).",
+                ]
+            ),
+        },
+        aliases=["copilot", "assist"],
+    ),
+    HelpTopic(
+        letter="P",
+        command="preset",
+        title={
+            "de": "Preset-Profile",
+            "en": "Preset Profiles",
+        },
+        short={
+            "de": "Schaltet gebuendelte CLI/LLM-Einstellungen um.",
+            "en": "Apply bundled CLI/LLM settings.",
+        },
+        detail={
+            "de": "\n".join(
+                [
+                    "P) PRESET",
+                    "",
+                    "Zweck:",
+                    "- Schnell zwischen Mensch/LLM/ausgewogen wechseln.",
+                    "",
+                    "Beispiele:",
+                    "- preset list",
+                    "- preset human",
+                    "- preset llm",
+                    "- preset balanced",
+                    "",
+                    "Effekt:",
+                    "- Stellt Auto-Boost/CLI-Ausgabe/Wizard-Hilfen passend ein.",
+                    "- Speichert das Preset in settings.json (ui_preset).",
+                    "",
+                    "Tipp:",
+                    "- Danach mit settings feinjustieren.",
+                ]
+            ),
+            "en": "\n".join(
+                [
+                    "P) PRESET",
+                    "",
+                    "Purpose:",
+                    "- Switch quickly between human/LLM/balanced.",
+                    "",
+                    "Examples:",
+                    "- preset list",
+                    "- preset human",
+                    "- preset llm",
+                    "- preset balanced",
+                    "",
+                    "Effect:",
+                    "- Tunes auto-boost / CLI output / wizard hints.",
+                    "- Stores the preset in settings.json (ui_preset).",
+                    "",
+                    "Tip:",
+                    "- Fine-tune afterwards via settings.",
+                ]
+            ),
+        },
+        aliases=["profile", "mode"],
+    ),
+    HelpTopic(
+        letter="T",
+        command="todo",
+        title={
+            "de": "Todo Runner",
+            "en": "Todo Runner",
+        },
+        short={
+            "de": "Mehrere Pipeline-Tasks parallel starten (GPU-aware).",
+            "en": "Run multiple pipeline tasks in parallel (GPU-aware).",
+        },
+        detail={
+            "de": "\n".join(
+                [
+                    "T) TODO RUNNER",
+                    "",
+                    "Zweck:",
+                    "- Fuehrt eine Task-Liste aus einer JSON-Datei aus.",
+                    "- CPU-Tasks parallel, GPU-Tasks standardmaessig seriell.",
+                    "",
+                    "Beispiele:",
+                    "- python scripts/chappie_todo.py --plan storage/todo/pipeline_todo.json",
+                    "- python scripts/chappie_todo.py --mode max-performance",
+                    "- python scripts/chappie_todo.py --check",
+                    "- to-do (im CLI, fragt nach Vordergrund/Hintergrund)",
+                    "- todo-list (im CLI, listet Tasks)",
+                    "- todo-check (im CLI, prueft Tasks)",
+                    "",
+                    "Logs:",
+                    "- storage/todo/logs/",
+                    "- storage/todo/todo_events.jsonl",
+                ]
+            ),
+            "en": "\n".join(
+                [
+                    "T) TODO RUNNER",
+                    "",
+                    "Purpose:",
+                    "- Execute a task list from a JSON plan.",
+                    "- CPU tasks run in parallel, GPU tasks stay serialized by default.",
+                    "",
+                    "Examples:",
+                    "- python scripts/chappie_todo.py --plan storage/todo/pipeline_todo.json",
+                    "- python scripts/chappie_todo.py --mode max-performance",
+                    "- python scripts/chappie_todo.py --check",
+                    "- to-do (CLI shortcut, asks foreground/background)",
+                    "- todo-list (CLI shortcut, lists tasks)",
+                    "- todo-check (CLI shortcut, validates tasks)",
+                    "",
+                    "Logs:",
+                    "- storage/todo/logs/",
+                    "- storage/todo/todo_events.jsonl",
+                ]
+            ),
+        },
+        aliases=["to-do", "todo-list"],
+    ),
+]
+
+
+def render_status_bar(
+    context: str,
+    language: str,
+    details: Optional[Dict[str, str]] = None,
+) -> str:
+    lang = _normalize_language(language)
+    ctx = (context or "main").strip().lower()
+    info = details or {}
+    provider = info.get("llm_provider", "-")
+    device = info.get("llm_device", "-")
+    preset = info.get("ui_preset", "-")
+    last_error = info.get("last_error") or "-"
+    auto_boost = info.get("auto_boost")
+
+    if auto_boost is None:
+        auto_label = "-"
+    else:
+        auto_label = "on" if bool(auto_boost) else "off"
+
+    if len(last_error) > 80:
+        last_error = last_error[:77].rstrip() + "..."
+
+    context_labels = {
+        "main": {"de": "Hauptmenue", "en": "Main Menu"},
+        "settings": {"de": "Einstellungen", "en": "Settings"},
+        "pipeline": {"de": "Pipeline", "en": "Pipeline"},
+        "workflow": {"de": "Workflow", "en": "Workflow"},
+        "assistant": {"de": "Assistant", "en": "Assistant"},
+        "harvest": {"de": "Harvest Wizard", "en": "Harvest Wizard"},
+    }
+    shortcuts = {
+        "main": {
+            "de": "Kurzbefehle: A Analyse  B Workflow  C Pipeline  F Assistant  R Harvest  H Settings  start  ? Hilfe  quit",
+            "en": "Shortcuts: A Analyze  B Workflow  C Pipeline  F Assistant  R Harvest  H Settings  start  ? Help  quit",
+        },
+        "settings": {
+            "de": "Kurzbefehle: 1-4 Bereiche  5 Advanced  6/7 Speichern/Abbruch  q Zurueck",
+            "en": "Shortcuts: 1-4 Sections  5 Advanced  6/7 Save/Cancel  q Back",
+        },
+        "pipeline": {
+            "de": "Kurzbefehle: --pipeline-auto-verify  --pipeline-transcribe  --pipeline-teach-llm",
+            "en": "Shortcuts: --pipeline-auto-verify  --pipeline-transcribe  --pipeline-teach-llm",
+        },
+        "workflow": {
+            "de": "Kurzbefehle: --workflow-path  --workflow-id  --workflow-validate-only",
+            "en": "Shortcuts: --workflow-path  --workflow-id  --workflow-validate-only",
+        },
+        "assistant": {
+            "de": "Kurzbefehle: assistant  --yes  --full  --dry-run",
+            "en": "Shortcuts: assistant  --yes  --full  --dry-run",
+        },
+        "harvest": {
+            "de": "Kurzbefehle: harvest  searxng/duckduckgo/qbittorrent  auto-verify",
+            "en": "Shortcuts: harvest  searxng/duckduckgo/qbittorrent  auto-verify",
+        },
+    }
+    tips = {
+        "de": "Tipp: help.<Buchstabe> | preset list | continue",
+        "en": "Tip: help.<letter> | preset list | continue",
+    }
+    label = context_labels.get(ctx, context_labels["main"]).get(lang)
+    shortcut_line = shortcuts.get(ctx, shortcuts["main"]).get(lang)
+    tip_line = tips.get(lang)
+
+    if lang == "de":
+        line1 = f"[STATUS] Kontext: {label}"
+        line2 = f"LLM: {provider}/{device} | Preset: {preset} | UI: {lang}"
+        line3 = f"Auto-Boost: {auto_label} | Letzter Fehler: {last_error}"
+    else:
+        line1 = f"[STATUS] Context: {label}"
+        line2 = f"LLM: {provider}/{device} | Preset: {preset} | UI: {lang}"
+        line3 = f"Auto-Boost: {auto_label} | Last error: {last_error}"
+
+    styled = [
+        xbox_title(line1),
+        style(line2, color=ANSI_GREEN),
+        line3,
+        shortcut_line,
+        tip_line,
+    ]
+    return "\n".join(styled)
+
+
+def render_main_menu(language: str) -> str:
+    text, _ = render_start_menu(language, show_navigation=False)
+    quick = render_quick_actions(language)
+    return "\n".join([text, "", quick])
+
+
+def render_quick_actions(language: str) -> str:
+    lang = _normalize_language(language)
+    lines = []
+    if lang == "de":
+        lines.append("Kurzbefehle (direkt eintippen)")
+    else:
+        lines.append("Quick Actions (type letter)")
+    lines.append("")
+    for topic in HELP_TOPICS:
+        title = topic.title.get(lang, topic.title.get("en", topic.command))
+        short = topic.short.get(lang, topic.short.get("en", ""))
+        lines.append(f"{topic.letter}) {title} - {short}")
+    return "\n".join(lines)
+
+
+def render_welcome(language: str, *, llm_front_enabled: Optional[bool] = None) -> str:
+    lang = _normalize_language(language)
+    enabled = True if llm_front_enabled is None else bool(llm_front_enabled)
+    header = []
+    if lang == "de":
+        header = [
+            "Chappie CLI - LLM Booster / Chat Booster",
+            "Kurz: strukturiert, erklaert, kuratiert und dokumentiert.",
+            (
+                "LLM-Front aktiv: quit_llm fuer Hauptmenue."
+                if enabled
+                else "LLM-Front deaktiviert (Policy). Nutze LLM-Interface oder Mistral."
+            ),
+            "",
+        ]
+    else:
+        header = [
+            "Chappie CLI - LLM Booster / Chat Booster",
+            "Short: structure, explain, curate, and document.",
+            (
+                "LLM front active: quit_llm for main menu."
+                if enabled
+                else "LLM front disabled (policy). Use LLM interface or Mistral."
+            ),
+            "",
+        ]
+    return "\n".join(header + [render_main_menu(lang), "-" * 30])
+
+
+def render_help_overview(language: str) -> str:
+    lang = _normalize_language(language)
+    lines = []
+    if lang == "de":
+        lines.append("Help (Kurzuebersicht)")
+        lines.append("Nutze help.<Buchstabe> oder help <Buchstabe> fuer Details.")
+    else:
+        lines.append("Help (Quick Overview)")
+        lines.append("Use help.<letter> or help <letter> for details.")
+    lines.append("")
+    for topic in HELP_TOPICS:
+        title = topic.title.get(lang, topic.title.get("en", topic.command))
+        short = topic.short.get(lang, topic.short.get("en", ""))
+        lines.append(f"{topic.letter}) {title} - {short}")
+    lines.append("")
+    if lang == "de":
+        lines.append("Weitere Kurzbefehle: h, ?, s (settings), m (mistral), p (preset), continue, to-do")
+    else:
+        lines.append("More shortcuts: h, ?, s (settings), m (mistral), p (preset), continue, to-do")
+    return "\n".join(lines)
+
+
+def render_help_detail(key: str, language: str) -> Optional[str]:
+    lang = _normalize_language(language)
+    normalized = (key or "").strip().lower()
+    if not normalized:
+        return None
+    for topic in HELP_TOPICS:
+        if normalized == topic.letter.lower():
+            return topic.detail.get(lang, topic.detail.get("en"))
+        if normalized == topic.command.lower():
+            return topic.detail.get(lang, topic.detail.get("en"))
+        if normalized in {alias.lower() for alias in topic.aliases}:
+            return topic.detail.get(lang, topic.detail.get("en"))
+    return None
+
+
+def list_help_keys() -> List[str]:
+    return [topic.letter for topic in HELP_TOPICS]

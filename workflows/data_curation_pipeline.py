@@ -1,0 +1,3439 @@
+from __future__ import annotations
+
+import html
+import http.cookiejar
+import json
+import os
+import re
+import shutil
+import shlex
+import site
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+import fnmatch
+import hashlib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+
+from artifacts.artifact import Artifact
+from artifacts.persistence import save_artifact
+from chappie_core.benchmark import BenchmarkRunner
+from chappie_core.download_backends import enqueue_magnet, resolve_backend
+from chappie_core.error_reporting import ErrorContext, ErrorReporter
+from chappie_core.network_policy import NetworkPolicy, load_network_policy
+from chappie_core.lock_registry import LockHandle, LockRegistry, LockTimeout
+from chappie_core.recovery import RecoveryManager, is_gpu_overload_error
+from chappie_core.training_adapter import build_training_plan
+from reasoning.rkc import ReflexiveKnowledgeCurriculum
+
+ROOT = Path(__file__).resolve().parents[1]
+
+DEFAULT_STEP_ORDER = [
+    "search",
+    "download",
+    "scan",
+    "manifest",
+    "classify",
+    "verify",
+    "build",
+    "transcribe",
+    "extract",
+    "chunk",
+    "dedup",
+    "teach",
+    "init_db",
+    "ingest_units",
+    "export_ready",
+    "quality",
+    "evaluate",
+    "wrap",
+    "train",
+]
+
+OPENWEB_RESULT_LIMIT = 25
+
+SKIP_DIR_NAMES = {
+    ".git",
+    ".cache",
+    "__pycache__",
+    ".venv",
+    "node_modules",
+}
+
+DATASET_DIFF_MAX_RECORDS = 100_000
+EVAL_MAX_RECORDS_DEFAULT = 20_000
+
+EXTERNAL_STEPS = {
+    "classify",
+    "verify",
+    "build",
+    "extract",
+    "chunk",
+    "dedup",
+    "init_db",
+    "ingest_units",
+    "wrap",
+}
+
+
+def _make_run_id() -> str:
+    timestamp = time.strftime("%Y%m%d_%H%M%S", time.gmtime())
+    return f"{timestamp}_{uuid.uuid4().hex[:8]}"
+
+
+def _now_iso() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _default_curator_root() -> Path:
+    local_root = ROOT / "custom-llm-lab" / "data_curator"
+    if local_root.exists():
+        return local_root
+    return Path.home() / "Downloads" / "custom-llm-lab" / "data_curator"
+
+
+@dataclass
+class PipelineSpec:
+    task: str
+    search_terms: List[str] = field(default_factory=list)
+    sources: List[str] = field(default_factory=list)
+    curator_root: Path = field(default_factory=_default_curator_root)
+    workspace_root: Path = field(default_factory=lambda: Path("storage") / "pipelines")
+    run_id: Optional[str] = None
+    error_reporter: Optional[ErrorReporter] = None
+    recovery_manager: Optional[RecoveryManager] = None
+    benchmark_overrides: Dict[str, Any] = field(default_factory=dict)
+    recovery_overrides: Dict[str, Any] = field(default_factory=dict)
+    event_callback: Optional[Callable[[Dict[str, Any]], None]] = None
+    steps: Optional[List[str]] = None
+    start_at: Optional[str] = None
+    stop_after: Optional[str] = None
+    search_provider: str = "none"
+    searx_url: Optional[str] = None
+    qb_url: Optional[str] = None
+    qb_username: Optional[str] = None
+    qb_password: Optional[str] = None
+    qb_plugins: str = "all"
+    qb_category: str = "all"
+    qb_download_dir: Optional[Path] = None
+    qb_cli_command: Optional[str] = None
+    qb_cli_timeout: int = 30
+    inbox_dir: Optional[Path] = None
+    inbox_only: bool = False
+    allow_torrents: bool = False
+    download_enabled: bool = False
+    download_search_results: bool = False
+    download_max_bytes: int = 50 * 1024 * 1024
+    download_backend: str = "auto"
+    download_wait: bool = True
+    download_seed: bool = False
+    download_seed_ratio: float = 0.02
+    download_seed_time_min: int = 15
+    download_upload_kbps: int = 200
+    download_cache_mode: str = "off"
+    download_cache_dir: Optional[Path] = None
+    transmission_host: Optional[str] = None
+    transmission_port: Optional[int] = None
+    transmission_user: Optional[str] = None
+    transmission_pass: Optional[str] = None
+    auto_verify: bool = False
+    search_score_enabled: bool = True
+    search_score_mode: str = "rank"
+    search_score_min: float = 0.0
+    search_score_top_k: int = 0
+    allow_patterns: List[str] = field(default_factory=list)
+    deny_patterns: List[str] = field(default_factory=list)
+    allowlist_file: Optional[Path] = None
+    denylist_file: Optional[Path] = None
+    training_script: Optional[Path] = None
+    training_engine: Optional[str] = None
+    training_model_id: Optional[str] = None
+    training_dataset: Optional[str] = None
+    training_output_dir: Optional[Path] = None
+    lite_mode: bool = False
+    manifest_enabled: bool = True
+    manifest_hash_limit_bytes: int = 5 * 1024 * 1024
+    license_notes: List[str] = field(default_factory=list)
+    quality_enabled: bool = False
+    quality_min_chars: int = 200
+    quality_max_chars: int = 4000
+    quality_lang: Optional[str] = None
+    evaluation_enabled: bool = False
+    evaluation_max_records: int = EVAL_MAX_RECORDS_DEFAULT
+    resume: bool = False
+    transcribe_enabled: bool = False
+    transcribe_engine: str = "auto"
+    transcribe_model: str = "small"
+    transcribe_language: Optional[str] = None
+    transcribe_auto_language: bool = False
+    transcribe_language_map: Optional[str] = None
+    transcribe_language_detect_model: str = "tiny"
+    transcribe_language_detect_seconds: int = 30
+    transcribe_device: str = "auto"
+    transcribe_max_chars: int = 200_000
+    transcribe_ocr_pdf: bool = False
+    transcribe_ocr_engine: str = "tesseract"
+    transcribe_ocr_lang: str = "eng"
+    transcribe_ocr_tessdata: Optional[str] = None
+    transcribe_pdf_images: bool = False
+    transcribe_pdf_images_dir: Optional[Path] = None
+    locks_enabled: bool = True
+    lock_wait_seconds: Optional[int] = 300
+    lock_stale_seconds: int = 3600
+    teach_llm_enabled: bool = False
+    teach_llm_provider: Optional[str] = None
+    teach_llm_model_path: Optional[str] = None
+    teach_llm_model_id: Optional[str] = None
+    teach_llm_llama_binary: Optional[str] = None
+    teach_llm_device: str = "auto"
+    teach_llm_quantization: str = "none"
+    teach_llm_max_gpu_memory_gb: Optional[float] = None
+    teach_llm_context_length: int = 4096
+    teach_llm_gpu_layers: int = 20
+    teach_llm_threads: int = 4
+    teach_llm_max_new_tokens: int = 512
+    teach_llm_temperature: float = 0.2
+    teach_llm_thinking_mode: str = "fast"
+    teach_llm_languages: List[str] = field(default_factory=lambda: ["de", "en"])
+    teach_llm_max_units: int = 0
+    teach_llm_boost_mode: str = "auto"
+    teach_llm_boost_use_llm: bool = False
+    teach_llm_boost_language: Optional[str] = None
+    teach_quality_enabled: bool = False
+    teach_quality_min_instruction_chars: int = 10
+    teach_quality_min_input_chars: int = 120
+    teach_quality_min_output_chars: int = 60
+    teach_quality_max_output_chars: int = 1200
+    teach_quality_min_bullets: int = 2
+    teach_quality_max_bullets: int = 10
+    teach_quality_min_overlap: float = 0.35
+    teach_quality_max_output_ratio: float = 0.9
+    teach_quality_dedup: bool = True
+    teach_quality_preset: Optional[str] = None
+    curriculum_enabled: bool = False
+    rkc_enabled: bool = False
+    rkc_version: str = "draft"
+    rkc_require_human_review: bool = True
+    rkc_capture_decisions: bool = True
+    rkc_min_quality: float = 0.6
+    rkc_min_engineering_value: float = 0.6
+    rkc_min_curriculum_level: int = 1
+    rkc_max_curriculum_level: int = 5
+    training_extra_args: List[str] = field(default_factory=list)
+    network_policy: Optional[NetworkPolicy] = None
+
+
+class DataCurationPipeline:
+    def __init__(self, spec: PipelineSpec) -> None:
+        self.spec = spec
+        self.run_id = spec.run_id or _make_run_id()
+        self.workspace = spec.workspace_root.expanduser().resolve() / self.run_id
+        self.downloads_dir = self.workspace / "downloads"
+        self.manifest_path = self.workspace / "pipeline_manifest.json"
+        self.events_path = self.workspace / "pipeline_events.jsonl"
+        self.created_at = _now_iso()
+        self.outputs: Dict[str, str] = {}
+        self.steps_run: List[str] = []
+        self.steps_skipped: List[str] = []
+        self.stats: Dict[str, Any] = {}
+        self._lock_handles: List[LockHandle] = []
+        self._qb_opener: Optional[urllib.request.OpenerDirector] = None
+        self._steps_requested: List[str] = []
+        self.error_reporter = self.spec.error_reporter
+        self.recovery_manager = self.spec.recovery_manager
+        self.benchmark_runner = BenchmarkRunner(
+            self.recovery_manager.state if self.recovery_manager else None
+        )
+        self._benchmark_applied_steps: set[str] = set()
+        self.network_policy = spec.network_policy or load_network_policy({})
+        if self.spec.benchmark_overrides:
+            self.stats["benchmark_overrides"] = dict(self.spec.benchmark_overrides)
+        if self.spec.recovery_overrides:
+            self.stats["recovery_overrides"] = dict(self.spec.recovery_overrides)
+
+        if self.spec.resume:
+            self._load_manifest()
+
+    # ------------------------------------------------------------------
+    # Pipeline execution
+    # ------------------------------------------------------------------
+
+    def run(self) -> Dict[str, Any]:
+        steps = self._resolve_steps()
+        self._steps_requested = list(steps)
+        self._acquire_locks()
+        try:
+            if not self.spec.curator_root.exists():
+                if self.spec.lite_mode:
+                    self.stats["curator_missing"] = str(self.spec.curator_root)
+                else:
+                    raise FileNotFoundError(f"Missing curator root: {self.spec.curator_root}")
+
+            self.workspace.mkdir(parents=True, exist_ok=True)
+            self.downloads_dir.mkdir(parents=True, exist_ok=True)
+            if self.spec.resume and not self.manifest_path.exists():
+                raise FileNotFoundError(
+                    f"Resume requested but manifest not found: {self.manifest_path}"
+                )
+
+            self._write_manifest(state="running", steps_requested=steps)
+            self._write_pipeline_status(state="running")
+            if self.spec.resume:
+                self._append_event(
+                    {
+                        "event": "pipeline_resume",
+                        "steps_run": list(self.steps_run),
+                        "steps_skipped": list(self.steps_skipped),
+                        "resume": True,
+                    }
+                )
+            self._append_event(
+                {
+                    "event": "pipeline_start",
+                    "task": self.spec.task,
+                    "steps": steps,
+                    "step_count": len(steps),
+                    "resume": self.spec.resume,
+                }
+            )
+
+            try:
+                current_step: Optional[str] = None
+                current_index: Optional[int] = None
+                retry_policy = self._resolve_retry_policy()
+                for index, step in enumerate(steps, start=1):
+                    current_step = step
+                    current_index = index
+                    skip_reason = self._skip_reason(step)
+                    if skip_reason:
+                        self.steps_skipped.append(step)
+                        self._record_step_status(step, index, status="skipped", detail=skip_reason)
+                        self._append_event(
+                            {
+                                "event": "step_skip",
+                                "step": step,
+                                "step_index": index,
+                                "skip_reason": skip_reason,
+                            }
+                        )
+                        self._checkpoint_manifest(state="running")
+                        self._write_pipeline_status(
+                            state="running",
+                            current_step=step,
+                            current_index=index,
+                            status="skipped",
+                        )
+                        continue
+                    handler = self._step_handlers().get(step)
+                    if handler is None:
+                        raise ValueError(f"Unknown pipeline step: {step}")
+                    applied, reasons = self._apply_benchmark_step(step)
+                    if applied:
+                        self._append_event(
+                            {
+                                "event": "benchmark_apply",
+                                "step": step,
+                                "overrides": applied,
+                                "reasons": reasons,
+                            }
+                        )
+                    step_started_at = _now_iso()
+                    self._append_event(
+                        {
+                            "event": "step_start",
+                            "step": step,
+                            "step_index": index,
+                        }
+                    )
+                    self._record_step_status(step, index, status="running", started_at=step_started_at)
+                    self._checkpoint_manifest(state="running")
+                    self._write_pipeline_status(
+                        state="running",
+                        current_step=step,
+                        current_index=index,
+                        status="running",
+                    )
+                    started = time.monotonic()
+                    attempt = 0
+                    while True:
+                        try:
+                            handler()
+                            break
+                        except Exception as exc:
+                            attempt += 1
+                            if retry_policy and step in retry_policy["steps"] and attempt <= retry_policy["max_retries"]:
+                                backoff = retry_policy["backoff_seconds"] * (
+                                    retry_policy["backoff_multiplier"] ** (attempt - 1)
+                                )
+                                self._record_step_status(
+                                    step,
+                                    index,
+                                    status="retrying",
+                                    detail=str(exc),
+                                    attempts=attempt,
+                                )
+                                self._append_event(
+                                    {
+                                        "event": "step_retry",
+                                        "step": step,
+                                        "step_index": index,
+                                        "attempt": attempt,
+                                        "error": str(exc),
+                                        "backoff_seconds": round(backoff, 2),
+                                    }
+                                )
+                                self._checkpoint_manifest(state="running")
+                                self._write_pipeline_status(
+                                    state="running",
+                                    current_step=step,
+                                    current_index=index,
+                                    status="retrying",
+                                )
+                                time.sleep(max(0.1, backoff))
+                                continue
+                            raise
+                    duration = round(time.monotonic() - started, 2)
+                    if step not in self.steps_run:
+                        self.steps_run.append(step)
+                    self._record_step_status(
+                        step,
+                        index,
+                        status="completed",
+                        duration_seconds=duration,
+                        ended_at=_now_iso(),
+                        attempts=attempt,
+                    )
+                    self._checkpoint_manifest(state="running")
+                    self._append_event(
+                        {
+                            "event": "step_end",
+                            "step": step,
+                            "step_index": index,
+                            "duration_seconds": duration,
+                        }
+                    )
+                    self._write_pipeline_status(
+                        state="running",
+                        current_step=step,
+                        current_index=index,
+                        status="completed",
+                    )
+                    if self.recovery_manager:
+                        self.recovery_manager.record_pipeline_progress(
+                            run_id=self.run_id,
+                            step=step,
+                            index=index,
+                        )
+                self._checkpoint_manifest(state="running")
+            except Exception as exc:
+                error_id = None
+                error_detail = str(exc)
+                if current_step:
+                    self._record_step_status(
+                        current_step,
+                        current_index or 0,
+                        status="failed",
+                        detail=error_detail,
+                        ended_at=_now_iso(),
+                    )
+                if self.error_reporter:
+                    context = ErrorContext(
+                        run_id=self.run_id,
+                        mode="llm-pipeline",
+                        pipeline_step=current_step,
+                        pipeline_index=current_index,
+                        source="data_curation_pipeline",
+                    )
+                    error_id = self.error_reporter.report_fatal(
+                        error_detail,
+                        exc=exc,
+                        context=context,
+                    )
+                if self.recovery_manager:
+                    self.recovery_manager.record_fatal(
+                        error_id=error_id,
+                        run_id=self.run_id,
+                        step=current_step,
+                        index=current_index,
+                        gpu_overload=is_gpu_overload_error(error_detail),
+                    )
+                self._write_pipeline_status(
+                    state="failed",
+                    current_step=current_step,
+                    current_index=current_index,
+                    status="failed",
+                    error=error_detail,
+                    error_id=error_id,
+                )
+                self._append_event(
+                    {
+                        "event": "pipeline_error",
+                        "step": current_step,
+                        "step_index": current_index,
+                        "error": error_detail,
+                        "error_id": error_id,
+                    }
+                )
+                self._write_manifest(
+                    state="failed",
+                    steps_requested=steps,
+                    error=error_detail,
+                    error_id=error_id,
+                    error_detail=error_detail,
+                )
+                try:
+                    self._write_pipeline_summary(
+                        state="failed",
+                        error=error_detail,
+                        error_id=error_id,
+                        error_detail=error_detail,
+                        failed_step=current_step,
+                        failed_index=current_index,
+                    )
+                except Exception as summary_exc:
+                    self.stats.setdefault("summary_errors", []).append(str(summary_exc))
+                raise
+
+            dataset_version_path = self._write_dataset_version()
+            self._register_trained_model(dataset_version_path)
+            summary_path = self._write_pipeline_summary()
+
+            artifact = Artifact(
+                artifact_type="llm_pipeline_report",
+                content={
+                    "run_id": self.run_id,
+                    "task": self.spec.task,
+                    "workspace": str(self.workspace),
+                    "steps": self.steps_run,
+                    "steps_skipped": self.steps_skipped,
+                    "outputs": self.outputs,
+                    "stats": self.stats,
+                },
+                source="llm_pipeline",
+                metadata={
+                    "search_provider": self.spec.search_provider,
+                    "created_at": self.created_at,
+                },
+            )
+            artifact_path = save_artifact(artifact)
+            self.outputs["artifact"] = str(artifact_path)
+            if summary_path:
+                self.outputs["pipeline_summary"] = str(summary_path)
+            self._write_manifest(state="completed", steps_requested=steps)
+            self._append_event(
+                {
+                    "event": "pipeline_complete",
+                    "steps_run": list(self.steps_run),
+                    "steps_skipped": list(self.steps_skipped),
+                }
+            )
+            self._write_pipeline_status(state="completed")
+
+            return {
+                "run_id": self.run_id,
+                "workspace": str(self.workspace),
+                "artifact_path": str(artifact_path),
+                "steps": self.steps_run,
+            }
+        finally:
+            self._release_locks()
+
+    # ------------------------------------------------------------------
+    # Step resolution and manifest
+    # ------------------------------------------------------------------
+
+    def _resolve_steps(self) -> List[str]:
+        if self.spec.steps is not None:
+            steps = list(self.spec.steps)
+        else:
+            steps = list(DEFAULT_STEP_ORDER)
+            if not self.spec.manifest_enabled and "manifest" in steps:
+                steps.remove("manifest")
+            if not self.spec.transcribe_enabled and "transcribe" in steps:
+                steps.remove("transcribe")
+            if not self.spec.quality_enabled and "quality" in steps:
+                steps.remove("quality")
+            if not self.spec.evaluation_enabled and "evaluate" in steps:
+                steps.remove("evaluate")
+
+        if self.spec.lite_mode:
+            skipped = [step for step in steps if step in EXTERNAL_STEPS]
+            if skipped:
+                self.stats["lite_mode_skipped"] = skipped
+            steps = [step for step in steps if step not in EXTERNAL_STEPS]
+
+        if self.spec.start_at:
+            if self.spec.start_at not in steps:
+                raise ValueError(f"Unknown start_at step: {self.spec.start_at}")
+            steps = steps[steps.index(self.spec.start_at) :]
+
+        if self.spec.stop_after:
+            if self.spec.stop_after not in steps:
+                raise ValueError(f"Unknown stop_after step: {self.spec.stop_after}")
+            steps = steps[: steps.index(self.spec.stop_after) + 1]
+
+        return steps
+
+    def _effective_download_max_bytes(self) -> Optional[int]:
+        try:
+            max_bytes = int(self.spec.download_max_bytes)
+        except (TypeError, ValueError):
+            return None
+        return max_bytes if max_bytes > 0 else None
+
+    def _teach_llm_uses_gpu(self) -> bool:
+        if not self.spec.teach_llm_enabled:
+            return False
+        if self.spec.teach_llm_provider == "transformers":
+            return self.spec.teach_llm_device in {"cuda", "auto"}
+        if self.spec.teach_llm_provider == "llama_cpp":
+            if self.spec.teach_llm_device in {"cuda", "auto"}:
+                return True
+            return self.spec.teach_llm_gpu_layers > 0
+        return False
+
+    def _uses_gpu(self) -> bool:
+        if self.spec.transcribe_enabled and self.spec.transcribe_device in {"cuda", "auto"}:
+            return True
+        return self._teach_llm_uses_gpu()
+
+    def _uses_gpu_for_steps(self, steps: Optional[List[str]] = None) -> bool:
+        active_steps = steps or self._steps_requested
+        if active_steps:
+            if (
+                "transcribe" in active_steps
+                and self.spec.transcribe_enabled
+                and self.spec.transcribe_device in {"cuda", "auto"}
+            ):
+                return True
+            if "teach" in active_steps and self._teach_llm_uses_gpu():
+                return True
+            return False
+        return self._uses_gpu()
+
+    def _resolve_lock_names(self) -> List[str]:
+        names = [f"pipeline_{self.run_id}"]
+        if self.spec.inbox_dir:
+            digest = hashlib.sha1(str(self.spec.inbox_dir).encode("utf-8")).hexdigest()[:8]
+            names.append(f"inbox_{digest}")
+        if self._uses_gpu_for_steps(self._steps_requested):
+            names.append("gpu")
+        return names
+
+    def _acquire_locks(self) -> None:
+        if not self.spec.locks_enabled:
+            self.stats["locks"] = {"enabled": False}
+            return
+        wait_seconds = self.spec.lock_wait_seconds
+        if wait_seconds is not None and wait_seconds < 0:
+            wait_seconds = None
+        registry = LockRegistry(Path("storage") / "locks")
+        names = self._resolve_lock_names()
+        acquired: List[LockHandle] = []
+        try:
+            for name in names:
+                handle = registry.acquire(
+                    name,
+                    timeout_seconds=wait_seconds,
+                    stale_seconds=self.spec.lock_stale_seconds,
+                    metadata={"run_id": self.run_id, "task": self.spec.task},
+                )
+                acquired.append(handle)
+        except LockTimeout as exc:
+            for handle in acquired:
+                registry.release(handle)
+            raise RuntimeError(str(exc)) from exc
+        self._lock_handles = acquired
+        self.stats["locks"] = {
+            "enabled": True,
+            "names": names,
+            "wait_seconds": wait_seconds,
+            "stale_seconds": self.spec.lock_stale_seconds,
+        }
+
+    def _release_locks(self) -> None:
+        if not self._lock_handles:
+            return
+        registry = LockRegistry(Path("storage") / "locks")
+        for handle in self._lock_handles:
+            registry.release(handle)
+        self._lock_handles = []
+
+    def _append_event(self, payload: Dict[str, Any]) -> None:
+        event = dict(payload)
+        event.setdefault("timestamp", _now_iso())
+        event.setdefault("run_id", self.run_id)
+        self.events_path.parent.mkdir(parents=True, exist_ok=True)
+        with self.events_path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(event, ensure_ascii=True) + "\n")
+        if self.spec.event_callback:
+            try:
+                self.spec.event_callback(dict(event))
+            except Exception as exc:
+                self.stats.setdefault("event_callback_errors", []).append(str(exc))
+
+    def _resolve_retry_policy(self) -> Optional[Dict[str, Any]]:
+        policy = getattr(self.error_reporter, "policy", None)
+        if not policy:
+            return None
+        if policy.action not in {"retry", "retry_step"} or policy.max_retries <= 0:
+            return None
+        steps = {step for step in (policy.retry_steps or []) if str(step).strip()}
+        if not steps:
+            steps = {"search", "download"}
+        return {
+            "max_retries": int(policy.max_retries),
+            "steps": steps,
+            "backoff_seconds": float(policy.retry_backoff_seconds),
+            "backoff_multiplier": float(policy.retry_backoff_multiplier),
+        }
+
+    def _apply_benchmark_step(self, step: str) -> Tuple[Dict[str, Any], List[str]]:
+        if step in self._benchmark_applied_steps:
+            return {}, []
+        self._benchmark_applied_steps.add(step)
+        overrides: Dict[str, Any] = {}
+        reasons: List[str] = []
+        raw = self.spec.benchmark_overrides or {}
+        if isinstance(raw, dict):
+            step_overrides: Dict[str, Any] = {}
+            per_step = raw.get("per_step")
+            if isinstance(per_step, dict):
+                step_entry = per_step.get(step)
+                if isinstance(step_entry, dict):
+                    step_overrides.update(step_entry)
+            step_map = raw.get("step_overrides")
+            if isinstance(step_map, dict):
+                step_entry = step_map.get(step)
+                if isinstance(step_entry, dict):
+                    step_overrides.update(step_entry)
+            global_overrides = {
+                key: value
+                for key, value in raw.items()
+                if key not in {"per_step", "step_overrides"}
+            }
+            overrides.update(global_overrides)
+            overrides.update(step_overrides)
+
+        recommendation = self.benchmark_runner.recommend_for_step(step, self.spec)
+        if recommendation.overrides:
+            overrides.update(recommendation.overrides)
+            reasons.extend(recommendation.reasons)
+
+        applied = self._apply_pipeline_overrides(overrides)
+        if applied:
+            self.stats.setdefault("benchmark_applied", {})[step] = applied
+        return applied, reasons
+
+    def _apply_pipeline_overrides(self, overrides: Dict[str, Any]) -> Dict[str, Any]:
+        applied: Dict[str, Any] = {}
+        for key, value in overrides.items():
+            if key == "teach_llm_max_new_tokens":
+                try:
+                    self.spec.teach_llm_max_new_tokens = int(value)
+                except (TypeError, ValueError):
+                    continue
+                applied[key] = self.spec.teach_llm_max_new_tokens
+            elif key == "teach_llm_threads":
+                try:
+                    self.spec.teach_llm_threads = int(value)
+                except (TypeError, ValueError):
+                    continue
+                applied[key] = self.spec.teach_llm_threads
+            elif key == "transcribe_max_chars":
+                try:
+                    self.spec.transcribe_max_chars = int(value)
+                except (TypeError, ValueError):
+                    continue
+                applied[key] = self.spec.transcribe_max_chars
+            elif key == "teach_llm_gpu_layers":
+                try:
+                    self.spec.teach_llm_gpu_layers = int(value)
+                except (TypeError, ValueError):
+                    continue
+                applied[key] = self.spec.teach_llm_gpu_layers
+            elif key == "teach_llm_context_length":
+                try:
+                    self.spec.teach_llm_context_length = int(value)
+                except (TypeError, ValueError):
+                    continue
+                applied[key] = self.spec.teach_llm_context_length
+            elif key == "teach_llm_max_gpu_memory_gb":
+                try:
+                    self.spec.teach_llm_max_gpu_memory_gb = float(value)
+                except (TypeError, ValueError):
+                    continue
+                applied[key] = self.spec.teach_llm_max_gpu_memory_gb
+        return applied
+
+    def _record_step_status(
+        self,
+        step: str,
+        index: int,
+        *,
+        status: str,
+        started_at: Optional[str] = None,
+        ended_at: Optional[str] = None,
+        duration_seconds: Optional[float] = None,
+        detail: Optional[str] = None,
+        attempts: Optional[int] = None,
+    ) -> None:
+        status_map = self.stats.setdefault("step_status", {})
+        entry = dict(status_map.get(step) or {})
+        entry["status"] = status
+        entry["index"] = index
+        if started_at:
+            entry["started_at"] = started_at
+        if ended_at:
+            entry["ended_at"] = ended_at
+        if duration_seconds is not None:
+            entry["duration_seconds"] = duration_seconds
+            self.stats.setdefault("step_durations", {})[step] = duration_seconds
+        if attempts is not None:
+            entry["attempts"] = attempts
+        if detail:
+            entry["detail"] = detail
+        status_map[step] = entry
+        self.stats["last_step"] = step
+        self.stats["last_step_index"] = index
+
+    def _checkpoint_manifest(
+        self,
+        *,
+        state: str = "running",
+        error: Optional[str] = None,
+        error_id: Optional[str] = None,
+        error_detail: Optional[str] = None,
+    ) -> None:
+        if not self._steps_requested:
+            return
+        self._write_manifest(
+            state=state,
+            steps_requested=list(self._steps_requested),
+            error=error,
+            error_id=error_id,
+            error_detail=error_detail,
+        )
+
+    def _write_manifest(
+        self,
+        *,
+        state: str,
+        steps_requested: List[str],
+        error: Optional[str] = None,
+        error_id: Optional[str] = None,
+        error_detail: Optional[str] = None,
+    ) -> None:
+        payload = {
+            "run_id": self.run_id,
+            "task": self.spec.task,
+            "created_at": self.created_at,
+            "updated_at": _now_iso(),
+            "workspace": str(self.workspace),
+            "steps_requested": steps_requested,
+            "steps_run": self.steps_run,
+            "steps_skipped": self.steps_skipped,
+            "outputs": self.outputs,
+            "stats": self.stats,
+            "benchmark_overrides": self.spec.benchmark_overrides,
+            "recovery_overrides": self.spec.recovery_overrides,
+            "search_terms": self.spec.search_terms,
+            "sources": self.spec.sources,
+            "state": state,
+            "resume": self.spec.resume,
+        }
+        if error:
+            payload["error"] = error
+        if error_id:
+            payload["error_id"] = error_id
+        if error_detail and error_detail != error:
+            payload["error_detail"] = error_detail
+
+        with self.manifest_path.open("w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
+
+    def _write_pipeline_status(
+        self,
+        *,
+        state: str,
+        current_step: Optional[str] = None,
+        current_index: Optional[int] = None,
+        status: Optional[str] = None,
+        error: Optional[str] = None,
+        error_id: Optional[str] = None,
+    ) -> None:
+        payload: Dict[str, Any] = {
+            "run_id": self.run_id,
+            "task": self.spec.task,
+            "workspace": str(self.workspace),
+            "state": state,
+            "updated_at": _now_iso(),
+            "steps_run": list(self.steps_run),
+            "steps_skipped": list(self.steps_skipped),
+            "last_step": self.stats.get("last_step"),
+            "last_step_index": self.stats.get("last_step_index"),
+            "resume_requested": bool(self.spec.resume),
+        }
+        if self._steps_requested:
+            payload["steps_requested"] = list(self._steps_requested)
+        if current_step:
+            payload["current_step"] = current_step
+        if current_index is not None:
+            payload["current_step_index"] = current_index
+        if status:
+            payload["current_step_status"] = status
+        if error:
+            payload["error"] = error
+        if error_id:
+            payload["error_id"] = error_id
+        status_path = self.workspace / "pipeline_status.json"
+        status_path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+    def _write_pipeline_summary(
+        self,
+        *,
+        state: str = "completed",
+        error: Optional[str] = None,
+        error_id: Optional[str] = None,
+        error_detail: Optional[str] = None,
+        failed_step: Optional[str] = None,
+        failed_index: Optional[int] = None,
+    ) -> Optional[Path]:
+        def record(path: Path) -> Dict[str, Any]:
+            return {
+                "path": str(path),
+                "records": self._count_jsonl(path) if path.exists() else 0,
+            }
+
+        summary = {
+            "run_id": self.run_id,
+            "task": self.spec.task,
+            "workspace": str(self.workspace),
+            "state": state,
+            "steps_requested": list(self._steps_requested),
+            "steps_run": list(self.steps_run),
+            "steps_skipped": list(self.steps_skipped),
+            "last_step": self.stats.get("last_step"),
+            "last_step_index": self.stats.get("last_step_index"),
+            "resume": {
+                "requested": bool(self.spec.resume),
+                "auto": bool(self.stats.get("resume_auto")),
+            },
+            "outputs": dict(self.outputs),
+            "stats": dict(self.stats),
+            "counts": {
+                "transcribed_text": record(self.workspace / "transcribed_text.jsonl"),
+                "teaching_units": record(self.workspace / "teaching_units.jsonl"),
+                "teaching_units_refined": record(self.workspace / "teaching_units_refined.jsonl"),
+                "teaching_units_quality": record(self.workspace / "teaching_units_quality.jsonl"),
+                "training_ready_units": record(self.workspace / "training_ready_units.jsonl"),
+                "quality_filtered": record(self.workspace / "quality_filtered.jsonl"),
+            },
+        }
+        if failed_step:
+            summary["failed_step"] = failed_step
+        if failed_index is not None:
+            summary["failed_step_index"] = failed_index
+        if error:
+            summary["error"] = error
+        if error_id:
+            summary["error_id"] = error_id
+        if error_detail and error_detail != error:
+            summary["error_detail"] = error_detail
+        summary_path = self.workspace / "pipeline_summary.json"
+        summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        return summary_path
+
+    def _load_manifest(self) -> None:
+        if not self.manifest_path.exists():
+            return
+        try:
+            payload = json.loads(self.manifest_path.read_text(encoding="utf-8"))
+        except Exception:
+            return
+
+        self.created_at = payload.get("created_at", self.created_at)
+        self.outputs = payload.get("outputs", {}) or {}
+        self.stats = payload.get("stats", {}) or {}
+        self.steps_run = payload.get("steps_run", []) or []
+        self.steps_skipped = payload.get("steps_skipped", []) or []
+
+    def _step_handlers(self) -> Dict[str, Any]:
+        return {
+            "search": self.step_search,
+            "download": self.step_download,
+            "scan": self.step_scan,
+            "manifest": self.step_manifest,
+            "classify": self.step_classify,
+            "verify": self.step_verify,
+            "build": self.step_build,
+            "transcribe": self.step_transcribe,
+            "extract": self.step_extract,
+            "chunk": self.step_chunk,
+            "dedup": self.step_dedup,
+            "teach": self.step_teach,
+            "init_db": self.step_init_db,
+            "ingest_units": self.step_ingest_units,
+            "export_ready": self.step_export_ready,
+            "quality": self.step_quality,
+            "evaluate": self.step_evaluate,
+            "wrap": self.step_wrap,
+            "train": self.step_train,
+        }
+
+    # ------------------------------------------------------------------
+    # Steps
+    # ------------------------------------------------------------------
+
+    def step_search(self) -> None:
+        provider = self.spec.search_provider.lower()
+        if provider in {"none", ""}:
+            return
+        if not self.spec.search_terms:
+            raise ValueError("Search terms are required for search step.")
+
+        if provider == "searxng":
+            if not self.spec.searx_url:
+                raise ValueError("Missing --searx-url for search provider searxng.")
+            results = self._search_searxng(self.spec.searx_url, self.spec.search_terms)
+        elif provider in {"duckduckgo", "openweb"}:
+            results = self._search_open_web(self.spec.search_terms)
+        elif provider == "qbittorrent":
+            if not self.spec.allow_torrents:
+                raise ValueError("Torrent search requires --pipeline-allow-torrents.")
+            results = self._search_qbittorrent(self.spec.search_terms)
+        elif provider in {"qbittorrent-cli", "qbittorrent_cli", "qb-cli", "qbt"}:
+            if not self.spec.allow_torrents:
+                raise ValueError("Torrent search requires --pipeline-allow-torrents.")
+            results = self._search_qbittorrent_cli(self.spec.search_terms)
+        else:
+            raise ValueError(f"Unsupported search provider: {provider}")
+
+        results, score_summary = self._apply_search_score_policy(results)
+
+        out_path = self.workspace / "search_results.json"
+        with out_path.open("w", encoding="utf-8") as handle:
+            json.dump(results, handle, ensure_ascii=False, indent=2)
+
+        self.outputs["search_results"] = str(out_path)
+        self.stats["search"] = {"provider": provider, "results": len(results)}
+        if provider in {"duckduckgo", "openweb"}:
+            self.stats["search"]["engine"] = "duckduckgo"
+        if score_summary:
+            self.stats["search_score"] = score_summary
+
+    def _normalize_search_score_mode(self, raw: Optional[str]) -> str:
+        mode = str(raw or "").strip().lower()
+        if not mode or mode == "default":
+            return "rank"
+        if mode in {"none", "off", "disable", "disabled"}:
+            return "off"
+        if mode == "auto":
+            return "auto"
+        mapping = {
+            "rank": "rank",
+            "filter": "rank+filter",
+            "topk": "rank+topk",
+            "rank+filter": "rank+filter",
+            "rank+topk": "rank+topk",
+            "rank+filter+topk": "rank+filter+topk",
+            "filter+topk": "rank+filter+topk",
+            "topk+filter": "rank+filter+topk",
+        }
+        return mapping.get(mode, "rank")
+
+    def _recommend_search_score_mode(self, total_results: int) -> Tuple[str, str]:
+        if total_results <= 0:
+            return "rank", "no_results"
+        if not self.spec.download_search_results and not self.spec.download_enabled:
+            return "rank", "download_disabled"
+        if total_results <= 20:
+            return "rank", "small_result_set"
+        max_bytes = self._effective_download_max_bytes()
+        if max_bytes and max_bytes < 20 * 1024 * 1024:
+            return "rank+topk", "download_cap"
+        if self.spec.lite_mode:
+            return "rank+topk", "lite_mode"
+        if self.spec.quality_enabled:
+            return "rank+filter", "quality_gate"
+        return "rank+topk", "large_result_set"
+
+    def _apply_search_score_policy(
+        self, results: List[Dict[str, Any]]
+    ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+        requested = self._normalize_search_score_mode(self.spec.search_score_mode)
+        summary: Dict[str, Any] = {
+            "requested": requested,
+            "total": len(results),
+            "kept": len(results),
+        }
+        if not self.spec.search_score_enabled or requested == "off":
+            summary["mode"] = "off"
+            summary["reason"] = "disabled" if not self.spec.search_score_enabled else "mode_off"
+            return results, summary
+
+        scored = self._score_search_results(results)
+        total = len(scored)
+        effective = requested
+        auto_reason: Optional[str] = None
+        if requested == "auto":
+            effective, auto_reason = self._recommend_search_score_mode(total)
+        summary = {
+            "requested": requested,
+            "mode": effective,
+            "total": total,
+        }
+
+        try:
+            min_score = float(self.spec.search_score_min)
+        except (TypeError, ValueError):
+            min_score = 0.0
+        try:
+            top_k = int(self.spec.search_score_top_k)
+        except (TypeError, ValueError):
+            top_k = 0
+
+        kept = scored
+        if "filter" in effective:
+            kept = [item for item in kept if item.get("score", 0.0) >= min_score]
+            summary["min_score"] = min_score
+        if "topk" in effective and top_k > 0:
+            kept = kept[:top_k]
+            summary["top_k"] = top_k
+        summary["kept"] = len(kept)
+        if auto_reason:
+            summary["auto_reason"] = auto_reason
+        return kept, summary
+
+    def _score_search_results(self, results: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        terms = [term.lower() for term in self.spec.search_terms if term]
+        boost_terms = {"tutorial", "guide", "documentation", "paper", "arxiv", "dataset"}
+        penalty_terms = {"crack", "warez", "pirate"}
+        for item in results:
+            title = str(item.get("title") or "")
+            summary = str(item.get("summary") or "")
+            url = str(item.get("url") or "")
+            hay = " ".join([title, summary, url]).lower()
+            score = 0.0
+            hits = []
+            for term in terms:
+                if term and term in hay:
+                    score += 1.0
+                    hits.append(term)
+            if any(token in hay for token in boost_terms):
+                score += 0.5
+            if url.lower().endswith((".pdf", ".epub", ".md")):
+                score += 0.5
+            if any(token in hay for token in penalty_terms):
+                score -= 1.0
+            item["score"] = round(score, 2)
+            item["score_hits"] = hits
+        return sorted(results, key=lambda entry: entry.get("score", 0.0), reverse=True)
+
+    def step_download(self) -> None:
+        download_items: List[Dict[str, Any]] = []
+        download_dir = self.downloads_dir
+
+        for raw in self.spec.sources:
+            source = raw.strip()
+            if not source:
+                continue
+            if self._is_magnet(source) or self._is_http_url(source):
+                download_items.append({"source": source, "origin": "source"})
+
+        if self.spec.download_search_results and "search_results" in self.outputs:
+            try:
+                payload = json.loads(Path(self.outputs["search_results"]).read_text())
+            except Exception:
+                payload = []
+            for item in payload:
+                url = item.get("url")
+                if url and (self._is_http_url(url) or self._is_magnet(url)):
+                    download_items.append({"source": url, "origin": "search"})
+
+        manifest = {"downloads": []}
+        if not download_items:
+            self.outputs["download_manifest"] = str(self.workspace / "download_manifest.json")
+            self.stats["download"] = {
+                "queued": 0,
+                "downloaded": 0,
+                "backend": self.spec.download_backend,
+            }
+            self._write_download_manifest(manifest)
+            return
+
+        if not self.spec.download_enabled:
+            for item in download_items:
+                manifest["downloads"].append(
+                    {
+                        "source": item["source"],
+                        "origin": item["origin"],
+                        "status": "skipped",
+                        "reason": "download_disabled",
+                    }
+                )
+            self._write_download_manifest(manifest)
+            self.stats["download"] = {
+                "queued": len(download_items),
+                "downloaded": 0,
+                "backend": self.spec.download_backend,
+            }
+            return
+
+        download_dir.mkdir(parents=True, exist_ok=True)
+        downloaded = 0
+        cache_hits = 0
+        cache_writes = 0
+        for item in download_items:
+            source = item["source"]
+            if self._is_http_url(source):
+                result = self._download_http(source, download_dir)
+            elif self._is_magnet(source):
+                result = self._enqueue_torrent(source, download_dir)
+            else:
+                result = {"source": source, "status": "skipped", "reason": "unsupported_scheme"}
+
+            if result.get("status") == "downloaded":
+                downloaded += 1
+            if result.get("cache_hit"):
+                cache_hits += 1
+            if result.get("cache_write"):
+                cache_writes += 1
+
+            result["origin"] = item["origin"]
+            manifest["downloads"].append(result)
+
+        self._write_download_manifest(manifest)
+        self.stats["download"] = {
+            "queued": len(download_items),
+            "downloaded": downloaded,
+            "backend": self.spec.download_backend,
+        }
+        if cache_hits or cache_writes:
+            self.stats["download_cache"] = {
+                "mode": self.spec.download_cache_mode,
+                "hits": cache_hits,
+                "writes": cache_writes,
+            }
+
+    def step_scan(self) -> None:
+        scan_roots: List[Path] = []
+        inbox_dir = self._resolve_inbox_dir()
+        if inbox_dir and self.spec.inbox_only:
+            scan_roots.append(inbox_dir)
+        else:
+            for raw in self.spec.sources:
+                path = Path(raw)
+                if path.exists():
+                    scan_roots.append(path)
+
+            if self.downloads_dir.exists() and any(self.downloads_dir.iterdir()):
+                scan_roots.append(self.downloads_dir)
+
+            if self.spec.qb_download_dir and self.spec.qb_download_dir.exists():
+                scan_roots.append(self.spec.qb_download_dir)
+
+            if inbox_dir:
+                scan_roots.append(inbox_dir)
+
+        if not scan_roots:
+            raise ValueError("No scan roots available. Provide --pipeline-source or downloads.")
+
+        out_path = self.workspace / "scan_index.jsonl"
+        filter_enabled = self._has_scan_filters()
+        raw_path = self.workspace / "scan_index_raw.jsonl" if filter_enabled else out_path
+
+        count = self._write_scan_index(scan_roots, raw_path)
+        kept = count
+        if filter_enabled:
+            report = self._filter_scan_index(raw_path, out_path)
+            kept = report["kept"]
+            self.outputs["scan_index_raw"] = str(raw_path)
+            self.outputs["scan_filter_report"] = str(report["report_path"])
+            self.stats["scan_filter"] = report
+
+        self.outputs["scan_index"] = str(out_path)
+        self.stats["scan"] = {"roots": [str(p) for p in scan_roots], "files": kept}
+
+    def step_manifest(self) -> None:
+        scan_path = self.workspace / "scan_index.jsonl"
+        if not scan_path.exists():
+            raise FileNotFoundError("Missing scan_index.jsonl for manifest generation.")
+
+        manifest = self._build_dataset_manifest(scan_path)
+        out_path = self.workspace / "dataset_manifest.json"
+        with out_path.open("w", encoding="utf-8") as handle:
+            json.dump(manifest, handle, ensure_ascii=False, indent=2)
+
+        self.outputs["dataset_manifest"] = str(out_path)
+        self.stats["manifest"] = {
+            "files": manifest.get("file_count"),
+            "total_bytes": manifest.get("total_bytes"),
+        }
+
+    def step_classify(self) -> None:
+        self._run_script(self._script_path("classify_llm.py"))
+        self.outputs["classified"] = str(self.workspace / "classified.jsonl")
+
+    def step_verify(self) -> None:
+        src = self.workspace / "classified.jsonl"
+        dest = self.workspace / "classified_verified.jsonl"
+
+        if self.spec.auto_verify:
+            if not src.exists():
+                raise FileNotFoundError("Missing classified.jsonl for auto-verify.")
+            shutil.copyfile(src, dest)
+            self.outputs["classified_verified"] = str(dest)
+            return
+
+        if not dest.exists():
+            raise FileNotFoundError(
+                "Missing classified_verified.jsonl. Review classified.jsonl or use --pipeline-auto-verify."
+            )
+        self.outputs["classified_verified"] = str(dest)
+
+    def step_build(self) -> None:
+        self._run_script(self._script_path("build_training_set.py"))
+        self.outputs["train_candidates"] = str(self.workspace / "train_candidates.jsonl")
+
+    def step_extract(self) -> None:
+        self._run_script(self._script_path("extract_content.py"))
+        self.outputs["extracted_text"] = str(self.workspace / "extracted_text.jsonl")
+        self._merge_transcriptions()
+
+    def step_chunk(self) -> None:
+        self._run_script(self._script_path("clean_and_chunk.py"))
+        self.outputs["train_chunks"] = str(self.workspace / "train_chunks.jsonl")
+
+    def step_dedup(self) -> None:
+        self._run_script(self._script_path("deduplicate_chunks.py"))
+        self.outputs["train_chunks_dedup"] = str(self.workspace / "train_chunks_dedup.jsonl")
+
+    def step_teach(self) -> None:
+        output_path = self.workspace / "teaching_units.jsonl"
+        external_script = self.spec.curator_root / "teaching_unit_extractor.py"
+        if external_script.exists() and not self.spec.lite_mode:
+            self._run_script(external_script)
+            self.outputs["teaching_units"] = str(output_path)
+        else:
+            builder = ROOT / "scripts" / "build_teaching_units.py"
+            if not builder.exists():
+                raise FileNotFoundError(f"Missing teaching unit builder: {builder}")
+
+            input_jsonls: List[Path] = []
+            for candidate in (
+                self.workspace / "extracted_text.jsonl",
+                self.workspace / "transcribed_text.jsonl",
+            ):
+                if candidate.exists() and self._count_jsonl(candidate) > 0:
+                    input_jsonls.append(candidate)
+
+            scan_index = self.workspace / "scan_index.jsonl"
+            if not input_jsonls and not scan_index.exists():
+                raise FileNotFoundError("No input for teaching units (missing scan_index.jsonl).")
+
+            tmp_outputs: List[Path] = []
+            if scan_index.exists():
+                scan_output = self.workspace / "teaching_units_scan.jsonl"
+                cmd = [
+                    sys.executable,
+                    str(builder),
+                    "--output",
+                    str(scan_output),
+                    "--scan-index",
+                    str(scan_index),
+                ]
+                subprocess.run(cmd, cwd=self.workspace, check=True)
+                if scan_output.exists():
+                    tmp_outputs.append(scan_output)
+
+            for idx, input_jsonl in enumerate(input_jsonls, start=1):
+                input_output = self.workspace / f"teaching_units_input_{idx}.jsonl"
+                cmd = [
+                    sys.executable,
+                    str(builder),
+                    "--output",
+                    str(input_output),
+                    "--input-jsonl",
+                    str(input_jsonl),
+                ]
+                subprocess.run(cmd, cwd=self.workspace, check=True)
+                if input_output.exists():
+                    tmp_outputs.append(input_output)
+
+            if tmp_outputs:
+                with output_path.open("w", encoding="utf-8") as out:
+                    for tmp in tmp_outputs:
+                        out.write(tmp.read_text(encoding="utf-8", errors="ignore"))
+                self.outputs["teaching_units"] = str(output_path)
+                self.stats["teach"] = {"records": self._count_jsonl(output_path)}
+
+            if not output_path.exists():
+                self.stats["teach"] = {"records": 0}
+
+        if output_path.exists() and self.spec.teach_llm_enabled:
+            refined_path = self.workspace / "teaching_units_refined.jsonl"
+            self._run_teach_llm(input_path=output_path, output_path=refined_path)
+            if refined_path.exists():
+                self.outputs["teaching_units_refined"] = str(refined_path)
+
+    def step_init_db(self) -> None:
+        self._run_script(self._script_path("init_db.py"))
+        self.outputs["curator_db"] = str(self.workspace / "data_curator.db")
+
+    def step_ingest_units(self) -> None:
+        self._run_script(self._script_path("ingest_teaching_units_jsonl.py"))
+
+    def step_export_ready(self) -> None:
+        output_path = self.workspace / "training_ready_units.jsonl"
+        external_script = self.spec.curator_root / "export_training_ready_units.py"
+        if external_script.exists() and not self.spec.lite_mode:
+            self._run_script(external_script)
+            self.outputs["training_ready_units"] = str(output_path)
+            return
+
+        source_path = self.workspace / "teaching_units_refined.jsonl"
+        if not source_path.exists():
+            source_path = self.workspace / "teaching_units.jsonl"
+        if not source_path.exists():
+            raise FileNotFoundError("Missing teaching_units.jsonl for export_ready.")
+        current_path = source_path
+
+        if self.spec.teach_quality_enabled:
+            quality_path = self.workspace / "teaching_units_quality.jsonl"
+            quality_source = current_path
+            stats = self._apply_teach_quality(quality_source, quality_path)
+            total = stats.get("total", 0)
+            kept = stats.get("kept", 0)
+            if total and kept == 0:
+                stats["fallback_used"] = True
+                stats["fallback_reason"] = "quality_filter_empty"
+                current_path = quality_source
+            else:
+                stats["fallback_used"] = False
+                current_path = quality_path
+            self.stats["teach_quality"] = stats
+            self.outputs["teaching_units_quality"] = str(quality_path)
+
+        if self.spec.rkc_enabled:
+            rkc_path = self.workspace / "teaching_units_rkc.jsonl"
+            stats = self._apply_rkc_gate(current_path, rkc_path)
+            self.stats["rkc"] = stats
+            self.outputs["teaching_units_rkc"] = str(rkc_path)
+            current_path = rkc_path
+
+        if self.spec.curriculum_enabled:
+            stats = self._apply_curriculum_order(current_path, output_path)
+            self.stats["curriculum"] = stats
+            index_path = stats.get("index_path")
+            if index_path:
+                self.outputs["curriculum_index"] = index_path
+        else:
+            shutil.copyfile(current_path, output_path)
+        self.outputs["training_ready_units"] = str(output_path)
+
+    def step_quality(self) -> None:
+        script = ROOT / "scripts" / "quality_gate.py"
+        if not script.exists():
+            raise FileNotFoundError(f"Missing quality gate script: {script}")
+
+        try:
+            input_path = self._resolve_quality_input()
+        except FileNotFoundError as exc:
+            if self.spec.lite_mode:
+                self.stats["quality"] = {"skipped": True, "reason": str(exc)}
+                return
+            raise
+        output_path = self.workspace / "quality_filtered.jsonl"
+        report_path = self.workspace / "quality_report.json"
+
+        args = [
+            "--input",
+            str(input_path),
+            "--output",
+            str(output_path),
+            "--report",
+            str(report_path),
+            "--min-chars",
+            str(self.spec.quality_min_chars),
+            "--max-chars",
+            str(self.spec.quality_max_chars),
+        ]
+        if self.spec.quality_lang:
+            args.extend(["--lang", self.spec.quality_lang])
+
+        self._run_script(script, extra_args=args, cwd=self.workspace)
+        self.outputs["quality_filtered"] = str(output_path)
+        self.outputs["quality_report"] = str(report_path)
+
+    def step_evaluate(self) -> None:
+        input_path = self._resolve_training_dataset()
+        if input_path is None or not input_path.exists():
+            if self.spec.lite_mode:
+                self.stats["evaluate"] = {"skipped": True, "reason": "No dataset found for evaluation."}
+                return
+            raise FileNotFoundError("No dataset found for evaluation.")
+
+        report_path = self.workspace / "eval_report.json"
+        stats = self._compute_eval_report(input_path, self.spec.evaluation_max_records)
+        report_path.write_text(json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        self.outputs["eval_report"] = str(report_path)
+        self.stats["evaluate"] = {
+            "records": stats.get("records", 0),
+            "limited": stats.get("limited", False),
+            "langdetect_available": stats.get("langdetect_available", False),
+        }
+
+    def step_wrap(self) -> None:
+        self._run_script(self._script_path("wrap_for_mistral_instruct.py"))
+        self.outputs["training_mistral_instruct"] = str(
+            self.workspace / "training_mistral_instruct.jsonl"
+        )
+
+    def step_train(self) -> None:
+        dataset_path = self._resolve_training_dataset()
+        if dataset_path is None:
+            if self.spec.lite_mode:
+                self.stats["train"] = {"skipped": True, "reason": "No training dataset found for train step."}
+                return
+            raise FileNotFoundError("No training dataset found for train step.")
+
+        output_dir = self._resolve_training_output_dir()
+        script = self.spec.training_script
+        args: List[str] = []
+        if script:
+            if not script.exists():
+                raise FileNotFoundError(f"Missing training script: {script}")
+            args = [
+                "--dataset",
+                str(dataset_path),
+                "--output-dir",
+                str(output_dir),
+            ]
+            if self.spec.training_model_id:
+                args.extend(["--model-id", self.spec.training_model_id])
+            if self.spec.training_extra_args:
+                args.extend(self.spec.training_extra_args)
+            self.stats["training_engine"] = "script"
+        else:
+            plan = build_training_plan(
+                engine_name=self.spec.training_engine,
+                dataset_path=dataset_path,
+                output_dir=output_dir,
+                model_id=self.spec.training_model_id,
+                extra_args=self.spec.training_extra_args,
+            )
+            script = plan.script_path
+            args = plan.args
+            self.stats["training_engine"] = plan.engine
+
+        self._run_script(script, extra_args=args, cwd=self.workspace)
+        self.outputs["trained_model"] = str(output_dir)
+
+    def step_transcribe(self) -> None:
+        script = ROOT / "scripts" / "transcribe_media.py"
+        if not script.exists():
+            raise FileNotFoundError(f"Missing transcribe script: {script}")
+
+        input_path = self.workspace / "train_candidates.jsonl"
+        if not input_path.exists():
+            fallback = self.workspace / "scan_index.jsonl"
+            if self.spec.lite_mode and fallback.exists():
+                input_path = fallback
+            elif self.spec.lite_mode:
+                self.stats["transcribe"] = {
+                    "skipped": True,
+                    "reason": "Missing train_candidates.jsonl and scan_index.jsonl.",
+                }
+                return
+            else:
+                raise FileNotFoundError("Missing train_candidates.jsonl for transcription.")
+
+        output_path = self.workspace / "transcribed_text.jsonl"
+        args = [
+            "--input",
+            str(input_path),
+            "--output",
+            str(output_path),
+            "--engine",
+            self.spec.transcribe_engine,
+            "--model",
+            self.spec.transcribe_model,
+            "--device",
+            self.spec.transcribe_device,
+            "--max-chars",
+            str(self.spec.transcribe_max_chars),
+        ]
+        if self.spec.resume and output_path.exists():
+            args.append("--resume")
+        if self.spec.transcribe_language:
+            args.extend(["--language", self.spec.transcribe_language])
+        if self.spec.transcribe_auto_language:
+            args.append("--auto-language")
+            args.extend(["--language-detect-model", self.spec.transcribe_language_detect_model])
+            args.extend(
+                ["--language-detect-seconds", str(self.spec.transcribe_language_detect_seconds)]
+            )
+        if self.spec.transcribe_language_map:
+            args.extend(["--language-map", self.spec.transcribe_language_map])
+        if self.spec.transcribe_ocr_pdf:
+            args.append("--ocr-pdf")
+            args.extend(["--ocr-engine", self.spec.transcribe_ocr_engine])
+            args.extend(["--ocr-lang", self.spec.transcribe_ocr_lang])
+            if self.spec.transcribe_ocr_tessdata:
+                args.extend(["--ocr-tessdata-prefix", self.spec.transcribe_ocr_tessdata])
+        if self.spec.transcribe_pdf_images:
+            args.append("--pdf-images")
+            if self.spec.transcribe_pdf_images_dir:
+                args.extend(["--pdf-images-dir", str(self.spec.transcribe_pdf_images_dir)])
+
+        env = self._build_cuda_env()
+        self._run_script(script, extra_args=args, cwd=self.workspace, env=env)
+        if output_path.exists():
+            self.outputs["transcribed_text"] = str(output_path)
+            self.stats["transcribe"] = {
+                "records": self._count_jsonl(output_path),
+                "input": str(input_path),
+            }
+        else:
+            self.stats["transcribe"] = {"records": 0, "input": str(input_path)}
+
+    def _run_teach_llm(self, *, input_path: Path, output_path: Path) -> None:
+        script = ROOT / "scripts" / "refine_teaching_units.py"
+        if not script.exists():
+            raise FileNotFoundError(f"Missing teaching unit refiner: {script}")
+
+        provider = self.spec.teach_llm_provider
+        if not provider or provider == "none":
+            raise ValueError("teach_llm_enabled requires a valid LLM provider.")
+
+        args = [
+            "--input",
+            str(input_path),
+            "--output",
+            str(output_path),
+            "--provider",
+            provider,
+            "--max-new-tokens",
+            str(self.spec.teach_llm_max_new_tokens),
+            "--temperature",
+            str(self.spec.teach_llm_temperature),
+            "--thinking-mode",
+            self.spec.teach_llm_thinking_mode,
+        ]
+        if self.spec.teach_llm_languages:
+            args.extend(["--languages", ",".join(self.spec.teach_llm_languages)])
+        if self.spec.teach_llm_max_units:
+            args.extend(["--max-units", str(self.spec.teach_llm_max_units)])
+        if self.spec.teach_llm_boost_mode:
+            args.extend(["--boost-mode", self.spec.teach_llm_boost_mode])
+        if self.spec.teach_llm_boost_use_llm:
+            args.append("--boost-use-llm")
+        if self.spec.teach_llm_boost_language:
+            args.extend(["--boost-language", self.spec.teach_llm_boost_language])
+        if provider == "llama_cpp":
+            if not self.spec.teach_llm_model_path:
+                raise ValueError("teach_llm_model_path is required for llama_cpp.")
+            args.extend(["--model-path", self.spec.teach_llm_model_path])
+            if self.spec.teach_llm_llama_binary:
+                args.extend(["--llama-binary", self.spec.teach_llm_llama_binary])
+            args.extend(["--context-length", str(self.spec.teach_llm_context_length)])
+            args.extend(["--gpu-layers", str(self.spec.teach_llm_gpu_layers)])
+            args.extend(["--threads", str(self.spec.teach_llm_threads)])
+        elif provider == "transformers":
+            if not self.spec.teach_llm_model_id:
+                raise ValueError("teach_llm_model_id is required for transformers.")
+            args.extend(["--model-id", self.spec.teach_llm_model_id])
+            if self.spec.teach_llm_device:
+                args.extend(["--device", self.spec.teach_llm_device])
+            if self.spec.teach_llm_quantization:
+                args.extend(["--quantization", self.spec.teach_llm_quantization])
+            if self.spec.teach_llm_max_gpu_memory_gb:
+                args.extend(["--max-gpu-memory-gb", str(self.spec.teach_llm_max_gpu_memory_gb)])
+        else:
+            raise ValueError(f"Unsupported teach LLM provider: {provider}")
+
+        self._run_script(script, extra_args=args, cwd=self.workspace)
+
+    def _apply_rkc_gate(self, input_path: Path, output_path: Path) -> Dict[str, int]:
+        rkc = ReflexiveKnowledgeCurriculum(
+            enabled=self.spec.rkc_enabled,
+            version=self.spec.rkc_version,
+            min_quality=self.spec.rkc_min_quality,
+            min_engineering_value=self.spec.rkc_min_engineering_value,
+            min_curriculum_level=self.spec.rkc_min_curriculum_level,
+            max_curriculum_level=self.spec.rkc_max_curriculum_level,
+            require_human_review=self.spec.rkc_require_human_review,
+            capture_decisions=self.spec.rkc_capture_decisions,
+        )
+        counts = {
+            "total": 0,
+            "include": 0,
+            "exclude": 0,
+            "review": 0,
+        }
+        with input_path.open("r", encoding="utf-8", errors="ignore") as handle, output_path.open(
+            "w", encoding="utf-8"
+        ) as out:
+            for idx, line in enumerate(handle, start=1):
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    item = json.loads(line)
+                except Exception:
+                    continue
+                counts["total"] += 1
+                unit_id = item.get("unit_id") or item.get("id") or f"{self.run_id}:{idx}"
+                parts = [
+                    str(item.get("instruction") or "").strip(),
+                    str(item.get("input") or "").strip(),
+                    str(item.get("output") or "").strip(),
+                ]
+                content = "\n".join([p for p in parts if p])
+                decision = rkc.evaluate_unit(
+                    unit_id=str(unit_id),
+                    content=content,
+                    context={
+                        "source": item.get("source"),
+                        "language": item.get("language"),
+                    },
+                )
+                item["rkc"] = decision.to_dict()
+                label = decision.decision
+                if label in counts:
+                    counts[label] += 1
+                if label == "exclude":
+                    continue
+                out.write(json.dumps(item, ensure_ascii=False) + "\n")
+        return counts
+
+    def _apply_teach_quality(self, input_path: Path, output_path: Path) -> Dict[str, Any]:
+        stats: Dict[str, Any] = {
+            "total": 0,
+            "kept": 0,
+            "dropped": {
+                "missing_instruction": 0,
+                "missing_input": 0,
+                "missing_output": 0,
+                "too_short_instruction": 0,
+                "too_short_input": 0,
+                "too_short_output": 0,
+                "too_long_output": 0,
+                "too_many_bullets": 0,
+                "too_few_bullets": 0,
+                "output_too_long_for_input": 0,
+                "low_overlap": 0,
+                "duplicate": 0,
+            },
+            "thresholds": {
+                "min_instruction_chars": self.spec.teach_quality_min_instruction_chars,
+                "min_input_chars": self.spec.teach_quality_min_input_chars,
+                "min_output_chars": self.spec.teach_quality_min_output_chars,
+                "max_output_chars": self.spec.teach_quality_max_output_chars,
+                "min_bullets": self.spec.teach_quality_min_bullets,
+                "max_bullets": self.spec.teach_quality_max_bullets,
+                "min_overlap": self.spec.teach_quality_min_overlap,
+                "max_output_ratio": self.spec.teach_quality_max_output_ratio,
+                "dedup": self.spec.teach_quality_dedup,
+            },
+        }
+        overlap_total = 0.0
+        seen: set[str] = set()
+
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        with input_path.open("r", encoding="utf-8", errors="ignore") as handle, output_path.open(
+            "w", encoding="utf-8"
+        ) as out:
+            for idx, line in enumerate(handle, start=1):
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    item = json.loads(line)
+                except Exception:
+                    continue
+                stats["total"] += 1
+
+                instruction = str(item.get("instruction") or "").strip()
+                input_text = str(item.get("input") or "").strip()
+                output_text = str(item.get("output") or "").strip()
+
+                if not instruction:
+                    stats["dropped"]["missing_instruction"] += 1
+                    continue
+                if not input_text:
+                    stats["dropped"]["missing_input"] += 1
+                    continue
+                if not output_text:
+                    stats["dropped"]["missing_output"] += 1
+                    continue
+                if len(instruction) < self.spec.teach_quality_min_instruction_chars:
+                    stats["dropped"]["too_short_instruction"] += 1
+                    continue
+                if len(input_text) < self.spec.teach_quality_min_input_chars:
+                    stats["dropped"]["too_short_input"] += 1
+                    continue
+                if len(output_text) < self.spec.teach_quality_min_output_chars:
+                    stats["dropped"]["too_short_output"] += 1
+                    continue
+                if len(output_text) > self.spec.teach_quality_max_output_chars:
+                    stats["dropped"]["too_long_output"] += 1
+                    continue
+                if (
+                    self.spec.teach_quality_max_output_ratio > 0
+                    and len(output_text)
+                    > int(len(input_text) * self.spec.teach_quality_max_output_ratio)
+                ):
+                    stats["dropped"]["output_too_long_for_input"] += 1
+                    continue
+
+                bullet_count = self._count_bullets(output_text)
+                if bullet_count < self.spec.teach_quality_min_bullets:
+                    stats["dropped"]["too_few_bullets"] += 1
+                    continue
+                if self.spec.teach_quality_max_bullets and bullet_count > self.spec.teach_quality_max_bullets:
+                    stats["dropped"]["too_many_bullets"] += 1
+                    continue
+
+                overlap = self._overlap_ratio(input_text, output_text)
+                if overlap < self.spec.teach_quality_min_overlap:
+                    stats["dropped"]["low_overlap"] += 1
+                    continue
+
+                if self.spec.teach_quality_dedup:
+                    fingerprint = self._fingerprint_unit(instruction, output_text)
+                    if fingerprint in seen:
+                        stats["dropped"]["duplicate"] += 1
+                        continue
+                    seen.add(fingerprint)
+
+                item["teach_quality"] = {
+                    "overlap_ratio": round(overlap, 3),
+                    "bullet_count": bullet_count,
+                    "input_chars": len(input_text),
+                    "output_chars": len(output_text),
+                }
+                out.write(json.dumps(item, ensure_ascii=False) + "\n")
+                stats["kept"] += 1
+                overlap_total += overlap
+
+        if stats["kept"]:
+            stats["overlap_avg"] = round(overlap_total / stats["kept"], 3)
+        else:
+            stats["overlap_avg"] = 0.0
+        return stats
+
+    def _apply_curriculum_order(self, input_path: Path, output_path: Path) -> Dict[str, Any]:
+        entries: List[Dict[str, Any]] = []
+        level_counts: Dict[int, int] = {}
+
+        with input_path.open("r", encoding="utf-8", errors="ignore") as handle:
+            for idx, line in enumerate(handle, start=1):
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    item = json.loads(line)
+                except Exception:
+                    continue
+                level = self._infer_curriculum_level(item)
+                item["curriculum_level"] = level
+                level_counts[level] = level_counts.get(level, 0) + 1
+                item.setdefault("unit_id", self._resolve_unit_id(item, idx))
+                entries.append(item)
+
+        def sort_key(item: Dict[str, Any]) -> Tuple[int, float, float, int, str]:
+            rkc = item.get("rkc") or {}
+            try:
+                engineering = float(rkc.get("engineering_value") or 0.0)
+            except Exception:
+                engineering = 0.0
+            try:
+                quality = float(rkc.get("quality") or 0.0)
+            except Exception:
+                quality = 0.0
+            output_len = len(str(item.get("output") or ""))
+            unit_id = str(item.get("unit_id") or "")
+            return (item.get("curriculum_level", 0), -engineering, -quality, -output_len, unit_id)
+
+        entries.sort(key=sort_key)
+
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        with output_path.open("w", encoding="utf-8") as out:
+            for order, item in enumerate(entries, start=1):
+                item["curriculum_order"] = order
+                out.write(json.dumps(item, ensure_ascii=False) + "\n")
+
+        index_path = self.workspace / "curriculum_index.json"
+        index_payload = {
+            "run_id": self.run_id,
+            "created_at": _now_iso(),
+            "total_units": len(entries),
+            "levels": level_counts,
+            "order": [str(item.get("unit_id") or "") for item in entries],
+            "source": str(input_path),
+            "output": str(output_path),
+        }
+        index_path.write_text(json.dumps(index_payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        return {"total": len(entries), "levels": level_counts, "index_path": str(index_path)}
+
+    @staticmethod
+    def _count_bullets(text: str) -> int:
+        count = 0
+        for line in text.splitlines():
+            stripped = line.strip()
+            if stripped.startswith(("-", "*")):
+                count += 1
+        return count
+
+    @staticmethod
+    def _tokenize_text(text: str) -> List[str]:
+        return re.findall(r"[A-Za-z0-9]{3,}", text.lower())
+
+    def _overlap_ratio(self, input_text: str, output_text: str) -> float:
+        output_tokens = self._tokenize_text(output_text)
+        if not output_tokens:
+            return 0.0
+        input_tokens = set(self._tokenize_text(input_text))
+        if not input_tokens:
+            return 0.0
+        overlap = sum(1 for token in output_tokens if token in input_tokens)
+        return overlap / len(output_tokens)
+
+    @staticmethod
+    def _fingerprint_unit(instruction: str, output_text: str) -> str:
+        normalized = re.sub(r"\s+", " ", f"{instruction}\n{output_text}".strip().lower())
+        return hashlib.sha1(normalized.encode("utf-8")).hexdigest()
+
+    def _infer_curriculum_level(self, item: Dict[str, Any]) -> int:
+        rkc_payload = item.get("rkc") or {}
+        level = rkc_payload.get("curriculum_level")
+        try:
+            if level is not None:
+                return int(level)
+        except Exception:
+            pass
+
+        instruction = str(item.get("instruction") or "")
+        input_text = str(item.get("input") or "")
+        output_text = str(item.get("output") or "")
+        combined = f"{instruction}\n{input_text}\n{output_text}"
+        tokens = len(self._tokenize_text(combined))
+        has_code = bool(re.search(r"```|\bdef\b|\bclass\b|\bimport\b|\{\}|=>", combined))
+
+        level = 1
+        if tokens > 200:
+            level += 1
+        if tokens > 500:
+            level += 1
+        if tokens > 900:
+            level += 1
+        if has_code:
+            level += 1
+
+        return max(self.spec.rkc_min_curriculum_level, min(self.spec.rkc_max_curriculum_level, level))
+
+    def _resolve_unit_id(self, item: Dict[str, Any], idx: int) -> str:
+        raw = item.get("unit_id") or item.get("id")
+        if raw:
+            return str(raw)
+        return f"{self.run_id}:{idx}"
+
+    # ------------------------------------------------------------------
+    # Script helpers
+    # ------------------------------------------------------------------
+
+    def _script_path(self, name: str) -> Path:
+        path = self.spec.curator_root / name
+        if not path.exists():
+            raise FileNotFoundError(f"Missing curator script: {path}")
+        return path
+
+    def _run_script(
+        self,
+        script: Path,
+        *,
+        extra_args: Optional[List[str]] = None,
+        cwd: Optional[Path] = None,
+        env: Optional[Dict[str, str]] = None,
+    ) -> None:
+        cmd = [sys.executable, str(script)]
+        if extra_args:
+            cmd.extend(extra_args)
+        subprocess.run(cmd, cwd=cwd or self.workspace, check=True, env=env)
+
+    @staticmethod
+    def _collect_cuda_lib_paths() -> List[str]:
+        candidates: List[str] = []
+        for base in site.getsitepackages() + [site.getusersitepackages()]:
+            if not base:
+                continue
+            root = Path(base)
+            for sub in (
+                "nvidia/cudnn/lib",
+                "nvidia/cublas/lib",
+                "nvidia/cusolver/lib",
+                "nvidia/cusparse/lib",
+                "nvidia/cufft/lib",
+                "nvidia/cuda_runtime/lib",
+            ):
+                path = root / sub
+                if path.exists():
+                    candidates.append(str(path))
+        return candidates
+
+    def _build_cuda_env(self) -> Optional[Dict[str, str]]:
+        if self.spec.transcribe_device not in {"cuda", "auto"}:
+            return None
+        if self.spec.transcribe_engine not in {"auto", "faster-whisper"}:
+            return None
+        paths = self._collect_cuda_lib_paths()
+        if not paths:
+            return None
+        env = os.environ.copy()
+        existing = env.get("LD_LIBRARY_PATH", "")
+        parts = [p for p in existing.split(":") if p]
+        for path in reversed(paths):
+            if path not in parts:
+                parts.insert(0, path)
+        env["LD_LIBRARY_PATH"] = ":".join(parts)
+        return env
+
+    # ------------------------------------------------------------------
+    # Search helpers
+    # ------------------------------------------------------------------
+
+    def _search_searxng(self, base_url: str, terms: List[str]) -> List[Dict[str, Any]]:
+        results: List[Dict[str, Any]] = []
+        base = base_url.rstrip("/")
+
+        for term in terms:
+            query = urllib.parse.urlencode({"q": term, "format": "json"})
+            url = f"{base}/search?{query}"
+            safe_url, reason = self.network_policy.check_url(
+                url, context="search", action="network.search"
+            )
+            if not safe_url:
+                raise ValueError(f"Blocked by network policy: {reason}")
+            with urllib.request.urlopen(safe_url, timeout=15) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+
+            for item in payload.get("results", [])[:25]:
+                results.append(
+                    {
+                        "query": term,
+                        "title": item.get("title"),
+                        "url": item.get("url"),
+                        "content": item.get("content"),
+                        "engine": item.get("engine"),
+                        "score": item.get("score"),
+                    }
+                )
+
+        return results
+
+    def _search_open_web(self, terms: List[str]) -> List[Dict[str, Any]]:
+        results: List[Dict[str, Any]] = []
+        for term in terms:
+            query = urllib.parse.urlencode({"q": term})
+            url = f"https://duckduckgo.com/html/?{query}"
+            safe_url, reason = self.network_policy.check_url(
+                url, context="search", action="network.search"
+            )
+            if not safe_url:
+                raise ValueError(f"Blocked by network policy: {reason}")
+            request = urllib.request.Request(
+                safe_url,
+                headers={
+                    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                    "(KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+                    "Accept-Language": "en-US,en;q=0.9",
+                },
+            )
+            with urllib.request.urlopen(request, timeout=15) as response:
+                payload = response.read().decode("utf-8", errors="ignore")
+            results.extend(self._parse_duckduckgo_results(payload, term, OPENWEB_RESULT_LIMIT))
+        return results
+
+    @staticmethod
+    def _strip_html(text: str) -> str:
+        cleaned = re.sub(r"<[^>]+>", "", text)
+        return html.unescape(cleaned).strip()
+
+    @staticmethod
+    def _is_duckduckgo_ad_url(url: str) -> bool:
+        parsed = urllib.parse.urlsplit(url)
+        host = (parsed.hostname or "").lower()
+        if not host.endswith("duckduckgo.com"):
+            return False
+        if parsed.path.startswith("/y.js"):
+            return True
+        query = urllib.parse.parse_qs(parsed.query)
+        return any(key in query for key in ("ad_domain", "ad_provider", "ad_type", "click_metadata"))
+
+    @staticmethod
+    def _unwrap_duckduckgo_url(raw_url: str) -> str:
+        parsed = urllib.parse.urlparse(raw_url)
+        if "duckduckgo.com" in parsed.netloc and parsed.path.startswith("/l/"):
+            params = urllib.parse.parse_qs(parsed.query)
+            candidate = params.get("uddg")
+            if candidate:
+                return urllib.parse.unquote(candidate[0])
+        return raw_url
+
+    def _parse_duckduckgo_results(
+        self, payload: str, term: str, limit: int
+    ) -> List[Dict[str, Any]]:
+        results: List[Dict[str, Any]] = []
+        blocks = re.findall(
+            r'<div class="result__body[^"]*">.*?</div>\s*</div>',
+            payload,
+            flags=re.DOTALL,
+        )
+        for block in blocks:
+            match = re.search(
+                r'class="result__a[^"]*" href="([^"]+)"[^>]*>(.*?)</a>',
+                block,
+                flags=re.DOTALL,
+            )
+            if not match:
+                continue
+            raw_url = html.unescape(match.group(1))
+            url = self._unwrap_duckduckgo_url(raw_url)
+            url, _ = self.network_policy.check_url(url, context="search", action="network.search")
+            if not url or self._is_duckduckgo_ad_url(url):
+                continue
+            title = self._strip_html(match.group(2))
+            snippet_match = re.search(
+                r'class="result__snippet[^"]*"[^>]*>(.*?)</',
+                block,
+                flags=re.DOTALL,
+            )
+            snippet = self._strip_html(snippet_match.group(1)) if snippet_match else ""
+            results.append(
+                {
+                    "query": term,
+                    "title": title,
+                    "url": url,
+                    "content": snippet,
+                    "engine": "duckduckgo",
+                    "score": None,
+                }
+            )
+            if len(results) >= limit:
+                break
+        if results:
+            return results
+
+        for match in re.finditer(
+            r'class="result__a[^"]*" href="([^"]+)"[^>]*>(.*?)</a>',
+            payload,
+            flags=re.DOTALL,
+        ):
+            raw_url = html.unescape(match.group(1))
+            url = self._unwrap_duckduckgo_url(raw_url)
+            url, _ = self.network_policy.check_url(url, context="search", action="network.search")
+            if not url or self._is_duckduckgo_ad_url(url):
+                continue
+            title = self._strip_html(match.group(2))
+            results.append(
+                {
+                    "query": term,
+                    "title": title,
+                    "url": url,
+                    "content": "",
+                    "engine": "duckduckgo",
+                    "score": None,
+                }
+            )
+            if len(results) >= limit:
+                break
+        return results
+
+    def _search_qbittorrent(self, terms: List[str]) -> List[Dict[str, Any]]:
+        opener = self._qb_login()
+        results: List[Dict[str, Any]] = []
+
+        for term in terms:
+            payload = {
+                "pattern": term,
+                "plugins": self.spec.qb_plugins,
+                "category": self.spec.qb_category,
+            }
+            data = urllib.parse.urlencode(payload).encode()
+            start_url = f"{self.spec.qb_url.rstrip('/')}/api/v2/search/start"
+            safe_start, reason = self.network_policy.check_url(
+                start_url, context="qbittorrent_search", action="network.qbittorrent"
+            )
+            if not safe_start:
+                raise ValueError(f"Blocked by network policy: {reason}")
+            with opener.open(urllib.request.Request(safe_start, data=data, method="POST"), timeout=15) as resp:
+                response = json.loads(resp.read().decode("utf-8"))
+
+            search_id = response.get("id")
+            if search_id is None:
+                continue
+
+            time.sleep(1)
+            results_url = (
+                f"{self.spec.qb_url.rstrip('/')}/api/v2/search/results"
+                f"?id={search_id}&limit=100&offset=0"
+            )
+            safe_results, reason = self.network_policy.check_url(
+                results_url, context="qbittorrent_search", action="network.qbittorrent"
+            )
+            if not safe_results:
+                raise ValueError(f"Blocked by network policy: {reason}")
+            with opener.open(safe_results, timeout=15) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+
+            for item in payload.get("results", []):
+                results.append(
+                    {
+                        "query": term,
+                        "title": item.get("fileName"),
+                        "url": item.get("fileUrl"),
+                        "size": item.get("fileSize"),
+                        "seeders": item.get("nbSeeders"),
+                        "leechers": item.get("nbLeechers"),
+                        "site": item.get("siteUrl"),
+                        "engine": item.get("engineName"),
+                    }
+                )
+
+            stop_url = f"{self.spec.qb_url.rstrip('/')}/api/v2/search/stop"
+            stop_data = urllib.parse.urlencode({"id": search_id}).encode()
+            safe_stop, reason = self.network_policy.check_url(
+                stop_url, context="qbittorrent_search", action="network.qbittorrent"
+            )
+            if not safe_stop:
+                raise ValueError(f"Blocked by network policy: {reason}")
+            opener.open(urllib.request.Request(safe_stop, data=stop_data, method="POST"), timeout=10).close()
+
+        return results
+
+    def _search_qbittorrent_cli(self, terms: List[str]) -> List[Dict[str, Any]]:
+        command_template = (self.spec.qb_cli_command or "").strip()
+        if not command_template:
+            if shutil.which("qbt"):
+                command_template = "qbt search {term}"
+        if not command_template:
+            raise ValueError("qBittorrent CLI command missing (qb_cli_command).")
+
+        results: List[Dict[str, Any]] = []
+        timeout = int(self.spec.qb_cli_timeout or 30)
+        for term in terms:
+            command = self._render_qb_cli_command(command_template, term)
+            try:
+                proc = subprocess.run(
+                    command,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                )
+            except subprocess.TimeoutExpired as exc:
+                self._append_event(
+                    {
+                        "event": "search_warning",
+                        "provider": "qbittorrent-cli",
+                        "term": term,
+                        "warning": "timeout",
+                        "detail": str(exc),
+                    }
+                )
+                continue
+            if proc.returncode != 0:
+                self._append_event(
+                    {
+                        "event": "search_warning",
+                        "provider": "qbittorrent-cli",
+                        "term": term,
+                        "warning": "nonzero_exit",
+                        "detail": (proc.stderr or "").strip(),
+                    }
+                )
+                continue
+
+            parsed = self._parse_qb_cli_output(proc.stdout, term)
+            results.extend(parsed)
+        return results
+
+    @staticmethod
+    def _render_qb_cli_command(template: str, term: str) -> List[str]:
+        text = template
+        if "{term}" in template:
+            text = template.replace("{term}", term)
+        else:
+            text = f"{template} {term}"
+        return [item for item in shlex.split(text) if item.strip()]
+
+    def _parse_qb_cli_output(self, output: str, term: str) -> List[Dict[str, Any]]:
+        text = (output or "").strip()
+        if not text:
+            return []
+        payload = self._try_parse_json(text)
+        items: List[Dict[str, Any]] = []
+        if isinstance(payload, list):
+            items = [item for item in payload if isinstance(item, dict)]
+        elif isinstance(payload, dict):
+            raw_items = payload.get("results") or payload.get("items") or []
+            if isinstance(raw_items, list):
+                items = [item for item in raw_items if isinstance(item, dict)]
+        else:
+            for line in text.splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                item = self._try_parse_json(line)
+                if isinstance(item, dict):
+                    items.append(item)
+
+        normalized: List[Dict[str, Any]] = []
+        for item in items:
+            record = self._normalize_qb_cli_result(item, term)
+            if record:
+                normalized.append(record)
+        return normalized
+
+    @staticmethod
+    def _try_parse_json(text: str) -> Optional[Any]:
+        try:
+            return json.loads(text)
+        except Exception:
+            return None
+
+    def _normalize_qb_cli_result(self, item: Dict[str, Any], term: str) -> Optional[Dict[str, Any]]:
+        title = item.get("title") or item.get("name") or item.get("fileName")
+        url = item.get("url") or item.get("link") or item.get("magnet") or item.get("fileUrl")
+        if not title and not url:
+            return None
+        if url and isinstance(url, str) and url.startswith(("http://", "https://")):
+            safe_url, reason = self.network_policy.check_url(
+                url, context="qbittorrent_cli", action="network.qbittorrent"
+            )
+            if not safe_url:
+                self._append_event(
+                    {
+                        "event": "search_warning",
+                        "provider": "qbittorrent-cli",
+                        "term": term,
+                        "warning": "blocked_url",
+                        "detail": reason or "blocked",
+                    }
+                )
+                url = None
+            else:
+                url = safe_url
+        return {
+            "query": term,
+            "title": title or "",
+            "url": url,
+            "size": item.get("size") or item.get("fileSize"),
+            "seeders": item.get("seeders") or item.get("nbSeeders"),
+            "leechers": item.get("leechers") or item.get("nbLeechers"),
+            "site": item.get("site") or item.get("siteUrl"),
+            "engine": item.get("engine") or item.get("engineName") or "qbittorrent-cli",
+        }
+
+    def _qb_login(self) -> urllib.request.OpenerDirector:
+        if self._qb_opener is not None:
+            return self._qb_opener
+
+        if not self.spec.qb_url or not self.spec.qb_username or self.spec.qb_password is None:
+            raise ValueError("qBittorrent credentials missing (qb_url/qb_username/qb_password).")
+
+        jar = http.cookiejar.CookieJar()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+        payload = urllib.parse.urlencode(
+            {"username": self.spec.qb_username, "password": self.spec.qb_password}
+        ).encode()
+
+        login_url = f"{self.spec.qb_url.rstrip('/')}/api/v2/auth/login"
+        safe_login, reason = self.network_policy.check_url(
+            login_url, context="qbittorrent_login", action="network.qbittorrent"
+        )
+        if not safe_login:
+            raise ValueError(f"Blocked by network policy: {reason}")
+        with opener.open(urllib.request.Request(safe_login, data=payload, method="POST"), timeout=15) as resp:
+            body = resp.read().decode("utf-8", errors="ignore").strip()
+        if body != "Ok.":
+            raise RuntimeError("qBittorrent login failed.")
+
+        self._qb_opener = opener
+        return opener
+
+    # ------------------------------------------------------------------
+    # Download helpers
+    # ------------------------------------------------------------------
+
+    def _download_http(self, url: str, dest_dir: Path) -> Dict[str, Any]:
+        result = {"source": url, "status": "error"}
+        safe_url, reason = self.network_policy.check_url(
+            url, context="download", action="network.download"
+        )
+        if not safe_url:
+            return {"source": url, "status": "skipped", "reason": reason or "unsafe_url"}
+        if safe_url != url:
+            result["normalized_url"] = safe_url
+        cache_mode = str(self.spec.download_cache_mode or "off").lower()
+        cache_dir = self._resolve_download_cache_dir(cache_mode)
+        cache_key = self._cache_key(safe_url)
+        same_cache_dir = False
+        if cache_dir:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                same_cache_dir = cache_dir.resolve() == dest_dir.resolve()
+            except Exception:
+                same_cache_dir = False
+            cache_hit = self._find_cache_entry(cache_dir, cache_key)
+            if cache_hit and cache_hit.exists():
+                if same_cache_dir:
+                    target = cache_hit
+                else:
+                    target = self._unique_path(dest_dir, cache_hit.name)
+                    self._link_or_copy(cache_hit, target)
+                return {
+                    "source": url,
+                    "status": "cached",
+                    "path": str(target),
+                    "bytes": cache_hit.stat().st_size,
+                    "cache_path": str(cache_hit),
+                    "cache_hit": True,
+                }
+        try:
+            request = urllib.request.Request(
+                safe_url,
+                headers={
+                    "User-Agent": (
+                        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                        "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+                    ),
+                    "Accept-Language": "en-US,en;q=0.9",
+                    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                },
+            )
+            with urllib.request.urlopen(request, timeout=30) as response:
+                final_url = response.geturl()
+                safe_final, reason = self.network_policy.check_url(
+                    final_url, context="download_redirect", action="network.download"
+                )
+                if not safe_final:
+                    return {
+                        "source": url,
+                        "status": "skipped",
+                        "reason": reason or "unsafe_redirect",
+                        "redirect": final_url,
+                    }
+                max_bytes = self._effective_download_max_bytes()
+                length = response.headers.get("Content-Length")
+                over_limit = False
+                if max_bytes and length and int(length) > max_bytes:
+                    if cache_mode in {"off", "none"}:
+                        return {
+                            "source": url,
+                            "status": "skipped",
+                            "reason": "content_too_large",
+                            "bytes": int(length),
+                        }
+                    over_limit = True
+
+                filename = self._filename_from_url(
+                    safe_final, response.headers.get("Content-Disposition")
+                )
+                primary_dir = cache_dir or dest_dir
+                target = self._unique_path(primary_dir, filename)
+
+                bytes_read = 0
+                with target.open("wb") as handle:
+                    while True:
+                        chunk = response.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        bytes_read += len(chunk)
+                        if max_bytes and bytes_read > max_bytes and cache_mode in {"off", "none"}:
+                            handle.close()
+                            target.unlink(missing_ok=True)
+                            return {
+                                "source": url,
+                                "status": "skipped",
+                                "reason": "max_bytes_exceeded",
+                                "bytes": bytes_read,
+                            }
+                        if max_bytes and bytes_read > max_bytes and cache_mode not in {"off", "none"}:
+                            over_limit = True
+                        handle.write(chunk)
+
+            cache_write = False
+            if cache_dir:
+                cache_target = target
+                if target.parent != cache_dir:
+                    cache_target = self._unique_path(cache_dir, target.name)
+                    self._link_or_copy(target, cache_target)
+                self._write_cache_metadata(
+                    cache_dir,
+                    cache_key,
+                    safe_final,
+                    cache_target.name,
+                    bytes_read,
+                    response.headers.get("ETag"),
+                    response.headers.get("Last-Modified"),
+                )
+                cache_write = True
+            if cache_dir and target.parent == cache_dir and not same_cache_dir:
+                final_target = self._unique_path(dest_dir, target.name)
+                self._link_or_copy(target, final_target)
+            else:
+                final_target = target
+            result.update(
+                {
+                    "status": "downloaded",
+                    "path": str(final_target),
+                    "bytes": bytes_read,
+                    "cache_write": cache_write,
+                }
+            )
+            if cache_dir:
+                meta_path = self._cache_path_from_meta(cache_dir, cache_key)
+                result["cache_path"] = str(meta_path or target)
+            if over_limit:
+                result["limit_exceeded"] = True
+            return result
+        except urllib.error.HTTPError as exc:
+            if exc.code == 403:
+                return {
+                    "source": url,
+                    "status": "skipped",
+                    "reason": "http_forbidden",
+                    "http_status": exc.code,
+                }
+            result["error"] = f"HTTP Error {exc.code}: {exc.reason}"
+            return result
+        except Exception as exc:
+            result["error"] = str(exc)
+            return result
+
+    def _resolve_download_cache_dir(self, cache_mode: str) -> Optional[Path]:
+        if cache_mode in {"", "off", "none"}:
+            return None
+        if self.spec.download_cache_dir:
+            return self.spec.download_cache_dir.expanduser()
+        return Path("storage") / "cache" / "http"
+
+    @staticmethod
+    def _cache_key(url: str) -> str:
+        return hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+
+    @staticmethod
+    def _cache_meta_path(cache_dir: Path, cache_key: str) -> Path:
+        return cache_dir / f"{cache_key}.json"
+
+    def _cache_path_from_meta(self, cache_dir: Path, cache_key: str) -> Optional[Path]:
+        meta_path = self._cache_meta_path(cache_dir, cache_key)
+        if not meta_path.exists():
+            return None
+        try:
+            payload = json.loads(meta_path.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+        filename = str(payload.get("filename") or "").strip()
+        if not filename:
+            return None
+        path = cache_dir / filename
+        return path if path.exists() else None
+
+    def _find_cache_entry(self, cache_dir: Path, cache_key: str) -> Optional[Path]:
+        meta_path = self._cache_path_from_meta(cache_dir, cache_key)
+        if meta_path and meta_path.exists():
+            return meta_path
+        prefix = f"{cache_key}_"
+        for entry in cache_dir.glob(f"{prefix}*"):
+            if entry.is_file():
+                return entry
+        return None
+
+    def _write_cache_metadata(
+        self,
+        cache_dir: Path,
+        cache_key: str,
+        url: str,
+        filename: str,
+        bytes_read: int,
+        etag: Optional[str],
+        last_modified: Optional[str],
+    ) -> None:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "url": url,
+            "filename": filename,
+            "bytes": bytes_read,
+            "etag": etag,
+            "last_modified": last_modified,
+            "cached_at": _now_iso(),
+        }
+        meta_path = self._cache_meta_path(cache_dir, cache_key)
+        meta_path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+
+    @staticmethod
+    def _link_or_copy(source: Path, dest: Path) -> None:
+        try:
+            os.link(source, dest)
+        except OSError:
+            shutil.copy2(source, dest)
+
+    def _enqueue_torrent(self, magnet: str, dest_dir: Path) -> Dict[str, Any]:
+        if not self.spec.allow_torrents:
+            return {"source": magnet, "status": "skipped", "reason": "torrents_not_allowed"}
+        backend = resolve_backend(self.spec.download_backend)
+        if backend == "transmission" and self.spec.transmission_host:
+            host = self.spec.transmission_host
+            port = self.spec.transmission_port or 9091
+            safe_url, reason = self.network_policy.check_url(
+                f"http://{host}:{port}",
+                context="transmission_rpc",
+                action="network.transmission_rpc",
+            )
+            if not safe_url:
+                return {
+                    "source": magnet,
+                    "status": "skipped",
+                    "reason": reason or "blocked_by_policy",
+                }
+        if backend:
+            max_bytes = self._effective_download_max_bytes()
+            return enqueue_magnet(
+                magnet,
+                dest_dir,
+                backend=backend,
+                wait=self.spec.download_wait,
+                max_bytes=max_bytes,
+                seed_enabled=self.spec.download_seed,
+                seed_ratio=self.spec.download_seed_ratio,
+                seed_time_min=self.spec.download_seed_time_min,
+                upload_kbps=self.spec.download_upload_kbps,
+                transmission_host=self.spec.transmission_host,
+                transmission_port=self.spec.transmission_port,
+                transmission_user=self.spec.transmission_user,
+                transmission_pass=self.spec.transmission_pass,
+            )
+        if not self.spec.qb_url:
+            return {
+                "source": magnet,
+                "status": "skipped",
+                "reason": "qb_url_missing",
+            }
+
+        opener = self._qb_login()
+        payload = {"urls": magnet}
+        target_dir = self.spec.qb_download_dir or dest_dir
+        if target_dir:
+            payload["savepath"] = str(target_dir)
+        data = urllib.parse.urlencode(payload).encode()
+
+        add_url = f"{self.spec.qb_url.rstrip('/')}/api/v2/torrents/add"
+        safe_add, reason = self.network_policy.check_url(
+            add_url, context="qbittorrent_add", action="network.qbittorrent"
+        )
+        if not safe_add:
+            return {
+                "source": magnet,
+                "status": "skipped",
+                "reason": reason or "blocked_by_policy",
+            }
+        with opener.open(urllib.request.Request(safe_add, data=data, method="POST"), timeout=15) as resp:
+            body = resp.read().decode("utf-8", errors="ignore").strip()
+
+        status = "queued" if body == "Ok." else "error"
+        return {"source": magnet, "status": status, "response": body, "backend": "qbittorrent"}
+
+    def _write_download_manifest(self, manifest: Dict[str, Any]) -> None:
+        out_path = self.workspace / "download_manifest.json"
+        with out_path.open("w", encoding="utf-8") as handle:
+            json.dump(manifest, handle, ensure_ascii=False, indent=2)
+        self.outputs["download_manifest"] = str(out_path)
+
+    # ------------------------------------------------------------------
+    # Scan helpers
+    # ------------------------------------------------------------------
+
+    def _resolve_inbox_dir(self) -> Optional[Path]:
+        if not self.spec.inbox_dir:
+            return None
+        inbox = self.spec.inbox_dir.expanduser().resolve()
+        inbox.mkdir(parents=True, exist_ok=True)
+        return inbox
+
+    def _write_scan_index(self, roots: Iterable[Path], out_path: Path) -> int:
+        seen: set[str] = set()
+        count = 0
+        with out_path.open("w", encoding="utf-8") as handle:
+            for entry in self._scan_roots(roots):
+                key = entry.get("path", "")
+                if not key or key in seen:
+                    continue
+                seen.add(key)
+                handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+                count += 1
+        return count
+
+    def _scan_roots(self, roots: Iterable[Path]) -> Iterable[Dict[str, Any]]:
+        for root in roots:
+            if root.is_file():
+                yield self._file_entry(root)
+                continue
+            if not root.is_dir():
+                continue
+
+            for dirpath, dirnames, filenames in os.walk(root):
+                dirpath = Path(dirpath)
+                dirnames[:] = [d for d in dirnames if d.lower() not in SKIP_DIR_NAMES]
+                for name in filenames:
+                    full_path = dirpath / name
+                    yield self._file_entry(full_path)
+
+    @staticmethod
+    def _file_entry(path: Path) -> Dict[str, Any]:
+        path = path.resolve()
+        try:
+            stat = path.stat()
+            size = stat.st_size
+        except Exception:
+            size = 0
+        return {
+            "path": str(path),
+            "name": path.name,
+            "extension": path.suffix.lower().lstrip("."),
+            "size": size,
+        }
+
+    def _has_scan_filters(self) -> bool:
+        return bool(
+            self.spec.allow_patterns
+            or self.spec.deny_patterns
+            or self.spec.allowlist_file
+            or self.spec.denylist_file
+        )
+
+    def _filter_scan_index(self, raw_path: Path, out_path: Path) -> Dict[str, Any]:
+        allow_patterns = self._load_filter_patterns(self.spec.allow_patterns, self.spec.allowlist_file)
+        deny_patterns = self._load_filter_patterns(self.spec.deny_patterns, self.spec.denylist_file)
+        report_path = self.workspace / "scan_filter_report.json"
+
+        total = 0
+        kept = 0
+        dropped_allow = 0
+        dropped_deny = 0
+
+        with out_path.open("w", encoding="utf-8") as out:
+            with raw_path.open("r", encoding="utf-8", errors="ignore") as handle:
+                for line in handle:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    total += 1
+                    try:
+                        entry = json.loads(line)
+                    except Exception:
+                        continue
+                    path = entry.get("path") or ""
+                    name = entry.get("name") or ""
+                    if allow_patterns and not self._matches_pattern(path, name, allow_patterns):
+                        dropped_allow += 1
+                        continue
+                    if deny_patterns and self._matches_pattern(path, name, deny_patterns):
+                        dropped_deny += 1
+                        continue
+                    out.write(json.dumps(entry, ensure_ascii=False) + "\n")
+                    kept += 1
+
+        report = {
+            "total": total,
+            "kept": kept,
+            "dropped_allow": dropped_allow,
+            "dropped_deny": dropped_deny,
+            "allow_patterns": allow_patterns,
+            "deny_patterns": deny_patterns,
+        }
+        report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        report["report_path"] = str(report_path)
+        return report
+
+    @staticmethod
+    def _load_filter_patterns(patterns: List[str], path: Optional[Path]) -> List[str]:
+        collected = [p.strip() for p in patterns if p.strip()]
+        if path and path.exists():
+            for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                collected.append(line)
+        return collected
+
+    @staticmethod
+    def _matches_pattern(path: str, name: str, patterns: List[str]) -> bool:
+        for pattern in patterns:
+            if fnmatch.fnmatch(path, pattern) or fnmatch.fnmatch(name, pattern):
+                return True
+        return False
+
+    def _build_dataset_manifest(self, scan_path: Path) -> Dict[str, Any]:
+        by_extension: Dict[str, int] = {}
+        files: List[Dict[str, Any]] = []
+        total_bytes = 0
+        file_count = 0
+
+        download_manifest = self.workspace / "download_manifest.json"
+        download_payload = None
+        if download_manifest.exists():
+            try:
+                download_payload = json.loads(download_manifest.read_text(encoding="utf-8"))
+            except Exception:
+                download_payload = None
+
+        with scan_path.open("r", encoding="utf-8", errors="ignore") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except Exception:
+                    continue
+                path = entry.get("path")
+                size = int(entry.get("size") or 0)
+                ext = (entry.get("extension") or "").lower()
+                total_bytes += size
+                file_count += 1
+                by_extension[ext] = by_extension.get(ext, 0) + 1
+
+                record = {
+                    "path": path,
+                    "size": size,
+                    "extension": ext,
+                }
+                if path and size <= self.spec.manifest_hash_limit_bytes:
+                    record["sha256"] = self._hash_file(Path(path))
+                else:
+                    record["sha256"] = None
+                    record["hash_skipped"] = True
+                files.append(record)
+
+        return {
+            "run_id": self.run_id,
+            "task": self.spec.task,
+            "created_at": self.created_at,
+            "sources": self.spec.sources,
+            "search_terms": self.spec.search_terms,
+            "license_notes": self.spec.license_notes,
+            "file_count": file_count,
+            "total_bytes": total_bytes,
+            "by_extension": dict(sorted(by_extension.items())),
+            "scan_index": str(scan_path),
+            "download_manifest": str(download_manifest) if download_manifest.exists() else None,
+            "download": download_payload,
+            "files": files,
+        }
+
+    @staticmethod
+    def _hash_file(path: Path) -> str:
+        import hashlib
+
+        h = hashlib.sha256()
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                h.update(chunk)
+        return h.hexdigest()
+
+    # ------------------------------------------------------------------
+    # Utility helpers
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _is_http_url(value: str) -> bool:
+        parsed = urllib.parse.urlparse(value)
+        return parsed.scheme in {"http", "https"}
+
+    @staticmethod
+    def _is_magnet(value: str) -> bool:
+        return value.startswith("magnet:")
+
+    @staticmethod
+    def _filename_from_url(url: str, content_disposition: Optional[str]) -> str:
+        if content_disposition:
+            parts = content_disposition.split("filename=")
+            if len(parts) > 1:
+                candidate = parts[1].strip().strip('"')
+                if candidate:
+                    return DataCurationPipeline._sanitize_filename(candidate)
+        name = Path(urllib.parse.urlparse(url).path).name
+        if not name:
+            name = "downloaded_file"
+        return DataCurationPipeline._sanitize_filename(name)
+
+    @staticmethod
+    def _sanitize_filename(name: str) -> str:
+        safe = []
+        for char in name:
+            if char.isalnum() or char in {".", "-", "_"}:
+                safe.append(char)
+            else:
+                safe.append("_")
+        cleaned = "".join(safe).strip("_")
+        return cleaned or "downloaded_file"
+
+    @staticmethod
+    def _unique_path(dest_dir: Path, filename: str) -> Path:
+        candidate = dest_dir / filename
+        if not candidate.exists():
+            return candidate
+
+        stem = candidate.stem
+        suffix = candidate.suffix
+        for idx in range(1, 1000):
+            next_name = f"{stem}_{idx}{suffix}"
+            candidate = dest_dir / next_name
+            if not candidate.exists():
+                return candidate
+        raise RuntimeError("Unable to create unique filename after 1000 attempts.")
+
+    def _resolve_training_dataset(self) -> Optional[Path]:
+        if self.spec.training_dataset:
+            path = Path(self.spec.training_dataset)
+            return path if path.is_absolute() else self.workspace / path
+
+        candidates = [
+            self.workspace / "quality_filtered.jsonl",
+            self.workspace / "training_mistral_instruct.jsonl",
+            self.workspace / "training_ready_units.jsonl",
+            self.workspace / "train_chunks_dedup.jsonl",
+            self.workspace / "transcribed_text.jsonl",
+        ]
+        for path in candidates:
+            if path.exists():
+                return path
+        return None
+
+    def _resolve_quality_input(self) -> Path:
+        candidates = [
+            self.workspace / "training_ready_units.jsonl",
+            self.workspace / "train_chunks_dedup.jsonl",
+            self.workspace / "train_chunks.jsonl",
+            self.workspace / "transcribed_text.jsonl",
+        ]
+        for path in candidates:
+            if path.exists():
+                return path
+        raise FileNotFoundError("No input found for quality gating.")
+
+    def _compute_eval_report(self, path: Path, max_records: int) -> Dict[str, Any]:
+        total = 0
+        text_records = 0
+        total_chars = 0
+        total_tokens = 0
+        min_chars = None
+        max_chars = None
+        limited = False
+        language_counts: Dict[str, int] = {}
+
+        detect_lang = None
+        try:
+            from langdetect import detect  # type: ignore
+
+            detect_lang = detect
+        except Exception:
+            detect_lang = None
+
+        with path.open("r", encoding="utf-8", errors="ignore") as handle:
+            for line in handle:
+                if max_records and total >= max_records:
+                    limited = True
+                    break
+                line = line.strip()
+                if not line:
+                    continue
+                total += 1
+                try:
+                    item = json.loads(line)
+                except Exception:
+                    continue
+                text = self._extract_eval_text(item)
+                if not text:
+                    continue
+                text_records += 1
+                length = len(text)
+                tokens = len(text.split())
+                total_chars += length
+                total_tokens += tokens
+                if min_chars is None or length < min_chars:
+                    min_chars = length
+                if max_chars is None or length > max_chars:
+                    max_chars = length
+                if detect_lang:
+                    try:
+                        lang = detect_lang(text)
+                    except Exception:
+                        lang = "unknown"
+                    language_counts[lang] = language_counts.get(lang, 0) + 1
+
+        avg_chars = total_chars / text_records if text_records else 0
+        avg_tokens = total_tokens / text_records if text_records else 0
+
+        return {
+            "dataset_path": str(path),
+            "records": total,
+            "text_records": text_records,
+            "avg_chars": avg_chars,
+            "avg_tokens": avg_tokens,
+            "min_chars": min_chars,
+            "max_chars": max_chars,
+            "language_counts": dict(sorted(language_counts.items(), key=lambda x: x[1], reverse=True)),
+            "langdetect_available": bool(detect_lang),
+            "sample_limit": max_records,
+            "limited": limited,
+        }
+
+    @staticmethod
+    def _extract_eval_text(item: Dict[str, Any]) -> str:
+        for key in ("text", "content", "input"):
+            value = item.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        instruction = item.get("instruction")
+        output = item.get("output")
+        if isinstance(instruction, str) and isinstance(output, str):
+            joined = f"{instruction}\n{output}".strip()
+            return joined if joined else ""
+        return ""
+
+    def _skip_reason(self, step: str) -> Optional[str]:
+        if not self.spec.resume:
+            return None
+        expected = self._expected_outputs(step)
+        if not expected:
+            return None
+        if all(self._path_exists(path) for path in expected):
+            if step in self.steps_run:
+                return "resume_outputs_present"
+            return "outputs_present"
+        return None
+
+    def _expected_outputs(self, step: str) -> List[Path]:
+        mapping = {
+            "search": [self.workspace / "search_results.json"],
+            "download": [self.workspace / "download_manifest.json"],
+            "scan": [self.workspace / "scan_index.jsonl"],
+            "manifest": [self.workspace / "dataset_manifest.json"],
+            "classify": [self.workspace / "classified.jsonl"],
+            "verify": [self.workspace / "classified_verified.jsonl"],
+            "build": [self.workspace / "train_candidates.jsonl"],
+            "transcribe": [self.workspace / "transcribed_text.jsonl"],
+            "extract": [self.workspace / "extracted_text.jsonl"],
+            "chunk": [self.workspace / "train_chunks.jsonl"],
+            "dedup": [self.workspace / "train_chunks_dedup.jsonl"],
+            "teach": [self.workspace / "teaching_units.jsonl"],
+            "init_db": [self.workspace / "data_curator.db"],
+            "ingest_units": [self.workspace / "data_curator.db"],
+            "export_ready": [self.workspace / "training_ready_units.jsonl"],
+            "quality": [
+                self.workspace / "quality_filtered.jsonl",
+                self.workspace / "quality_report.json",
+            ],
+            "evaluate": [self.workspace / "eval_report.json"],
+            "wrap": [self.workspace / "training_mistral_instruct.jsonl"],
+            "train": [self._resolve_training_output_dir()],
+        }
+        return mapping.get(step, [])
+
+    def _resolve_training_output_dir(self) -> Path:
+        if self.spec.training_output_dir:
+            path = Path(self.spec.training_output_dir)
+            return path if path.is_absolute() else self.workspace / path
+        return self.workspace / "trained_model"
+
+    def _resolve_version_dataset(self) -> Optional[Path]:
+        candidates = [
+            self.workspace / "quality_filtered.jsonl",
+            self.workspace / "training_mistral_instruct.jsonl",
+            self.workspace / "training_ready_units.jsonl",
+            self.workspace / "train_chunks_dedup.jsonl",
+            self.workspace / "train_chunks.jsonl",
+            self.workspace / "extracted_text.jsonl",
+            self.workspace / "transcribed_text.jsonl",
+        ]
+        for path in candidates:
+            if path.exists():
+                return path
+        return None
+
+    def _write_dataset_version(self) -> Optional[Path]:
+        dataset_path = self._resolve_version_dataset()
+        if not dataset_path or not dataset_path.exists():
+            return None
+
+        record_count = None
+        if dataset_path.suffix == ".jsonl":
+            record_count = self._count_jsonl(dataset_path)
+
+        dataset_bytes = dataset_path.stat().st_size
+        dataset_hash = self._hash_file(dataset_path)
+
+        lineage = {
+            "sources": self.spec.sources,
+            "search_terms": self.spec.search_terms,
+            "pipeline_manifest": str(self.manifest_path),
+            "scan_index": self.outputs.get("scan_index"),
+            "dataset_manifest": self.outputs.get("dataset_manifest"),
+            "download_manifest": self.outputs.get("download_manifest"),
+            "train_candidates": self.outputs.get("train_candidates"),
+            "transcribed_text": self.outputs.get("transcribed_text"),
+            "extracted_text": self.outputs.get("extracted_text"),
+            "train_chunks": self.outputs.get("train_chunks"),
+            "train_chunks_dedup": self.outputs.get("train_chunks_dedup"),
+            "training_ready_units": self.outputs.get("training_ready_units"),
+            "quality_report": self.outputs.get("quality_report"),
+            "quality_filtered": self.outputs.get("quality_filtered"),
+            "training_mistral_instruct": self.outputs.get("training_mistral_instruct"),
+        }
+
+        diff = None
+        previous = self._find_previous_version()
+        if previous:
+            diff = self._diff_datasets(previous["dataset_path"], dataset_path)
+            diff.update(
+                {
+                    "previous_run_id": previous["payload"].get("run_id"),
+                    "previous_version": str(previous["version_path"]),
+                    "previous_records": previous["payload"].get("dataset_records"),
+                    "current_records": record_count,
+                }
+            )
+
+        payload = {
+            "run_id": self.run_id,
+            "created_at": self.created_at,
+            "dataset_path": str(dataset_path),
+            "dataset_bytes": dataset_bytes,
+            "dataset_records": record_count,
+            "dataset_sha256": dataset_hash,
+            "lineage": lineage,
+            "diff": diff,
+        }
+        out_path = self.workspace / "dataset_version.json"
+        out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        self.outputs["dataset_version"] = str(out_path)
+        self.stats["dataset_version"] = {
+            "records": record_count,
+            "bytes": dataset_bytes,
+            "previous_run_id": diff.get("previous_run_id") if diff else None,
+        }
+        return out_path
+
+    def _find_previous_version(self) -> Optional[Dict[str, Any]]:
+        root = self.spec.workspace_root.expanduser().resolve()
+        if not root.exists():
+            return None
+        candidates = []
+        for entry in root.iterdir():
+            if not entry.is_dir() or entry == self.workspace:
+                continue
+            version_path = entry / "dataset_version.json"
+            if not version_path.exists():
+                continue
+            try:
+                payload = json.loads(version_path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            dataset_path = payload.get("dataset_path")
+            if not dataset_path:
+                continue
+            dataset_path = Path(dataset_path)
+            if not dataset_path.is_absolute():
+                dataset_path = entry / dataset_path
+            if not dataset_path.exists():
+                continue
+            created_at = payload.get("created_at")
+            if not created_at:
+                created_at = time.strftime(
+                    "%Y-%m-%dT%H:%M:%SZ", time.gmtime(version_path.stat().st_mtime)
+                )
+            candidates.append((created_at, payload, dataset_path, version_path))
+
+        if not candidates:
+            return None
+        candidates.sort(key=lambda item: item[0])
+        created_at, payload, dataset_path, version_path = candidates[-1]
+        return {
+            "created_at": created_at,
+            "payload": payload,
+            "dataset_path": dataset_path,
+            "version_path": version_path,
+        }
+
+    def _diff_datasets(self, previous: Path, current: Path) -> Dict[str, Any]:
+        prev_hashes, prev_limited = self._hash_jsonl_lines(previous, DATASET_DIFF_MAX_RECORDS)
+        curr_hashes, curr_limited = self._hash_jsonl_lines(current, DATASET_DIFF_MAX_RECORDS)
+        added = len(curr_hashes - prev_hashes)
+        removed = len(prev_hashes - curr_hashes)
+        unchanged = len(curr_hashes & prev_hashes)
+        return {
+            "added": added,
+            "removed": removed,
+            "unchanged": unchanged,
+            "diff_basis": "line_hash",
+            "sample_limit": DATASET_DIFF_MAX_RECORDS,
+            "sampled_previous": len(prev_hashes),
+            "sampled_current": len(curr_hashes),
+            "limited": prev_limited or curr_limited,
+        }
+
+    @staticmethod
+    def _hash_jsonl_lines(path: Path, max_records: int) -> Tuple[set[str], bool]:
+        hashes: set[str] = set()
+        limited = False
+        count = 0
+        with path.open("r", encoding="utf-8", errors="ignore") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                count += 1
+                if count > max_records:
+                    limited = True
+                    break
+                digest = hashlib.sha256(line.encode("utf-8")).hexdigest()
+                hashes.add(digest)
+        return hashes, limited
+
+    def _register_trained_model(self, dataset_version_path: Optional[Path]) -> Optional[Path]:
+        trained_dir = self.outputs.get("trained_model")
+        if not trained_dir:
+            return None
+        output_dir = Path(trained_dir)
+        if not output_dir.exists():
+            return None
+
+        registry_dir = Path("storage") / "models"
+        registry_dir.mkdir(parents=True, exist_ok=True)
+        registry_path = registry_dir / "registry.json"
+
+        dataset_path = self._resolve_training_dataset()
+        quality_report = self.outputs.get("quality_report")
+        quality_summary = self._summarize_quality_report(quality_report)
+        eval_report = self.outputs.get("eval_report")
+        eval_summary = self._summarize_eval_report(eval_report)
+
+        eval_reports = []
+        if quality_report:
+            eval_reports.append(
+                {"type": "quality_gate", "path": quality_report, "summary": quality_summary}
+            )
+        if eval_report:
+            eval_reports.append({"type": "dataset_eval", "path": eval_report, "summary": eval_summary})
+
+        entry = {
+            "run_id": self.run_id,
+            "task": self.spec.task,
+            "model_id": self.spec.training_model_id,
+            "output_dir": str(output_dir),
+            "dataset_path": str(dataset_path) if dataset_path else None,
+            "dataset_version": str(dataset_version_path) if dataset_version_path else None,
+            "eval_reports": eval_reports,
+            "pipeline_manifest": str(self.manifest_path),
+        }
+
+        if not entry["model_id"]:
+            entry["model_id"] = self._infer_model_id_from_output(output_dir)
+
+        registry = self._load_model_registry(registry_path)
+        updated = False
+        for idx, existing in enumerate(registry):
+            if existing.get("run_id") == self.run_id:
+                entry = self._merge_registry_entry(existing, entry)
+                registry[idx] = entry
+                updated = True
+                break
+        if not updated:
+            registry.append(entry)
+        registry_path.write_text(json.dumps(registry, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        self.outputs["model_registry"] = str(registry_path)
+        self.stats["model_registry"] = {"entries": len(registry)}
+        return registry_path
+
+    @staticmethod
+    def _load_model_registry(path: Path) -> List[Dict[str, Any]]:
+        if not path.exists():
+            return []
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return []
+        if isinstance(payload, list):
+            return payload
+        return []
+
+    @staticmethod
+    def _merge_registry_entry(existing: Dict[str, Any], incoming: Dict[str, Any]) -> Dict[str, Any]:
+        merged = dict(existing)
+        for key, value in incoming.items():
+            if value not in (None, "", [], {}):
+                merged[key] = value
+        merged["eval_reports"] = DataCurationPipeline._merge_eval_reports(
+            existing.get("eval_reports"), incoming.get("eval_reports")
+        )
+        return merged
+
+    @staticmethod
+    def _merge_eval_reports(
+        existing: Optional[List[Dict[str, Any]]],
+        incoming: Optional[List[Dict[str, Any]]],
+    ) -> List[Dict[str, Any]]:
+        def score(report: Dict[str, Any]) -> int:
+            summary = report.get("summary") or {}
+            return sum(
+                1 for value in summary.values() if value not in (None, 0, 0.0, "", [], {})
+            )
+
+        merged: Dict[str, Dict[str, Any]] = {}
+        order: List[str] = []
+
+        def add_report(report: Dict[str, Any]) -> None:
+            r_type = report.get("type")
+            if not r_type:
+                return
+            if r_type not in merged:
+                merged[r_type] = report
+                order.append(r_type)
+                return
+            if score(report) >= score(merged[r_type]):
+                merged[r_type] = report
+
+        for report in existing or []:
+            add_report(report)
+        for report in incoming or []:
+            add_report(report)
+
+        return [merged[r_type] for r_type in order]
+
+    @staticmethod
+    def _infer_model_id_from_output(output_dir: Path) -> Optional[str]:
+        train_stub = output_dir / "train_stub.json"
+        payload = DataCurationPipeline._read_json_file(train_stub)
+        if isinstance(payload, dict):
+            model_id = payload.get("model_id")
+            if model_id:
+                return model_id
+
+        adapter_config = output_dir / "adapter_config.json"
+        payload = DataCurationPipeline._read_json_file(adapter_config)
+        if isinstance(payload, dict):
+            for key in ("base_model_name_or_path", "model_name_or_path", "base_model"):
+                model_id = payload.get(key)
+                if model_id:
+                    return model_id
+
+        return None
+
+    @staticmethod
+    def _read_json_file(path: Path) -> Optional[Dict[str, Any]]:
+        if not path.exists():
+            return None
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+
+    @staticmethod
+    def _summarize_quality_report(path: Optional[str]) -> Optional[Dict[str, Any]]:
+        if not path:
+            return None
+        report_path = Path(path)
+        if not report_path.exists():
+            return None
+        try:
+            payload = json.loads(report_path.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+        keys = [
+            "total",
+            "kept",
+            "dropped_short",
+            "dropped_long",
+            "dropped_duplicate",
+            "dropped_language",
+        ]
+        return {key: payload.get(key) for key in keys}
+
+    @staticmethod
+    def _summarize_eval_report(path: Optional[str]) -> Optional[Dict[str, Any]]:
+        if not path:
+            return None
+        report_path = Path(path)
+        if not report_path.exists():
+            return None
+        try:
+            payload = json.loads(report_path.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+        keys = [
+            "records",
+            "text_records",
+            "avg_chars",
+            "avg_tokens",
+            "min_chars",
+            "max_chars",
+        ]
+        summary = {key: payload.get(key) for key in keys}
+        language_counts = payload.get("language_counts")
+        if isinstance(language_counts, dict):
+            top_langs = sorted(
+                language_counts.items(), key=lambda x: x[1], reverse=True
+            )[:3]
+            summary["top_languages"] = top_langs
+        return summary
+
+    @staticmethod
+    def _path_exists(path: Path) -> bool:
+        if path.is_dir():
+            return path.exists() and any(path.iterdir())
+        return path.exists()
+
+    def _merge_transcriptions(self) -> None:
+        transcribed_path = self.workspace / "transcribed_text.jsonl"
+        extracted_path = self.workspace / "extracted_text.jsonl"
+        if not transcribed_path.exists():
+            return
+        if not extracted_path.exists():
+            shutil.copyfile(transcribed_path, extracted_path)
+            return
+
+        with extracted_path.open("a", encoding="utf-8") as out, transcribed_path.open(
+            "r", encoding="utf-8"
+        ) as inp:
+            for line in inp:
+                line = line.strip()
+                if not line:
+                    continue
+                out.write(line + "\n")
+
+    @staticmethod
+    def _count_jsonl(path: Path) -> int:
+        count = 0
+        with path.open("r", encoding="utf-8", errors="ignore") as handle:
+            for line in handle:
+                if line.strip():
+                    count += 1
+        return count

@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""
+Build deterministic teaching units from local text/markdown sources.
+Produces JSONL with instruction/input/output records for offline training.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict, Iterable, List, Optional
+
+
+DEFAULT_ALLOWED_EXT = {".md", ".txt", ".rst", ".pdf"}
+DEFAULT_MAX_FILE_BYTES = 2 * 1024 * 1024
+
+
+@dataclass
+class Section:
+    title: str
+    body: str
+    source: str
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Build teaching units from local files.")
+    parser.add_argument("--source", action="append", help="Source file or directory (repeatable)")
+    parser.add_argument("--scan-index", help="Scan index JSONL with file paths")
+    parser.add_argument("--input-jsonl", help="Input JSONL with text fields")
+    parser.add_argument("--output", required=True, help="Output JSONL path")
+    parser.add_argument("--allow-ext", action="append", help="Extra allowed extensions (e.g. .py)")
+    parser.add_argument("--max-file-bytes", type=int, default=DEFAULT_MAX_FILE_BYTES)
+    parser.add_argument("--min-chars", type=int, default=120)
+    parser.add_argument("--max-input-chars", type=int, default=2000)
+    parser.add_argument("--max-output-chars", type=int, default=600)
+    parser.add_argument("--max-units", type=int, default=0)
+    return parser.parse_args()
+
+
+def _normalize_ext(value: str) -> str:
+    ext = value.strip().lower()
+    if not ext:
+        return ""
+    return ext if ext.startswith(".") else f".{ext}"
+
+
+def _iter_paths_from_sources(sources: Iterable[str]) -> Iterable[Path]:
+    for raw in sources:
+        path = Path(raw).expanduser()
+        if path.is_file():
+            yield path
+        elif path.is_dir():
+            for child in path.rglob("*"):
+                if child.is_file():
+                    yield child
+
+
+def _iter_paths_from_scan_index(path: Path) -> Iterable[Path]:
+    with path.open("r", encoding="utf-8", errors="ignore") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                payload = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            raw = payload.get("path")
+            if not raw:
+                continue
+            yield Path(raw)
+
+
+def _iter_texts_from_jsonl(path: Path) -> Iterable[Section]:
+    with path.open("r", encoding="utf-8", errors="ignore") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                payload = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            text = (
+                payload.get("text")
+                or payload.get("content")
+                or payload.get("input")
+                or ""
+            )
+            if not isinstance(text, str) or not text.strip():
+                continue
+            source = payload.get("source") or payload.get("path") or "jsonl"
+            yield Section(title="Extracted Text", body=text, source=source)
+
+
+def _read_text_file(path: Path, max_bytes: int) -> Optional[str]:
+    try:
+        if path.stat().st_size > max_bytes:
+            return None
+    except OSError:
+        return None
+    if path.suffix.lower() == ".pdf":
+        return _extract_pdf_text(path)
+    try:
+        return path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return None
+
+
+def _extract_pdf_text(path: Path) -> Optional[str]:
+    pdftotext = shutil.which("pdftotext")
+    if not pdftotext:
+        return None
+    try:
+        result = subprocess.run(
+            [pdftotext, "-layout", "-enc", "UTF-8", str(path), "-"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except Exception:
+        return None
+    if result.returncode != 0:
+        return None
+    text = (result.stdout or "").strip()
+    return text or None
+
+
+def _split_markdown_sections(text: str, source: str) -> List[Section]:
+    sections: List[Section] = []
+    current_title = None
+    current_lines: List[str] = []
+
+    for line in text.splitlines():
+        match = re.match(r"^(#{1,6})\s+(.*)$", line.strip())
+        if match:
+            if current_title and current_lines:
+                sections.append(
+                    Section(
+                        title=current_title.strip(),
+                        body="\n".join(current_lines).strip(),
+                        source=source,
+                    )
+                )
+            current_title = match.group(2).strip()
+            current_lines = []
+        else:
+            current_lines.append(line)
+
+    if current_title and current_lines:
+        sections.append(
+            Section(
+                title=current_title.strip(),
+                body="\n".join(current_lines).strip(),
+                source=source,
+            )
+        )
+
+    if not sections:
+        sections.append(
+            Section(
+                title=Path(source).stem,
+                body=text.strip(),
+                source=source,
+            )
+        )
+    return sections
+
+
+def _split_plain_sections(text: str, source: str) -> List[Section]:
+    text = text.strip()
+    if not text:
+        return []
+    return [Section(title=Path(source).stem, body=text, source=source)]
+
+
+def _extract_bullets(text: str) -> List[str]:
+    bullets = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith(("-", "*")):
+            bullets.append(stripped.lstrip("-* ").strip())
+        if len(bullets) >= 5:
+            break
+    return [b for b in bullets if b]
+
+
+def _split_sentences(text: str) -> List[str]:
+    parts = re.split(r"(?<=[.!?])\s+", text.strip())
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _summarize(text: str, max_chars: int) -> str:
+    bullets = _extract_bullets(text)
+    if bullets:
+        summary = "\n".join(f"- {item}" for item in bullets[:4])
+        return summary[:max_chars].strip()
+
+    sentences = _split_sentences(text)
+    if not sentences:
+        return ""
+    summary = "\n".join(f"- {sent}" for sent in sentences[:3])
+    return summary[:max_chars].strip()
+
+
+def _iter_sections(
+    *,
+    input_jsonl: Optional[Path],
+    scan_index: Optional[Path],
+    sources: List[str],
+    allowed_ext: set[str],
+    max_file_bytes: int,
+) -> Iterable[Section]:
+    if input_jsonl and input_jsonl.exists():
+        yield from _iter_texts_from_jsonl(input_jsonl)
+        return
+
+    paths: Iterable[Path] = []
+    if scan_index and scan_index.exists():
+        paths = _iter_paths_from_scan_index(scan_index)
+    elif sources:
+        paths = _iter_paths_from_sources(sources)
+
+    for path in paths:
+        if not path.exists():
+            continue
+        if allowed_ext and path.suffix.lower() not in allowed_ext:
+            continue
+        content = _read_text_file(path, max_file_bytes)
+        if not content:
+            continue
+        source = str(path)
+        if path.suffix.lower() == ".md":
+            yield from _split_markdown_sections(content, source)
+        else:
+            yield from _split_plain_sections(content, source)
+
+
+def build_units(
+    sections: Iterable[Section],
+    *,
+    min_chars: int,
+    max_input_chars: int,
+    max_output_chars: int,
+    max_units: int,
+) -> List[Dict[str, str]]:
+    units: List[Dict[str, str]] = []
+    for section in sections:
+        body = section.body.strip()
+        if len(body) < min_chars:
+            continue
+        summary = _summarize(body, max_output_chars)
+        if not summary:
+            continue
+        instruction = (
+            f"Summarize the section '{section.title}' in clear bullet points."
+        )
+        units.append(
+            {
+                "instruction": instruction,
+                "input": body[:max_input_chars].strip(),
+                "output": summary,
+                "source": section.source,
+                "section": section.title,
+            }
+        )
+        if max_units and len(units) >= max_units:
+            break
+    return units
+
+
+def main() -> None:
+    args = parse_args()
+    allow_ext = set(DEFAULT_ALLOWED_EXT)
+    if args.allow_ext:
+        allow_ext |= {_normalize_ext(ext) for ext in args.allow_ext if ext}
+
+    if not args.source and not args.scan_index and not args.input_jsonl:
+        raise SystemExit("Provide --source, --scan-index, or --input-jsonl.")
+
+    sections = _iter_sections(
+        input_jsonl=Path(args.input_jsonl) if args.input_jsonl else None,
+        scan_index=Path(args.scan_index) if args.scan_index else None,
+        sources=args.source or [],
+        allowed_ext=allow_ext,
+        max_file_bytes=args.max_file_bytes,
+    )
+
+    units = build_units(
+        sections,
+        min_chars=args.min_chars,
+        max_input_chars=args.max_input_chars,
+        max_output_chars=args.max_output_chars,
+        max_units=args.max_units,
+    )
+
+    output_path = Path(args.output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with output_path.open("w", encoding="utf-8") as handle:
+        for unit in units:
+            handle.write(json.dumps(unit, ensure_ascii=False) + "\n")
+
+    print(f"[Teach] Wrote {len(units)} teaching units -> {output_path}")
+
+
+if __name__ == "__main__":
+    main()
