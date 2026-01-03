@@ -13,6 +13,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from chappie_core.access_guard import ensure_access_guard
+from chappie_core.network_policy import load_network_policy
 from chappie_core.settings_store import (
     normalize_language,
     resolve_reasoning_max_tokens,
@@ -313,12 +315,32 @@ def collect_boost_context(
         if isinstance(queries, list):
             queries = [str(item) for item in queries if str(item).strip()]
         if provider == "searxng" and settings.get("searx_url"):
-            results = _search_searxng(
-                str(settings.get("searx_url")),
-                queries or [prompt],
-                limit=int(settings.get("search_max_results", 5)),
+            try:
+                ensure_access_guard(settings=settings, internet_enabled=True)
+            except Exception as exc:
+                warnings.append(f"Access Guard blocked web search: {exc}")
+                return context, warnings
+            policy = load_network_policy(settings)
+            base_url = str(settings.get("searx_url"))
+            sanitized, reason = policy.check_url(
+                base_url,
+                context="llm_booster",
+                action="network.search",
             )
-            context.append({"kind": "web_search", "provider": "searxng", "results": results})
+            if not sanitized:
+                warnings.append(f"Network policy blocked web search: {reason}")
+            else:
+                try:
+                    results = _search_searxng(
+                        sanitized,
+                        queries or [prompt],
+                        limit=int(settings.get("search_max_results", 5)),
+                    )
+                    context.append(
+                        {"kind": "web_search", "provider": "searxng", "results": results}
+                    )
+                except Exception as exc:
+                    warnings.append(f"Web search failed: {exc}")
         else:
             warnings.append("Freshness needed, but no web search configured.")
     elif needs_fresh:

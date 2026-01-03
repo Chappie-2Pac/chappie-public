@@ -200,6 +200,12 @@ tests (new/changed in chappie-work):
 - run_chappie exit codes:
   - scripts/run_chappie.py now returns non-zero on fatal errors and 130 on user interrupt.
 
+- Booster web search gating:
+  - interfaces/llm_booster.py now enforces Access Guard + network policy before SearxNG fetch.
+
+- Execution pipeline contract tests:
+  - tests/test_execution_pipeline_contract.py checks artifacts + rejection paths.
+
 ## Known blockers from previous notes (verify on this host)
 - CUDA/NVML unstable on this machine (torch.cuda.is_available = false); GPU-first steps may fail.
 - Hub server socket bind may be blocked by OS policy (localhost bind PermissionError).
