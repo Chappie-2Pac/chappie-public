@@ -187,7 +187,7 @@ tests (new/changed in chappie-work):
   - Todo placeholder paths now point to example_input/example_notes.md where applicable; sample media + input jsonl seeded under storage/todo/placeholders.
   - Placeholder detection now matches only PATH_TO_/REPLACE_/TODO_/CHANGEME prefixes (avoids false positives with todo_ticket).
   - Ticket tasks now run scripts/todo_ticket.py checks; requires_gpu flags cleared for ticket checks to keep runs sequential.
-  - Latest sequential todo run: 20260101_062823_c2dedb (completed).
+  - Latest sequential todo run: 20260103_193936_97b134 (completed).
 
 - New todo ticket harness:
   - scripts/todo_ticket.py implements checks for A1/A2/A3/A5/A6/A7 tickets (locks, resume, GPU gate, AG/CA, logging, snapshots, UI wiring).
