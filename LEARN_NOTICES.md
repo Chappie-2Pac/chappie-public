@@ -234,6 +234,14 @@ tests (new/changed in chappie-work):
 - Execution pipeline contract tests:
   - tests/test_execution_pipeline_contract.py checks artifacts + rejection paths.
 
+- Search providers + network policy:
+  - Added FTP/Gopher search in the pipeline + assistant/harvest wizards.
+  - Network policy now supports allow_ftp/allow_gopher; settings example updated.
+
+- Pipeline progressive overlap:
+  - pipeline_defaults now include progressive_enabled with CLI edit support.
+  - run_chappie flags --pipeline-progressive/--pipeline-no-progressive added.
+
 ## Known blockers from previous notes (verify on this host)
 - CUDA/NVML unstable on this machine (torch.cuda.is_available = false); GPU-first steps may fail.
 - Hub server socket bind may be blocked by OS policy (localhost bind PermissionError).

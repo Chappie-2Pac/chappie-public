@@ -119,6 +119,19 @@ class AssistantPlan:
     qb_url: Optional[str] = None
     qb_username: Optional[str] = None
     qb_password: Optional[str] = None
+    ftp_host: Optional[str] = None
+    ftp_port: int = 21
+    ftp_user: Optional[str] = None
+    ftp_password: Optional[str] = None
+    ftp_base_dir: str = "/"
+    ftp_max_depth: int = 3
+    ftp_timeout: int = 20
+    ftp_max_results: int = 200
+    gopher_host: Optional[str] = None
+    gopher_port: int = 70
+    gopher_selector: str = ""
+    gopher_timeout: int = 20
+    gopher_max_results: int = 200
     allow_torrents: bool = False
     use_inbox: bool = True
     inbox_dir: Optional[Path] = None
@@ -153,6 +166,19 @@ class HarvestPlan:
     qb_password: Optional[str] = None
     qb_plugins: str = "all"
     qb_category: str = "all"
+    ftp_host: Optional[str] = None
+    ftp_port: int = 21
+    ftp_user: Optional[str] = None
+    ftp_password: Optional[str] = None
+    ftp_base_dir: str = "/"
+    ftp_max_depth: int = 3
+    ftp_timeout: int = 20
+    ftp_max_results: int = 200
+    gopher_host: Optional[str] = None
+    gopher_port: int = 70
+    gopher_selector: str = ""
+    gopher_timeout: int = 20
+    gopher_max_results: int = 200
     allow_torrents: bool = False
     download_max_bytes: int = 50 * 1024 * 1024
     auto_verify: bool = True
@@ -590,24 +616,24 @@ def interactive_plan(request: Optional[str]) -> AssistantPlan:
     plan.include_internet = _confirm_with_recommendation(
         "Nach lokaler Aufbereitung Internet-Daten nutzen",
         plan.include_internet,
-        help_text="Optional: zusaetzliche Quellen via Searx/DuckDuckGo/qBittorrent.",
+        help_text="Optional: zusaetzliche Quellen via Searx/DuckDuckGo/qBittorrent/FTP/Gopher.",
         recommendations=recommendations,
         wizard_settings=wizard_settings,
         key="include_internet",
     )
     if plan.include_internet:
         provider = _prompt_with_recommendation(
-            "Search-Provider (none/searxng/duckduckgo/qbittorrent)",
+            "Search-Provider (none/searxng/duckduckgo/qbittorrent/ftp/gopher)",
             "duckduckgo",
             help_text=(
                 "none = offline, searxng = Web-Suche, duckduckgo = public Web-Suche, "
-                "qbittorrent = Torrent-Suche."
+                "qbittorrent = Torrent-Suche, ftp/gopher = Server-Suche."
             ),
             recommendations=recommendations,
             wizard_settings=wizard_settings,
             key="search_provider",
         ).lower()
-        if provider not in {"none", "searxng", "duckduckgo", "openweb", "qbittorrent"}:
+        if provider not in {"none", "searxng", "duckduckgo", "openweb", "qbittorrent", "ftp", "gopher"}:
             provider = "none"
         plan.search_provider = provider
         if provider == "searxng":
@@ -652,6 +678,88 @@ def interactive_plan(request: Optional[str]) -> AssistantPlan:
                 wizard_settings=wizard_settings,
                 key="allow_torrents",
             )
+        elif provider == "ftp":
+            plan.ftp_host = _prompt_with_recommendation(
+                "FTP Host",
+                "",
+                help_text="FTP Server (z.B. ftp.example.com).",
+                recommendations=recommendations,
+                wizard_settings=wizard_settings,
+                key="ftp_host",
+            )
+            plan.ftp_user = _prompt_with_recommendation(
+                "FTP User (leer = anonymous)",
+                "",
+                help_text="Optionaler Login fuer FTP.",
+                recommendations=recommendations,
+                wizard_settings=wizard_settings,
+                key="ftp_user",
+            )
+            plan.ftp_password = _prompt_with_recommendation(
+                "FTP Password (optional)",
+                "",
+                help_text="FTP Passwort (leer = anonymous@).",
+                recommendations=recommendations,
+                wizard_settings=wizard_settings,
+                key="ftp_password",
+            )
+            plan.ftp_base_dir = _prompt_with_recommendation(
+                "FTP Base Dir",
+                plan.ftp_base_dir,
+                help_text="Startverzeichnis (default: /).",
+                recommendations=recommendations,
+                wizard_settings=wizard_settings,
+                key="ftp_base_dir",
+            ) or "/"
+            if wizard_settings.get("advanced_mode", False):
+                value = _prompt_with_recommendation(
+                    "FTP Max Depth",
+                    str(plan.ftp_max_depth),
+                    help_text="Maximale Verzeichnistiefe.",
+                    recommendations=recommendations,
+                    wizard_settings=wizard_settings,
+                    key="ftp_max_depth",
+                )
+                if value.isdigit():
+                    plan.ftp_max_depth = int(value)
+                value = _prompt_with_recommendation(
+                    "FTP Max Results",
+                    str(plan.ftp_max_results),
+                    help_text="Maximale Trefferzahl.",
+                    recommendations=recommendations,
+                    wizard_settings=wizard_settings,
+                    key="ftp_max_results",
+                )
+                if value.isdigit():
+                    plan.ftp_max_results = int(value)
+        elif provider == "gopher":
+            plan.gopher_host = _prompt_with_recommendation(
+                "Gopher Host",
+                "",
+                help_text="Gopher Server (z.B. gopher.floodgap.com).",
+                recommendations=recommendations,
+                wizard_settings=wizard_settings,
+                key="gopher_host",
+            )
+            plan.gopher_selector = _prompt_with_recommendation(
+                "Gopher Selector",
+                plan.gopher_selector,
+                help_text="Type-7 Selector oder Verzeichnis (leer = root).",
+                recommendations=recommendations,
+                wizard_settings=wizard_settings,
+                key="gopher_selector",
+            ) or ""
+            if wizard_settings.get("advanced_mode", False):
+                value = _prompt_with_recommendation(
+                    "Gopher Max Results",
+                    str(plan.gopher_max_results),
+                    help_text="Maximale Trefferzahl.",
+                    recommendations=recommendations,
+                    wizard_settings=wizard_settings,
+                    key="gopher_max_results",
+                )
+                if value.isdigit():
+                    plan.gopher_max_results = int(value)
 
     model_id = _prompt_with_recommendation(
         "Base-Model-ID fuer Training (leer = spaeter)",
@@ -831,14 +939,17 @@ def interactive_harvest_plan() -> HarvestPlan:
             plan.performance_large_run_threshold = int(threshold)
 
     provider = _prompt_with_recommendation(
-        "Search-Provider (searxng/duckduckgo/qbittorrent)",
+        "Search-Provider (searxng/duckduckgo/qbittorrent/ftp/gopher)",
         "duckduckgo",
-        help_text="searxng = Web-Suche, duckduckgo = public Web-Suche, qbittorrent = Torrent-Suche.",
+        help_text=(
+            "searxng = Web-Suche, duckduckgo = public Web-Suche, "
+            "qbittorrent = Torrent-Suche, ftp/gopher = Server-Suche."
+        ),
         recommendations=recommendations,
         wizard_settings=wizard_settings,
         key="search_provider",
     ).lower()
-    if provider not in {"searxng", "duckduckgo", "openweb", "qbittorrent"}:
+    if provider not in {"searxng", "duckduckgo", "openweb", "qbittorrent", "ftp", "gopher"}:
         provider = "none"
     plan.search_provider = provider
 
@@ -901,6 +1012,88 @@ def interactive_harvest_plan() -> HarvestPlan:
                 wizard_settings=wizard_settings,
                 key="qb_category",
             )
+    elif provider == "ftp":
+        plan.ftp_host = _prompt_with_recommendation(
+            "FTP Host",
+            "",
+            help_text="FTP Server (z.B. ftp.example.com).",
+            recommendations=recommendations,
+            wizard_settings=wizard_settings,
+            key="ftp_host",
+        )
+        plan.ftp_user = _prompt_with_recommendation(
+            "FTP User (leer = anonymous)",
+            "",
+            help_text="Optionaler Login fuer FTP.",
+            recommendations=recommendations,
+            wizard_settings=wizard_settings,
+            key="ftp_user",
+        )
+        plan.ftp_password = _prompt_with_recommendation(
+            "FTP Password (optional)",
+            "",
+            help_text="FTP Passwort (leer = anonymous@).",
+            recommendations=recommendations,
+            wizard_settings=wizard_settings,
+            key="ftp_password",
+        )
+        plan.ftp_base_dir = _prompt_with_recommendation(
+            "FTP Base Dir",
+            plan.ftp_base_dir,
+            help_text="Startverzeichnis (default: /).",
+            recommendations=recommendations,
+            wizard_settings=wizard_settings,
+            key="ftp_base_dir",
+        ) or "/"
+        if wizard_settings.get("advanced_mode", False):
+            value = _prompt_with_recommendation(
+                "FTP Max Depth",
+                str(plan.ftp_max_depth),
+                help_text="Maximale Verzeichnistiefe.",
+                recommendations=recommendations,
+                wizard_settings=wizard_settings,
+                key="ftp_max_depth",
+            )
+            if value.isdigit():
+                plan.ftp_max_depth = int(value)
+            value = _prompt_with_recommendation(
+                "FTP Max Results",
+                str(plan.ftp_max_results),
+                help_text="Maximale Trefferzahl.",
+                recommendations=recommendations,
+                wizard_settings=wizard_settings,
+                key="ftp_max_results",
+            )
+            if value.isdigit():
+                plan.ftp_max_results = int(value)
+    elif provider == "gopher":
+        plan.gopher_host = _prompt_with_recommendation(
+            "Gopher Host",
+            "",
+            help_text="Gopher Server (z.B. gopher.floodgap.com).",
+            recommendations=recommendations,
+            wizard_settings=wizard_settings,
+            key="gopher_host",
+        )
+        plan.gopher_selector = _prompt_with_recommendation(
+            "Gopher Selector",
+            plan.gopher_selector,
+            help_text="Type-7 Selector oder Verzeichnis (leer = root).",
+            recommendations=recommendations,
+            wizard_settings=wizard_settings,
+            key="gopher_selector",
+        ) or ""
+        if wizard_settings.get("advanced_mode", False):
+            value = _prompt_with_recommendation(
+                "Gopher Max Results",
+                str(plan.gopher_max_results),
+                help_text="Maximale Trefferzahl.",
+                recommendations=recommendations,
+                wizard_settings=wizard_settings,
+                key="gopher_max_results",
+            )
+            if value.isdigit():
+                plan.gopher_max_results = int(value)
 
     download_mb = _prompt_with_recommendation(
         "Max Download-Groesse in MB",
@@ -955,6 +1148,17 @@ def print_harvest_plan(plan: HarvestPlan) -> None:
         print(f"  qBittorrent URL: {plan.qb_url or '-'}")
         print(f"  qBittorrent Plugins: {plan.qb_plugins}")
         print(f"  qBittorrent Category: {plan.qb_category}")
+    if plan.search_provider == "ftp":
+        print(f"  FTP Host: {plan.ftp_host or '-'}")
+        print(f"  FTP Port: {plan.ftp_port}")
+        print(f"  FTP Base Dir: {plan.ftp_base_dir}")
+        print(f"  FTP Max Depth: {plan.ftp_max_depth}")
+        print(f"  FTP Max Results: {plan.ftp_max_results}")
+    if plan.search_provider == "gopher":
+        print(f"  Gopher Host: {plan.gopher_host or '-'}")
+        print(f"  Gopher Port: {plan.gopher_port}")
+        print(f"  Gopher Selector: {plan.gopher_selector or '-'}")
+        print(f"  Gopher Max Results: {plan.gopher_max_results}")
     print(f"  Allow torrents: {plan.allow_torrents}")
     print(f"  Download max: {_format_mb(plan.download_max_bytes)} MB")
     print(f"  Full pipeline: {plan.use_full_pipeline}")
@@ -991,6 +1195,19 @@ def run_harvest_pipeline(plan: HarvestPlan) -> Optional[dict]:
     spec.qb_password = plan.qb_password
     spec.qb_plugins = plan.qb_plugins
     spec.qb_category = plan.qb_category
+    spec.ftp_host = plan.ftp_host
+    spec.ftp_port = plan.ftp_port
+    spec.ftp_user = plan.ftp_user
+    spec.ftp_password = plan.ftp_password
+    spec.ftp_base_dir = plan.ftp_base_dir
+    spec.ftp_max_depth = plan.ftp_max_depth
+    spec.ftp_timeout = plan.ftp_timeout
+    spec.ftp_max_results = plan.ftp_max_results
+    spec.gopher_host = plan.gopher_host
+    spec.gopher_port = plan.gopher_port
+    spec.gopher_selector = plan.gopher_selector
+    spec.gopher_timeout = plan.gopher_timeout
+    spec.gopher_max_results = plan.gopher_max_results
     spec.allow_torrents = plan.allow_torrents
     spec.download_enabled = True
     spec.download_search_results = True
@@ -1069,6 +1286,12 @@ def print_plan(plan: AssistantPlan) -> None:
             print(f"  Searx URL: {plan.searx_url}")
         if plan.qb_url:
             print(f"  qBittorrent URL: {plan.qb_url}")
+        if plan.search_provider == "ftp":
+            print(f"  FTP Host: {plan.ftp_host or '-'}")
+            print(f"  FTP Base Dir: {plan.ftp_base_dir}")
+        if plan.search_provider == "gopher":
+            print(f"  Gopher Host: {plan.gopher_host or '-'}")
+            print(f"  Gopher Selector: {plan.gopher_selector or '-'}")
 
 
 def stage_inbox(plan: AssistantPlan, inbox_dir: Path) -> None:
@@ -1174,6 +1397,19 @@ def run_internet_pipeline(plan: AssistantPlan) -> Optional[dict]:
     spec.qb_url = plan.qb_url
     spec.qb_username = plan.qb_username
     spec.qb_password = plan.qb_password
+    spec.ftp_host = plan.ftp_host
+    spec.ftp_port = plan.ftp_port
+    spec.ftp_user = plan.ftp_user
+    spec.ftp_password = plan.ftp_password
+    spec.ftp_base_dir = plan.ftp_base_dir
+    spec.ftp_max_depth = plan.ftp_max_depth
+    spec.ftp_timeout = plan.ftp_timeout
+    spec.ftp_max_results = plan.ftp_max_results
+    spec.gopher_host = plan.gopher_host
+    spec.gopher_port = plan.gopher_port
+    spec.gopher_selector = plan.gopher_selector
+    spec.gopher_timeout = plan.gopher_timeout
+    spec.gopher_max_results = plan.gopher_max_results
     spec.allow_torrents = plan.allow_torrents
     spec.download_enabled = True
     spec.download_search_results = True

@@ -329,6 +329,7 @@ python scripts/run_chappie.py --mode llm-pipeline \
 ```
 Harvest Wizard (Internet-Suche + Download + Pipeline):
 - Im CLI: `R` oder `harvest`
+- Search-Provider: SearxNG, DuckDuckGo, qBittorrent, FTP, Gopher (FTP/Gopher brauchen Network-Policy-Freigabe).
 Keyword-Filter als Vorstufe (Allowlist fuer Pipeline):
 ```
 python scripts/filter_by_keywords.py --source ~/Downloads \
@@ -356,6 +357,14 @@ python scripts/run_chappie.py --mode llm-pipeline \
   --pipeline-transcribe \
   --pipeline-performance-preset auto \
   --pipeline-performance-large-threshold 200
+```
+Progressive Overlap (lange Steps parallelisieren):
+```
+python scripts/run_chappie.py --mode llm-pipeline \
+  --pipeline-task "Video Notes" \
+  --pipeline-source media/ \
+  --pipeline-auto-verify \
+  --pipeline-no-progressive
 ```
 PDF-Bilder mit Platzhaltern:
 ```

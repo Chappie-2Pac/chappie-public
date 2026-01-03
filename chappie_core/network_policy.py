@@ -15,6 +15,8 @@ NETWORK_POLICY_PROFILES: Dict[str, Dict[str, Any]] = {
     "locked": {
         "allow_http": False,
         "allow_https": False,
+        "allow_ftp": False,
+        "allow_gopher": False,
         "allow_localhost": False,
         "allow_private": False,
         "allow_hosts": [],
@@ -25,6 +27,8 @@ NETWORK_POLICY_PROFILES: Dict[str, Dict[str, Any]] = {
     "open-web": {
         "allow_http": False,
         "allow_https": True,
+        "allow_ftp": False,
+        "allow_gopher": False,
         "allow_localhost": True,
         "allow_private": False,
         "allow_hosts": [],
@@ -35,6 +39,8 @@ NETWORK_POLICY_PROFILES: Dict[str, Dict[str, Any]] = {
     "local-only": {
         "allow_http": True,
         "allow_https": True,
+        "allow_ftp": False,
+        "allow_gopher": False,
         "allow_localhost": True,
         "allow_private": False,
         "allow_hosts": ["localhost", "127.0.0.1", "::1"],
@@ -59,6 +65,8 @@ PROFILE_OVERRIDE_KEYS = {
 class NetworkPolicy:
     allow_http: bool = False
     allow_https: bool = True
+    allow_ftp: bool = False
+    allow_gopher: bool = False
     allow_localhost: bool = False
     allow_private: bool = False
     allow_hosts: List[str] = field(default_factory=list)
@@ -129,8 +137,12 @@ class NetworkPolicy:
             return None, "url_too_long"
         parsed = urllib.parse.urlsplit(url)
         scheme = (parsed.scheme or "").lower()
-        if scheme not in {"http", "https"}:
+        if scheme not in {"http", "https", "ftp", "gopher"}:
             return None, "unsupported_scheme"
+        if scheme == "ftp" and not self.allow_ftp:
+            return None, "ftp_blocked"
+        if scheme == "gopher" and not self.allow_gopher:
+            return None, "gopher_blocked"
         if parsed.username or parsed.password:
             return None, "credentials_not_allowed"
         host = parsed.hostname
@@ -157,7 +169,14 @@ class NetworkPolicy:
 
         port = parsed.port
         if port is None:
-            port = 443 if scheme == "https" else 80
+            if scheme == "https":
+                port = 443
+            elif scheme == "http":
+                port = 80
+            elif scheme == "ftp":
+                port = 21
+            elif scheme == "gopher":
+                port = 70
         if self.deny_ports and port in self.deny_ports:
             return None, "port_denied"
         if self.allow_ports and port not in self.allow_ports:
@@ -264,6 +283,8 @@ def load_network_policy(
     return NetworkPolicy(
         allow_http=bool(raw.get("allow_http", False)),
         allow_https=bool(raw.get("allow_https", True)),
+        allow_ftp=bool(raw.get("allow_ftp", False)),
+        allow_gopher=bool(raw.get("allow_gopher", False)),
         allow_localhost=bool(raw.get("allow_localhost", False)),
         allow_private=bool(raw.get("allow_private", False)),
         allow_hosts=allow_hosts,
@@ -306,7 +327,14 @@ def _build_usage_context(
     port = parsed.port
     if port is None:
         scheme = (parsed.scheme or "").lower()
-        port = 443 if scheme == "https" else 80 if scheme == "http" else None
+        if scheme == "https":
+            port = 443
+        elif scheme == "http":
+            port = 80
+        elif scheme == "ftp":
+            port = 21
+        elif scheme == "gopher":
+            port = 70
     return {
         "action": action,
         "context": context,

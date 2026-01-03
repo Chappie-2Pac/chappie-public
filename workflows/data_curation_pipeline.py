@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ftplib
 import html
 import http.cookiejar
 import json
@@ -8,8 +9,10 @@ import re
 import shutil
 import shlex
 import site
+import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -125,6 +128,19 @@ class PipelineSpec:
     qb_download_dir: Optional[Path] = None
     qb_cli_command: Optional[str] = None
     qb_cli_timeout: int = 30
+    ftp_host: Optional[str] = None
+    ftp_port: int = 21
+    ftp_user: Optional[str] = None
+    ftp_password: Optional[str] = None
+    ftp_base_dir: str = "/"
+    ftp_max_depth: int = 3
+    ftp_timeout: int = 20
+    ftp_max_results: int = 200
+    gopher_host: Optional[str] = None
+    gopher_port: int = 70
+    gopher_selector: str = ""
+    gopher_timeout: int = 20
+    gopher_max_results: int = 200
     inbox_dir: Optional[Path] = None
     inbox_only: bool = False
     allow_torrents: bool = False
@@ -189,6 +205,7 @@ class PipelineSpec:
     transcribe_pdf_images_dir: Optional[Path] = None
     performance_preset: str = "auto"
     performance_large_run_threshold: int = 200
+    progressive_enabled: bool = True
     locks_enabled: bool = True
     lock_wait_seconds: Optional[int] = 300
     lock_stale_seconds: int = 3600
@@ -235,6 +252,15 @@ class PipelineSpec:
     network_policy: Optional[NetworkPolicy] = None
 
 
+@dataclass
+class AsyncStep:
+    step: str
+    index: int
+    thread: threading.Thread
+    started_at: float
+    error: Optional[BaseException] = None
+
+
 class DataCurationPipeline:
     def __init__(self, spec: PipelineSpec) -> None:
         self.spec = spec
@@ -251,6 +277,8 @@ class DataCurationPipeline:
         self._lock_handles: List[LockHandle] = []
         self._qb_opener: Optional[urllib.request.OpenerDirector] = None
         self._steps_requested: List[str] = []
+        self._async_steps: Dict[str, AsyncStep] = {}
+        self._transcribe_merge_pending = False
         self.error_reporter = self.spec.error_reporter
         self.recovery_manager = self.spec.recovery_manager
         self.benchmark_runner = BenchmarkRunner(
@@ -313,9 +341,26 @@ class DataCurationPipeline:
                 current_step: Optional[str] = None
                 current_index: Optional[int] = None
                 retry_policy = self._resolve_retry_policy()
+                parallel_transcribe = self._should_parallelize_transcribe(steps)
                 for index, step in enumerate(steps, start=1):
                     current_step = step
                     current_index = index
+                    if step in {
+                        "chunk",
+                        "dedup",
+                        "teach",
+                        "init_db",
+                        "ingest_units",
+                        "export_ready",
+                        "quality",
+                        "evaluate",
+                        "wrap",
+                        "train",
+                    } and "transcribe" in self._async_steps:
+                        self._wait_async_step("transcribe")
+                        if self._transcribe_merge_pending:
+                            self._merge_transcriptions()
+                            self._transcribe_merge_pending = False
                     skip_reason = self._skip_reason(step)
                     if skip_reason:
                         self.steps_skipped.append(step)
@@ -357,6 +402,30 @@ class DataCurationPipeline:
                             "step_index": index,
                         }
                     )
+                    if step == "transcribe" and parallel_transcribe:
+                        self._record_step_status(
+                            step,
+                            index,
+                            status="running_async",
+                            started_at=step_started_at,
+                            detail="progressive",
+                        )
+                        self._checkpoint_manifest(state="running")
+                        self._write_pipeline_status(
+                            state="running",
+                            current_step=step,
+                            current_index=index,
+                            status="running_async",
+                        )
+                        self._append_event(
+                            {
+                                "event": "step_parallel",
+                                "step": step,
+                                "step_index": index,
+                            }
+                        )
+                        self._start_async_step(step, index, handler)
+                        continue
                     self._record_step_status(step, index, status="running", started_at=step_started_at)
                     self._checkpoint_manifest(state="running")
                     self._write_pipeline_status(
@@ -436,6 +505,11 @@ class DataCurationPipeline:
                             step=step,
                             index=index,
                         )
+                if "transcribe" in self._async_steps:
+                    self._wait_async_step("transcribe")
+                    if self._transcribe_merge_pending:
+                        self._merge_transcriptions()
+                        self._transcribe_merge_pending = False
                 self._checkpoint_manifest(state="running")
             except Exception as exc:
                 error_id = None
@@ -585,6 +659,62 @@ class DataCurationPipeline:
             steps = steps[: steps.index(self.spec.stop_after) + 1]
 
         return steps
+
+    def _should_parallelize_transcribe(self, steps: List[str]) -> bool:
+        if not self.spec.progressive_enabled:
+            return False
+        if "transcribe" not in steps or "extract" not in steps:
+            return False
+        if not self.spec.transcribe_enabled:
+            return False
+        input_path = self._resolve_transcribe_input_path()
+        if not input_path:
+            return False
+        if (self.spec.performance_preset or "balanced").strip().lower() == "max-performance":
+            return True
+        return self._is_large_transcribe_run(input_path)
+
+    def _start_async_step(self, step: str, index: int, handler: Callable[[], None]) -> None:
+        info = AsyncStep(step=step, index=index, thread=threading.Thread(), started_at=time.monotonic())
+
+        def runner() -> None:
+            try:
+                handler()
+            except Exception as exc:
+                info.error = exc
+
+        info.thread = threading.Thread(target=runner, daemon=True)
+        self._async_steps[step] = info
+        info.thread.start()
+
+    def _wait_async_step(self, step: str) -> None:
+        info = self._async_steps.get(step)
+        if not info:
+            return
+        info.thread.join()
+        duration = round(time.monotonic() - info.started_at, 2)
+        if info.error:
+            raise info.error
+        if step not in self.steps_run:
+            self.steps_run.append(step)
+        self._record_step_status(
+            step,
+            info.index,
+            status="completed",
+            duration_seconds=duration,
+            ended_at=_now_iso(),
+        )
+        self._append_event(
+            {
+                "event": "step_end",
+                "step": step,
+                "step_index": info.index,
+                "duration_seconds": duration,
+                "detail": "async",
+            }
+        )
+        self._checkpoint_manifest(state="running")
+        self._async_steps.pop(step, None)
 
     def _effective_download_max_bytes(self) -> Optional[int]:
         try:
@@ -888,6 +1018,8 @@ class DataCurationPipeline:
         }
         if self._steps_requested:
             payload["steps_requested"] = list(self._steps_requested)
+        if self._async_steps:
+            payload["parallel_steps"] = sorted(self._async_steps.keys())
         if current_step:
             payload["current_step"] = current_step
         if current_index is not None:
@@ -1030,6 +1162,10 @@ class DataCurationPipeline:
             if not self.spec.allow_torrents:
                 raise ValueError("Torrent search requires --pipeline-allow-torrents.")
             results = self._search_qbittorrent_cli(self.spec.search_terms)
+        elif provider == "ftp":
+            results = self._search_ftp(self.spec.search_terms)
+        elif provider == "gopher":
+            results = self._search_gopher(self.spec.search_terms)
         else:
             raise ValueError(f"Unsupported search provider: {provider}")
 
@@ -1323,7 +1459,10 @@ class DataCurationPipeline:
     def step_extract(self) -> None:
         self._run_script(self._script_path("extract_content.py"))
         self.outputs["extracted_text"] = str(self.workspace / "extracted_text.jsonl")
-        self._merge_transcriptions()
+        if "transcribe" in self._async_steps:
+            self._transcribe_merge_pending = True
+        else:
+            self._merge_transcriptions()
 
     def step_chunk(self) -> None:
         self._run_script(self._script_path("clean_and_chunk.py"))
@@ -2188,6 +2327,225 @@ class DataCurationPipeline:
             with urllib.request.urlopen(request, timeout=15) as response:
                 payload = response.read().decode("utf-8", errors="ignore")
             results.extend(self._parse_duckduckgo_results(payload, term, OPENWEB_RESULT_LIMIT))
+        return results
+
+    def _search_ftp(self, terms: List[str]) -> List[Dict[str, Any]]:
+        host = str(self.spec.ftp_host or "").strip()
+        if not host:
+            raise ValueError("Missing --ftp-host for search provider ftp.")
+        port = int(self.spec.ftp_port or 21)
+        base_dir = str(self.spec.ftp_base_dir or "/") or "/"
+        if not base_dir.startswith("/"):
+            base_dir = "/" + base_dir
+        max_depth = max(0, int(self.spec.ftp_max_depth or 0))
+        max_results = max(1, int(self.spec.ftp_max_results or 1))
+        timeout = max(1, int(self.spec.ftp_timeout or 20))
+        cleaned_terms = [str(term).strip() for term in terms if str(term).strip()]
+        if not cleaned_terms:
+            return []
+
+        policy_url = f"ftp://{host}:{port}{base_dir}"
+        safe_url, reason = self.network_policy.check_url(
+            policy_url, context="search", action="network.search"
+        )
+        if not safe_url:
+            raise ValueError(f"Blocked by network policy: {reason}")
+
+        terms_lower = [term.lower() for term in cleaned_terms]
+        results: List[Dict[str, Any]] = []
+
+        def match_term(text: str) -> str:
+            lowered = text.lower()
+            for term in terms_lower:
+                if term in lowered:
+                    return term
+            return ""
+
+        def build_url(path: str) -> str:
+            if not path.startswith("/"):
+                path = "/" + path
+            if port == 21:
+                return f"ftp://{host}{path}"
+            return f"ftp://{host}:{port}{path}"
+
+        def list_dir(path: str) -> Tuple[List[Tuple[str, Dict[str, str]]], bool]:
+            try:
+                entries = list(ftp.mlsd(path))
+                return entries, True
+            except Exception:
+                try:
+                    names = ftp.nlst(path)
+                except Exception:
+                    return [], False
+                entries = [(name, {}) for name in names]
+                return entries, False
+
+        def is_dir(path: str) -> bool:
+            current = ftp.pwd()
+            try:
+                ftp.cwd(path)
+                ftp.cwd(current)
+                return True
+            except Exception:
+                return False
+
+        ftp = ftplib.FTP()
+        try:
+            ftp.encoding = "utf-8"
+            ftp.connect(host, port, timeout=timeout)
+            user = self.spec.ftp_user or "anonymous"
+            password = self.spec.ftp_password or "anonymous@"
+            ftp.login(user=user, passwd=password)
+
+            queue: List[Tuple[str, int]] = [(base_dir, 0)]
+            visited: set[str] = set()
+            while queue and len(results) < max_results:
+                path, depth = queue.pop(0)
+                if path in visited:
+                    continue
+                visited.add(path)
+                entries, typed = list_dir(path)
+                for name, facts in entries:
+                    if len(results) >= max_results:
+                        break
+                    if name in {".", ".."}:
+                        continue
+                    child_path = name
+                    if not child_path.startswith("/"):
+                        path_prefix = path.strip("/")
+                        if path_prefix and child_path.startswith(f"{path_prefix}/"):
+                            child_path = f"/{child_path}"
+                        elif path.endswith("/"):
+                            child_path = f"{path}{name}"
+                        else:
+                            child_path = f"{path}/{name}"
+                    entry_type = str(facts.get("type") or "").lower()
+                    is_dir_entry = entry_type in {"dir", "cdir", "pdir"}
+                    if not typed and not is_dir_entry:
+                        is_dir_entry = is_dir(child_path)
+                    if is_dir_entry and depth < max_depth:
+                        queue.append((child_path, depth + 1))
+                    matched = match_term(name) or match_term(child_path)
+                    if not matched:
+                        continue
+                    url = build_url(child_path)
+                    url, _ = self.network_policy.check_url(
+                        url, context="search", action="network.search"
+                    )
+                    if not url:
+                        continue
+                    results.append(
+                        {
+                            "query": matched,
+                            "title": name,
+                            "url": url,
+                            "content": "",
+                            "engine": "ftp",
+                            "score": None,
+                        }
+                    )
+        finally:
+            try:
+                ftp.quit()
+            except Exception:
+                try:
+                    ftp.close()
+                except Exception:
+                    pass
+        return results
+
+    def _search_gopher(self, terms: List[str]) -> List[Dict[str, Any]]:
+        host = str(self.spec.gopher_host or "").strip()
+        if not host:
+            raise ValueError("Missing --gopher-host for search provider gopher.")
+        port = int(self.spec.gopher_port or 70)
+        selector = str(self.spec.gopher_selector or "")
+        timeout = max(1, int(self.spec.gopher_timeout or 20))
+        max_results = max(1, int(self.spec.gopher_max_results or 1))
+        cleaned_terms = [str(term).strip() for term in terms if str(term).strip()]
+        if not cleaned_terms:
+            return []
+
+        policy_url = f"gopher://{host}:{port}/"
+        safe_url, reason = self.network_policy.check_url(
+            policy_url, context="search", action="network.search"
+        )
+        if not safe_url:
+            raise ValueError(f"Blocked by network policy: {reason}")
+
+        results: List[Dict[str, Any]] = []
+
+        def build_url(item_host: str, item_port: int, item_type: str, item_selector: str) -> str:
+            selector_path = item_selector.lstrip("/")
+            path = f"/{item_type}{selector_path}"
+            if item_port == 70:
+                return f"gopher://{item_host}{path}"
+            return f"gopher://{item_host}:{item_port}{path}"
+
+        for term in cleaned_terms:
+            if len(results) >= max_results:
+                break
+            request = selector
+            if term:
+                request = f"{selector}\t{term}" if selector else term
+            try:
+                with socket.create_connection((host, port), timeout=timeout) as sock:
+                    sock.settimeout(timeout)
+                    sock.sendall((request + "\r\n").encode("utf-8", errors="ignore"))
+                    chunks: List[bytes] = []
+                    total = 0
+                    while True:
+                        data = sock.recv(4096)
+                        if not data:
+                            break
+                        chunks.append(data)
+                        total += len(data)
+                        if total > 2 * 1024 * 1024:
+                            break
+                payload = b"".join(chunks).decode("utf-8", errors="ignore")
+            except (OSError, socket.timeout):
+                continue
+            for raw_line in payload.splitlines():
+                line = raw_line.strip()
+                if not line:
+                    continue
+                if line == ".":
+                    break
+                item_type = line[0]
+                if item_type in {"i", "3"}:
+                    continue
+                parts = line[1:].split("\t")
+                if len(parts) < 3:
+                    continue
+                title = parts[0] or "gopher_item"
+                item_selector = parts[1]
+                item_host = parts[2]
+                if not item_host:
+                    continue
+                try:
+                    item_port = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else port
+                except ValueError:
+                    item_port = port
+                if term and term.lower() not in title.lower() and term.lower() not in item_selector.lower():
+                    continue
+                url = build_url(item_host, item_port, item_type, item_selector)
+                url, _ = self.network_policy.check_url(
+                    url, context="search", action="network.search"
+                )
+                if not url:
+                    continue
+                results.append(
+                    {
+                        "query": term,
+                        "title": title,
+                        "url": url,
+                        "content": "",
+                        "engine": "gopher",
+                        "score": None,
+                    }
+                )
+                if len(results) >= max_results:
+                    break
         return results
 
     @staticmethod

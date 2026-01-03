@@ -930,6 +930,8 @@ def parse_args() -> argparse.Namespace:
             "qbittorrent_cli",
             "qb-cli",
             "qbt",
+            "ftp",
+            "gopher",
         ],
         default="none",
         help="Search provider for discovery (duckduckgo = public web search)",
@@ -997,6 +999,65 @@ def parse_args() -> argparse.Namespace:
     pipeline.add_argument(
         "--qb-download-dir",
         help="qBittorrent download directory",
+    )
+    pipeline.add_argument(
+        "--ftp-host",
+        help="FTP host for ftp search (e.g. ftp.example.com)",
+    )
+    pipeline.add_argument(
+        "--ftp-port",
+        type=int,
+        help="FTP port (default: 21)",
+    )
+    pipeline.add_argument(
+        "--ftp-user",
+        help="FTP username (default: anonymous)",
+    )
+    pipeline.add_argument(
+        "--ftp-password",
+        help="FTP password",
+    )
+    pipeline.add_argument(
+        "--ftp-base-dir",
+        help="FTP base directory (default: /)",
+    )
+    pipeline.add_argument(
+        "--ftp-max-depth",
+        type=int,
+        help="FTP traversal depth (default: 3)",
+    )
+    pipeline.add_argument(
+        "--ftp-max-results",
+        type=int,
+        help="FTP result limit (default: 200)",
+    )
+    pipeline.add_argument(
+        "--ftp-timeout",
+        type=int,
+        help="FTP timeout in seconds (default: 20)",
+    )
+    pipeline.add_argument(
+        "--gopher-host",
+        help="Gopher host for gopher search (e.g. gopher.floodgap.com)",
+    )
+    pipeline.add_argument(
+        "--gopher-port",
+        type=int,
+        help="Gopher port (default: 70)",
+    )
+    pipeline.add_argument(
+        "--gopher-selector",
+        help="Gopher selector (type-7 search selector or directory path)",
+    )
+    pipeline.add_argument(
+        "--gopher-max-results",
+        type=int,
+        help="Gopher result limit (default: 200)",
+    )
+    pipeline.add_argument(
+        "--gopher-timeout",
+        type=int,
+        help="Gopher timeout in seconds (default: 20)",
     )
     pipeline.add_argument(
         "--pipeline-allow-torrents",
@@ -1207,6 +1268,19 @@ def parse_args() -> argparse.Namespace:
         "--pipeline-performance-large-threshold",
         type=int,
         help="Record threshold for auto max-performance (default from settings)",
+    )
+    pipeline.add_argument(
+        "--pipeline-progressive",
+        dest="pipeline_progressive",
+        action="store_true",
+        default=None,
+        help="Allow overlapping long steps when outputs are ready (default from settings)",
+    )
+    pipeline.add_argument(
+        "--pipeline-no-progressive",
+        dest="pipeline_progressive",
+        action="store_false",
+        help="Disable progressive overlap for long steps",
     )
     pipeline.add_argument(
         "--pipeline-transcribe-ocr-pdf",
@@ -2204,6 +2278,10 @@ def _apply_pipeline_defaults(
         threshold = defaults.get("performance_large_run_threshold")
         if isinstance(threshold, int):
             args.pipeline_performance_large_threshold = threshold
+    if force or args.pipeline_progressive is None:
+        progressive = defaults.get("progressive_enabled")
+        if isinstance(progressive, bool):
+            args.pipeline_progressive = progressive
 
     if force:
         args.pipeline_quality = bool(defaults.get("quality", False))
@@ -2353,6 +2431,7 @@ def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) ->
             f"- Performance: preset={args.pipeline_performance_preset} | "
             f"large_threshold={_format_optional_int(args.pipeline_performance_large_threshold)}"
         )
+        lines.append(f"- Progressive: {_flag(bool(args.pipeline_progressive))}")
         lines.append(
             f"- OCR PDFs: {_flag(bool(args.pipeline_transcribe_ocr_pdf))} | "
             f"engine={args.pipeline_transcribe_ocr_engine} | "
@@ -2425,6 +2504,7 @@ def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) ->
             f"- Performance: preset={args.pipeline_performance_preset} | "
             f"large_threshold={_format_optional_int(args.pipeline_performance_large_threshold)}"
         )
+        lines.append(f"- Progressive: {_flag(bool(args.pipeline_progressive))}")
         lines.append(
             f"- OCR PDFs: {_flag(bool(args.pipeline_transcribe_ocr_pdf))} | "
             f"engine={args.pipeline_transcribe_ocr_engine} | "
@@ -2509,6 +2589,7 @@ def _edit_pipeline_defaults(defaults: Dict[str, Any], language: str) -> Dict[str
         if performance_preset not in {"balanced", "max-performance", "auto"}:
             performance_preset = "auto"
         performance_threshold = pending.get("performance_large_run_threshold", 200)
+        progressive = bool(pending.get("progressive_enabled", True))
         quality = bool(pending.get("quality", True))
         quality_min = pending.get("quality_min_chars", 200)
         quality_max = pending.get("quality_max_chars", 4000)
@@ -2573,11 +2654,12 @@ def _edit_pipeline_defaults(defaults: Dict[str, Any], language: str) -> Dict[str
             print(f"35) Download Cache Dir: {_format_optional_str(download_cache_dir)}")
             print(f"36) Performance Preset: {performance_preset}")
             print(f"37) Large Run Threshold: {_format_optional_int(performance_threshold)}")
-            print(f"38) Quality Keywords (Dataset): {_flag(quality_keywords_from_dataset)}")
-            print(f"39) Quality Keyword Field: {quality_keyword_field}")
-            print(f"40) Quality Keyword Min Hits: {_format_optional_int(quality_keyword_min_hits)}")
-            print(f"41) Pipeline Quelle: {_format_optional_str(pipeline_source)}")
-            print("42) Zurueck")
+            print(f"38) Progressive Modus: {_flag(progressive)}")
+            print(f"39) Quality Keywords (Dataset): {_flag(quality_keywords_from_dataset)}")
+            print(f"40) Quality Keyword Field: {quality_keyword_field}")
+            print(f"41) Quality Keyword Min Hits: {_format_optional_int(quality_keyword_min_hits)}")
+            print(f"42) Pipeline Quelle: {_format_optional_str(pipeline_source)}")
+            print("43) Zurueck")
             choice = input("> ").strip()
         else:
             print("")
@@ -2619,11 +2701,12 @@ def _edit_pipeline_defaults(defaults: Dict[str, Any], language: str) -> Dict[str
             print(f"35) Download cache dir: {_format_optional_str(download_cache_dir)}")
             print(f"36) Performance preset: {performance_preset}")
             print(f"37) Large run threshold: {_format_optional_int(performance_threshold)}")
-            print(f"38) Quality keywords (dataset): {_flag(quality_keywords_from_dataset)}")
-            print(f"39) Quality keyword field: {quality_keyword_field}")
-            print(f"40) Quality keyword min hits: {_format_optional_int(quality_keyword_min_hits)}")
-            print(f"41) Pipeline source: {_format_optional_str(pipeline_source)}")
-            print("42) Back")
+            print(f"38) Progressive mode: {_flag(progressive)}")
+            print(f"39) Quality keywords (dataset): {_flag(quality_keywords_from_dataset)}")
+            print(f"40) Quality keyword field: {quality_keyword_field}")
+            print(f"41) Quality keyword min hits: {_format_optional_int(quality_keyword_min_hits)}")
+            print(f"42) Pipeline source: {_format_optional_str(pipeline_source)}")
+            print("43) Back")
             choice = input("> ").strip()
 
         if not choice:
@@ -2774,17 +2857,19 @@ def _edit_pipeline_defaults(defaults: Dict[str, Any], language: str) -> Dict[str
             elif value.isdigit():
                 pending["performance_large_run_threshold"] = int(value)
         elif choice == "38":
-            pending["quality_keywords_from_dataset"] = not quality_keywords_from_dataset
+            pending["progressive_enabled"] = not progressive
         elif choice == "39":
+            pending["quality_keywords_from_dataset"] = not quality_keywords_from_dataset
+        elif choice == "40":
             value = input("Quality keyword field (empty = keywords): ").strip()
             pending["quality_keyword_field"] = value or "keywords"
-        elif choice == "40":
+        elif choice == "41":
             value = input("Quality keyword min hits (empty = 1): ").strip()
             pending["quality_keyword_min_hits"] = int(value) if value.isdigit() else 1
-        elif choice == "41":
+        elif choice == "42":
             value = input("Pipeline source (empty = none): ").strip()
             pending["pipeline_source"] = value
-        elif choice == "42":
+        elif choice == "43":
             break
     return pending
 
@@ -3017,7 +3102,16 @@ def _run_llm_pipeline(
         provider = str(settings.get("search_provider", "none") or "none").lower()
     if provider in {"qbittorrent_cli", "qb-cli", "qbt"}:
         provider = "qbittorrent-cli"
-    if provider not in {"none", "searxng", "duckduckgo", "openweb", "qbittorrent", "qbittorrent-cli"}:
+    if provider not in {
+        "none",
+        "searxng",
+        "duckduckgo",
+        "openweb",
+        "qbittorrent",
+        "qbittorrent-cli",
+        "ftp",
+        "gopher",
+    }:
         provider = "none"
     spec.search_provider = provider
     spec.search_score_mode = args.pipeline_search_score_mode
@@ -3040,6 +3134,64 @@ def _run_llm_pipeline(
         timeout = settings.get("qb_cli_timeout")
         if isinstance(timeout, int) and timeout > 0:
             spec.qb_cli_timeout = timeout
+    spec.ftp_host = args.ftp_host or settings.get("ftp_host")
+    if args.ftp_port is not None:
+        spec.ftp_port = int(args.ftp_port)
+    else:
+        port = settings.get("ftp_port")
+        if isinstance(port, int):
+            spec.ftp_port = port
+    spec.ftp_user = args.ftp_user or settings.get("ftp_user")
+    spec.ftp_password = args.ftp_password or settings.get("ftp_password")
+    if args.ftp_base_dir is not None:
+        spec.ftp_base_dir = args.ftp_base_dir
+    else:
+        base_dir = settings.get("ftp_base_dir")
+        if isinstance(base_dir, str) and base_dir:
+            spec.ftp_base_dir = base_dir
+    if args.ftp_max_depth is not None:
+        spec.ftp_max_depth = int(args.ftp_max_depth)
+    else:
+        depth = settings.get("ftp_max_depth")
+        if isinstance(depth, int):
+            spec.ftp_max_depth = depth
+    if args.ftp_timeout is not None:
+        spec.ftp_timeout = int(args.ftp_timeout)
+    else:
+        timeout = settings.get("ftp_timeout")
+        if isinstance(timeout, int):
+            spec.ftp_timeout = timeout
+    if args.ftp_max_results is not None:
+        spec.ftp_max_results = int(args.ftp_max_results)
+    else:
+        max_results = settings.get("ftp_max_results")
+        if isinstance(max_results, int):
+            spec.ftp_max_results = max_results
+    spec.gopher_host = args.gopher_host or settings.get("gopher_host")
+    if args.gopher_port is not None:
+        spec.gopher_port = int(args.gopher_port)
+    else:
+        port = settings.get("gopher_port")
+        if isinstance(port, int):
+            spec.gopher_port = port
+    if args.gopher_selector is not None:
+        spec.gopher_selector = args.gopher_selector
+    else:
+        selector = settings.get("gopher_selector")
+        if isinstance(selector, str):
+            spec.gopher_selector = selector
+    if args.gopher_timeout is not None:
+        spec.gopher_timeout = int(args.gopher_timeout)
+    else:
+        timeout = settings.get("gopher_timeout")
+        if isinstance(timeout, int):
+            spec.gopher_timeout = timeout
+    if args.gopher_max_results is not None:
+        spec.gopher_max_results = int(args.gopher_max_results)
+    else:
+        max_results = settings.get("gopher_max_results")
+        if isinstance(max_results, int):
+            spec.gopher_max_results = max_results
     spec.allow_torrents = args.pipeline_allow_torrents
     spec.download_enabled = args.pipeline_download
     spec.download_search_results = args.pipeline_download_search_results
@@ -3100,6 +3252,8 @@ def _run_llm_pipeline(
     spec.performance_preset = args.pipeline_performance_preset
     if args.pipeline_performance_large_threshold is not None:
         spec.performance_large_run_threshold = max(0, int(args.pipeline_performance_large_threshold))
+    if args.pipeline_progressive is not None:
+        spec.progressive_enabled = bool(args.pipeline_progressive)
     spec.locks_enabled = not args.pipeline_no_locks
     if args.pipeline_lock_wait is not None:
         spec.lock_wait_seconds = None if args.pipeline_lock_wait < 0 else args.pipeline_lock_wait

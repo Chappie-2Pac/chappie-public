@@ -440,8 +440,8 @@ HELP_TOPICS: List[HelpTopic] = [
             "en": "Harvest Wizard",
         },
         short={
-            "de": "Internet-Suche + Download + Pipeline (Searx/DuckDuckGo/qBittorrent).",
-            "en": "Internet search + download + pipeline (Searx/DuckDuckGo/qBittorrent).",
+            "de": "Internet-Suche + Download + Pipeline (Searx/DuckDuckGo/qBittorrent/FTP/Gopher).",
+            "en": "Internet search + download + pipeline (Searx/DuckDuckGo/qBittorrent/FTP/Gopher).",
         },
         detail={
             "de": "\n".join(
@@ -457,7 +457,7 @@ HELP_TOPICS: List[HelpTopic] = [
                     "- Im CLI: R oder harvest",
                     "",
                     "Voraussetzungen:",
-                    "- Search Provider (SearxNG, DuckDuckGo oder qBittorrent).",
+                    "- Search Provider (SearxNG, DuckDuckGo, qBittorrent, FTP oder Gopher).",
                     "- Access Guard fragt Passphrase.",
                     "",
                     "Outputs:",
@@ -480,7 +480,7 @@ HELP_TOPICS: List[HelpTopic] = [
                     "- In CLI: R or harvest",
                     "",
                     "Prerequisites:",
-                    "- Search provider (SearxNG, DuckDuckGo, or qBittorrent).",
+                    "- Search provider (SearxNG, DuckDuckGo, qBittorrent, FTP, or Gopher).",
                     "- Access guard prompts for passphrase.",
                     "",
                     "Outputs:",

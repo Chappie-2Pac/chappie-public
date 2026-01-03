@@ -1536,6 +1536,7 @@ class ChappieCLI:
             if performance_preset not in {"balanced", "max-performance", "auto"}:
                 performance_preset = "auto"
             performance_threshold = defaults.get("performance_large_run_threshold", 200)
+            progressive = bool(defaults.get("progressive_enabled", True))
             pipeline_source = str(defaults.get("pipeline_source") or "").strip()
 
             if language == "de":
@@ -1564,11 +1565,12 @@ class ChappieCLI:
                 print(f"21) Curriculum: {self._flag(curriculum)}")
                 print(f"22) Performance Preset: {performance_preset}")
                 print(f"23) Large Run Threshold: {self._format_optional_int(performance_threshold)}")
-                print(f"24) Quality Keywords (Dataset): {self._flag(quality_keywords_from_dataset)}")
-                print(f"25) Quality Keyword Field: {quality_keyword_field}")
-                print(f"26) Quality Keyword Min Hits: {self._format_optional_int(quality_keyword_min_hits)}")
-                print(f"27) Pipeline Quelle: {self._format_optional_str(pipeline_source)}")
-                print("28) Zurueck")
+                print(f"24) Progressive Modus: {self._flag(progressive)}")
+                print(f"25) Quality Keywords (Dataset): {self._flag(quality_keywords_from_dataset)}")
+                print(f"26) Quality Keyword Field: {quality_keyword_field}")
+                print(f"27) Quality Keyword Min Hits: {self._format_optional_int(quality_keyword_min_hits)}")
+                print(f"28) Pipeline Quelle: {self._format_optional_str(pipeline_source)}")
+                print("29) Zurueck")
                 choice = input("> ").strip()
             else:
                 print("")
@@ -1596,11 +1598,12 @@ class ChappieCLI:
                 print(f"21) Curriculum: {self._flag(curriculum)}")
                 print(f"22) Performance preset: {performance_preset}")
                 print(f"23) Large run threshold: {self._format_optional_int(performance_threshold)}")
-                print(f"24) Quality keywords (dataset): {self._flag(quality_keywords_from_dataset)}")
-                print(f"25) Quality keyword field: {quality_keyword_field}")
-                print(f"26) Quality keyword min hits: {self._format_optional_int(quality_keyword_min_hits)}")
-                print(f"27) Pipeline source: {self._format_optional_str(pipeline_source)}")
-                print("28) Back")
+                print(f"24) Progressive mode: {self._flag(progressive)}")
+                print(f"25) Quality keywords (dataset): {self._flag(quality_keywords_from_dataset)}")
+                print(f"26) Quality keyword field: {quality_keyword_field}")
+                print(f"27) Quality keyword min hits: {self._format_optional_int(quality_keyword_min_hits)}")
+                print(f"28) Pipeline source: {self._format_optional_str(pipeline_source)}")
+                print("29) Back")
                 choice = input("> ").strip()
 
             if not choice:
@@ -1676,18 +1679,20 @@ class ChappieCLI:
                 elif value.isdigit():
                     defaults["performance_large_run_threshold"] = int(value)
             elif choice == "24":
-                defaults["quality_keywords_from_dataset"] = not quality_keywords_from_dataset
+                defaults["progressive_enabled"] = not progressive
             elif choice == "25":
+                defaults["quality_keywords_from_dataset"] = not quality_keywords_from_dataset
+            elif choice == "26":
                 value = input("Quality keyword field (empty = keywords): ").strip()
                 defaults["quality_keyword_field"] = value or "keywords"
-            elif choice == "26":
+            elif choice == "27":
                 value = input("Quality keyword min hits (empty = 1): ").strip()
                 parsed = self._parse_optional_int(value)
                 defaults["quality_keyword_min_hits"] = 1 if parsed is None else parsed
-            elif choice == "27":
+            elif choice == "28":
                 value = input("Pipeline source (empty = none): ").strip()
                 defaults["pipeline_source"] = value
-            elif choice == "28":
+            elif choice == "29":
                 break
 
         pending["pipeline_defaults"] = defaults
@@ -1804,6 +1809,8 @@ class ChappieCLI:
             language = normalize_language(pending.get("language", "de"))
             allow_http = bool(policy.get("allow_http", False))
             allow_https = bool(policy.get("allow_https", True))
+            allow_ftp = bool(policy.get("allow_ftp", False))
+            allow_gopher = bool(policy.get("allow_gopher", False))
             allow_localhost = bool(policy.get("allow_localhost", False))
             allow_private = bool(policy.get("allow_private", False))
             allow_hosts = self._format_list(policy.get("allow_hosts"))
@@ -1819,15 +1826,17 @@ class ChappieCLI:
                 print(f"1) Profil: {profile}")
                 print(f"2) HTTP erlauben: {self._flag(allow_http)}")
                 print(f"3) HTTPS erlauben: {self._flag(allow_https)}")
-                print(f"4) Localhost erlauben: {self._flag(allow_localhost)}")
-                print(f"5) Private Netze erlauben: {self._flag(allow_private)}")
-                print(f"6) Allow Hosts: {allow_hosts}")
-                print(f"7) Deny Hosts: {deny_hosts}")
-                print(f"8) Allow Ports: {allow_ports}")
-                print(f"9) Deny Ports: {deny_ports}")
-                print(f"10) Block-Logs: {self._flag(log_blocked)}")
-                print(f"11) Allow-Logs: {self._flag(log_allowed)}")
-                print("12) Zurueck")
+                print(f"4) FTP erlauben: {self._flag(allow_ftp)}")
+                print(f"5) Gopher erlauben: {self._flag(allow_gopher)}")
+                print(f"6) Localhost erlauben: {self._flag(allow_localhost)}")
+                print(f"7) Private Netze erlauben: {self._flag(allow_private)}")
+                print(f"8) Allow Hosts: {allow_hosts}")
+                print(f"9) Deny Hosts: {deny_hosts}")
+                print(f"10) Allow Ports: {allow_ports}")
+                print(f"11) Deny Ports: {deny_ports}")
+                print(f"12) Block-Logs: {self._flag(log_blocked)}")
+                print(f"13) Allow-Logs: {self._flag(log_allowed)}")
+                print("14) Zurueck")
                 choice = input("> ").strip()
             else:
                 print("")
@@ -1835,15 +1844,17 @@ class ChappieCLI:
                 print(f"1) Profile: {profile}")
                 print(f"2) Allow HTTP: {self._flag(allow_http)}")
                 print(f"3) Allow HTTPS: {self._flag(allow_https)}")
-                print(f"4) Allow localhost: {self._flag(allow_localhost)}")
-                print(f"5) Allow private networks: {self._flag(allow_private)}")
-                print(f"6) Allow hosts: {allow_hosts}")
-                print(f"7) Deny hosts: {deny_hosts}")
-                print(f"8) Allow ports: {allow_ports}")
-                print(f"9) Deny ports: {deny_ports}")
-                print(f"10) Log blocked: {self._flag(log_blocked)}")
-                print(f"11) Log allowed: {self._flag(log_allowed)}")
-                print("12) Back")
+                print(f"4) Allow FTP: {self._flag(allow_ftp)}")
+                print(f"5) Allow Gopher: {self._flag(allow_gopher)}")
+                print(f"6) Allow localhost: {self._flag(allow_localhost)}")
+                print(f"7) Allow private networks: {self._flag(allow_private)}")
+                print(f"8) Allow hosts: {allow_hosts}")
+                print(f"9) Deny hosts: {deny_hosts}")
+                print(f"10) Allow ports: {allow_ports}")
+                print(f"11) Deny ports: {deny_ports}")
+                print(f"12) Log blocked: {self._flag(log_blocked)}")
+                print(f"13) Log allowed: {self._flag(log_allowed)}")
+                print("14) Back")
                 choice = input("> ").strip()
 
             if not choice:
@@ -1860,26 +1871,30 @@ class ChappieCLI:
             elif choice == "3":
                 policy["allow_https"] = not allow_https
             elif choice == "4":
-                policy["allow_localhost"] = not allow_localhost
+                policy["allow_ftp"] = not allow_ftp
             elif choice == "5":
-                policy["allow_private"] = not allow_private
+                policy["allow_gopher"] = not allow_gopher
             elif choice == "6":
+                policy["allow_localhost"] = not allow_localhost
+            elif choice == "7":
+                policy["allow_private"] = not allow_private
+            elif choice == "8":
                 value = input("Allow hosts (comma-separated): ").strip()
                 policy["allow_hosts"] = self._parse_str_list(value)
-            elif choice == "7":
+            elif choice == "9":
                 value = input("Deny hosts (comma-separated): ").strip()
                 policy["deny_hosts"] = self._parse_str_list(value)
-            elif choice == "8":
+            elif choice == "10":
                 value = input("Allow ports (comma-separated): ").strip()
                 policy["allow_ports"] = self._parse_int_list(value)
-            elif choice == "9":
+            elif choice == "11":
                 value = input("Deny ports (comma-separated): ").strip()
                 policy["deny_ports"] = self._parse_int_list(value)
-            elif choice == "10":
-                policy["log_blocked"] = not log_blocked
-            elif choice == "11":
-                policy["log_allowed"] = not log_allowed
             elif choice == "12":
+                policy["log_blocked"] = not log_blocked
+            elif choice == "13":
+                policy["log_allowed"] = not log_allowed
+            elif choice == "14":
                 break
 
         pending["network_policy"] = policy
