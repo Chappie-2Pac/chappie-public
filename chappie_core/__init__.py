@@ -16,6 +16,7 @@ from .self_description import get_self_description
 from .lifecycle import LifecycleManager
 from .core import ChappieCore
 from .execution_pipeline import ExecutionPipeline
+from .search_engine import SearchEngine, SearchRecord
 
 __all__ = [
     "ChappieConfig",
@@ -24,4 +25,6 @@ __all__ = [
     "LifecycleManager",
     "ChappieCore",
     "ExecutionPipeline",
+    "SearchEngine",
+    "SearchRecord",
 ]

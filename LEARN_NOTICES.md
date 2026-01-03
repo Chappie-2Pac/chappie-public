@@ -200,6 +200,12 @@ tests (new/changed in chappie-work):
 - run_chappie exit codes:
   - scripts/run_chappie.py now returns non-zero on fatal errors and 130 on user interrupt.
 
+- Lifecycle persistence:
+  - chappie_core/lifecycle.py now persists state to storage/lifecycle_state.json (configurable).
+
+- Search engine scaffold:
+  - chappie_core/search_engine.py provides a provider registry + policy filter; tests cover basics.
+
 - Booster web search gating:
   - interfaces/llm_booster.py now enforces Access Guard + network policy before SearxNG fetch.
 
