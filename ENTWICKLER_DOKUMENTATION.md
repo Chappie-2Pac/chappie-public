@@ -120,7 +120,7 @@ Pipeline Status/Resume:
 - Scoring: Term-Overlap, Source-Trust, Recency, Format-Quality, Dedup.
 - Cache: Pipeline-Workspace + optional global Cache (kein Netzwerk ohne Access Guard).
 - Scaffold: `chappie_core/search_engine.py` (Provider-Registry + Policy-Filter).
-- Provider: `chappie_core/search_providers.py` (SearxNG Provider mit Policy-Gate; noch nicht in die Pipeline verdrahtet).
+- Provider: `chappie_core/search_providers.py` (SearxNG Provider mit Policy-Gate; Pipeline nutzt ihn fuer SearxNG).
 
 Access Guard Recovery (kurz):
 - Rekey nach Code-Aenderungen: `CHAPPIE_ACCESS_REKEY=1` oder `access_guard_allow_rekey=true` (settings).

@@ -206,6 +206,7 @@ tests (new/changed in chappie-work):
 - Search engine scaffold:
   - chappie_core/search_engine.py provides a provider registry + policy filter; tests cover basics.
   - chappie_core/search_providers.py adds a SearxNG provider with policy gating; tests cover provider wiring.
+  - workflows/data_curation_pipeline.py uses SearxNGProvider for the searxng search step.
 
 - Booster web search gating:
   - interfaces/llm_booster.py now enforces Access Guard + network policy before SearxNG fetch.

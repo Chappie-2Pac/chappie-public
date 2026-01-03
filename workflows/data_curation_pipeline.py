@@ -29,6 +29,7 @@ from chappie_core.error_reporting import ErrorContext, ErrorReporter
 from chappie_core.network_policy import NetworkPolicy, load_network_policy
 from chappie_core.lock_registry import LockHandle, LockRegistry, LockTimeout
 from chappie_core.recovery import RecoveryManager, is_gpu_overload_error
+from chappie_core.search_providers import SearxNGProvider
 from chappie_core.training_adapter import build_training_plan
 from reasoning.rkc import ReflexiveKnowledgeCurriculum
 
@@ -2017,28 +2018,31 @@ class DataCurationPipeline:
 
     def _search_searxng(self, base_url: str, terms: List[str]) -> List[Dict[str, Any]]:
         results: List[Dict[str, Any]] = []
-        base = base_url.rstrip("/")
+        provider = SearxNGProvider(base_url)
 
         for term in terms:
             query = urllib.parse.urlencode({"q": term, "format": "json"})
-            url = f"{base}/search?{query}"
+            url = f"{base_url.rstrip('/')}/search?{query}"
             safe_url, reason = self.network_policy.check_url(
                 url, context="search", action="network.search"
             )
             if not safe_url:
                 raise ValueError(f"Blocked by network policy: {reason}")
-            with urllib.request.urlopen(safe_url, timeout=15) as response:
-                payload = json.loads(response.read().decode("utf-8"))
 
-            for item in payload.get("results", [])[:25]:
+            records = provider.search(
+                [term],
+                limit=OPENWEB_RESULT_LIMIT,
+                policy=self.network_policy,
+            )
+            for record in records:
                 results.append(
                     {
                         "query": term,
-                        "title": item.get("title"),
-                        "url": item.get("url"),
-                        "content": item.get("content"),
-                        "engine": item.get("engine"),
-                        "score": item.get("score"),
+                        "title": record.title,
+                        "url": record.url,
+                        "content": record.metadata.get("content"),
+                        "engine": record.metadata.get("engine") or record.source,
+                        "score": record.score,
                     }
                 )
 
