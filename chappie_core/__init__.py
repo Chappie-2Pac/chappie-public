@@ -16,7 +16,14 @@ from .self_description import get_self_description
 from .lifecycle import LifecycleManager
 from .core import ChappieCore
 from .execution_pipeline import ExecutionPipeline
-from .search_engine import SearchEngine, SearchRecord
+from .search_engine import (
+    NoopSearchProvider,
+    SearchEngine,
+    SearchProvider,
+    SearchRecord,
+    StaticSearchProvider,
+)
+from .search_providers import SearxNGProvider
 
 __all__ = [
     "ChappieConfig",
@@ -26,5 +33,9 @@ __all__ = [
     "ChappieCore",
     "ExecutionPipeline",
     "SearchEngine",
+    "SearchProvider",
     "SearchRecord",
+    "StaticSearchProvider",
+    "NoopSearchProvider",
+    "SearxNGProvider",
 ]
