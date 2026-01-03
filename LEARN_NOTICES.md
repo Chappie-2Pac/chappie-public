@@ -209,6 +209,9 @@ tests (new/changed in chappie-work):
   - workflows/data_curation_pipeline.py uses SearxNGProvider for the searxng search step.
   - tests/test_pipeline_search_searxng.py covers the pipeline integration (provider + policy hook).
 
+- Test gating:
+  - custom-llm-lab/data_curator/test_generate.py skips unless CHAPPIE_RUN_CUSTOM_LLM_LAB_TESTS=1 is set.
+
 - Booster web search gating:
   - interfaces/llm_booster.py now enforces Access Guard + network policy before SearxNG fetch.
 
