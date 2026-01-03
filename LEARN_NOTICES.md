@@ -242,6 +242,10 @@ tests (new/changed in chappie-work):
   - pipeline_defaults now include progressive_enabled with CLI edit support.
   - run_chappie flags --pipeline-progressive/--pipeline-no-progressive added.
 
+- Pipeline skip + menu shortcuts:
+  - CLI command skip_step writes pipeline_skip.json to skip the current step.
+  - menu now renders the main menu with shortcut list.
+
 ## Known blockers from previous notes (verify on this host)
 - CUDA/NVML unstable on this machine (torch.cuda.is_available = false); GPU-first steps may fail.
 - Hub server socket bind may be blocked by OS policy (localhost bind PermissionError).

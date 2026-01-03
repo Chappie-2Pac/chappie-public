@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import shlex
+import signal
 import site
 import socket
 import subprocess
@@ -261,6 +262,12 @@ class AsyncStep:
     error: Optional[BaseException] = None
 
 
+class SkipStep(Exception):
+    def __init__(self, step: str) -> None:
+        super().__init__(f"skip_step:{step}")
+        self.step = step
+
+
 class DataCurationPipeline:
     def __init__(self, spec: PipelineSpec) -> None:
         self.spec = spec
@@ -356,11 +363,30 @@ class DataCurationPipeline:
                         "evaluate",
                         "wrap",
                         "train",
-                    } and "transcribe" in self._async_steps:
+                        } and "transcribe" in self._async_steps:
                         self._wait_async_step("transcribe")
                         if self._transcribe_merge_pending:
                             self._merge_transcriptions()
                             self._transcribe_merge_pending = False
+                    if self._consume_skip_request(step):
+                        self.steps_skipped.append(step)
+                        self._record_step_status(step, index, status="skipped", detail="manual_skip")
+                        self._append_event(
+                            {
+                                "event": "step_skip",
+                                "step": step,
+                                "step_index": index,
+                                "skip_reason": "manual_skip",
+                            }
+                        )
+                        self._checkpoint_manifest(state="running")
+                        self._write_pipeline_status(
+                            state="running",
+                            current_step=step,
+                            current_index=index,
+                            status="skipped",
+                        )
+                        continue
                     skip_reason = self._skip_reason(step)
                     if skip_reason:
                         self.steps_skipped.append(step)
@@ -436,9 +462,13 @@ class DataCurationPipeline:
                     )
                     started = time.monotonic()
                     attempt = 0
+                    skipped_by_request = False
                     while True:
                         try:
                             handler()
+                            break
+                        except SkipStep:
+                            skipped_by_request = True
                             break
                         except Exception as exc:
                             attempt += 1
@@ -473,6 +503,35 @@ class DataCurationPipeline:
                                 time.sleep(max(0.1, backoff))
                                 continue
                             raise
+                    if skipped_by_request:
+                        duration = round(time.monotonic() - started, 2)
+                        self.steps_skipped.append(step)
+                        self._record_step_status(
+                            step,
+                            index,
+                            status="skipped",
+                            detail="manual_skip",
+                            duration_seconds=duration,
+                            ended_at=_now_iso(),
+                            attempts=attempt,
+                        )
+                        self._checkpoint_manifest(state="running")
+                        self._append_event(
+                            {
+                                "event": "step_skip",
+                                "step": step,
+                                "step_index": index,
+                                "skip_reason": "manual_skip",
+                                "duration_seconds": duration,
+                            }
+                        )
+                        self._write_pipeline_status(
+                            state="running",
+                            current_step=step,
+                            current_index=index,
+                            status="skipped",
+                        )
+                        continue
                     duration = round(time.monotonic() - started, 2)
                     if step not in self.steps_run:
                         self.steps_run.append(step)
@@ -693,6 +752,30 @@ class DataCurationPipeline:
             return
         info.thread.join()
         duration = round(time.monotonic() - info.started_at, 2)
+        if isinstance(info.error, SkipStep):
+            self.steps_skipped.append(step)
+            self._record_step_status(
+                step,
+                info.index,
+                status="skipped",
+                detail="manual_skip",
+                duration_seconds=duration,
+                ended_at=_now_iso(),
+            )
+            self._append_event(
+                {
+                    "event": "step_skip",
+                    "step": step,
+                    "step_index": info.index,
+                    "skip_reason": "manual_skip",
+                    "duration_seconds": duration,
+                }
+            )
+            self._checkpoint_manifest(state="running")
+            self._async_steps.pop(step, None)
+            if step == "transcribe":
+                self._transcribe_merge_pending = False
+            return
         if info.error:
             raise info.error
         if step not in self.steps_run:
@@ -1035,6 +1118,52 @@ class DataCurationPipeline:
             json.dumps(payload, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
+
+    def _skip_request_path(self) -> Path:
+        return self.workspace / "pipeline_skip.json"
+
+    def _consume_skip_request(self, step: str) -> bool:
+        path = self._skip_request_path()
+        if not path.exists():
+            return False
+        target = ""
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(payload, dict):
+                target = str(payload.get("step") or payload.get("target") or payload.get("skip") or "")
+        except Exception:
+            try:
+                target = path.read_text(encoding="utf-8").strip()
+            except Exception:
+                target = ""
+        target = (target or "current").strip().lower()
+        step_norm = step.lower()
+        if target in {"current", "all", "*"} or target == step_norm:
+            try:
+                path.unlink()
+            except Exception:
+                pass
+            return True
+        return False
+
+    @staticmethod
+    def _terminate_process(proc: subprocess.Popen, step: str) -> None:
+        try:
+            proc.send_signal(signal.SIGINT)
+            proc.wait(timeout=5)
+            return
+        except Exception:
+            pass
+        try:
+            proc.terminate()
+            proc.wait(timeout=3)
+            return
+        except Exception:
+            pass
+        try:
+            proc.kill()
+        except Exception:
+            pass
 
     def _write_pipeline_summary(
         self,
@@ -1432,7 +1561,7 @@ class DataCurationPipeline:
         }
 
     def step_classify(self) -> None:
-        self._run_script(self._script_path("classify_llm.py"))
+        self._run_script(self._script_path("classify_llm.py"), step_name="classify")
         self.outputs["classified"] = str(self.workspace / "classified.jsonl")
 
     def step_verify(self) -> None:
@@ -1453,11 +1582,11 @@ class DataCurationPipeline:
         self.outputs["classified_verified"] = str(dest)
 
     def step_build(self) -> None:
-        self._run_script(self._script_path("build_training_set.py"))
+        self._run_script(self._script_path("build_training_set.py"), step_name="build")
         self.outputs["train_candidates"] = str(self.workspace / "train_candidates.jsonl")
 
     def step_extract(self) -> None:
-        self._run_script(self._script_path("extract_content.py"))
+        self._run_script(self._script_path("extract_content.py"), step_name="extract")
         self.outputs["extracted_text"] = str(self.workspace / "extracted_text.jsonl")
         if "transcribe" in self._async_steps:
             self._transcribe_merge_pending = True
@@ -1465,18 +1594,18 @@ class DataCurationPipeline:
             self._merge_transcriptions()
 
     def step_chunk(self) -> None:
-        self._run_script(self._script_path("clean_and_chunk.py"))
+        self._run_script(self._script_path("clean_and_chunk.py"), step_name="chunk")
         self.outputs["train_chunks"] = str(self.workspace / "train_chunks.jsonl")
 
     def step_dedup(self) -> None:
-        self._run_script(self._script_path("deduplicate_chunks.py"))
+        self._run_script(self._script_path("deduplicate_chunks.py"), step_name="dedup")
         self.outputs["train_chunks_dedup"] = str(self.workspace / "train_chunks_dedup.jsonl")
 
     def step_teach(self) -> None:
         output_path = self.workspace / "teaching_units.jsonl"
         external_script = self.spec.curator_root / "teaching_unit_extractor.py"
         if external_script.exists() and not self.spec.lite_mode:
-            self._run_script(external_script)
+            self._run_script(external_script, step_name="teach")
             self.outputs["teaching_units"] = str(output_path)
         else:
             builder = ROOT / "scripts" / "build_teaching_units.py"
@@ -1541,17 +1670,17 @@ class DataCurationPipeline:
                 self.outputs["teaching_units_refined"] = str(refined_path)
 
     def step_init_db(self) -> None:
-        self._run_script(self._script_path("init_db.py"))
+        self._run_script(self._script_path("init_db.py"), step_name="init_db")
         self.outputs["curator_db"] = str(self.workspace / "data_curator.db")
 
     def step_ingest_units(self) -> None:
-        self._run_script(self._script_path("ingest_teaching_units_jsonl.py"))
+        self._run_script(self._script_path("ingest_teaching_units_jsonl.py"), step_name="ingest_units")
 
     def step_export_ready(self) -> None:
         output_path = self.workspace / "training_ready_units.jsonl"
         external_script = self.spec.curator_root / "export_training_ready_units.py"
         if external_script.exists() and not self.spec.lite_mode:
-            self._run_script(external_script)
+            self._run_script(external_script, step_name="export_ready")
             self.outputs["training_ready_units"] = str(output_path)
             return
 
@@ -1630,7 +1759,7 @@ class DataCurationPipeline:
                 args.extend(["--keyword-field", self.spec.quality_keyword_field])
             args.extend(["--keyword-min-hits", str(self.spec.quality_keyword_min_hits)])
 
-        self._run_script(script, extra_args=args, cwd=self.workspace)
+        self._run_script(script, extra_args=args, cwd=self.workspace, step_name="quality")
         self.outputs["quality_filtered"] = str(output_path)
         self.outputs["quality_report"] = str(report_path)
 
@@ -1654,7 +1783,7 @@ class DataCurationPipeline:
         }
 
     def step_wrap(self) -> None:
-        self._run_script(self._script_path("wrap_for_mistral_instruct.py"))
+        self._run_script(self._script_path("wrap_for_mistral_instruct.py"), step_name="wrap")
         self.outputs["training_mistral_instruct"] = str(
             self.workspace / "training_mistral_instruct.jsonl"
         )
@@ -1696,7 +1825,7 @@ class DataCurationPipeline:
             args = plan.args
             self.stats["training_engine"] = plan.engine
 
-        self._run_script(script, extra_args=args, cwd=self.workspace)
+        self._run_script(script, extra_args=args, cwd=self.workspace, step_name="train")
         self.outputs["trained_model"] = str(output_dir)
 
     def step_transcribe(self) -> None:
@@ -1763,7 +1892,7 @@ class DataCurationPipeline:
                 args.extend(["--pdf-images-dir", str(self.spec.transcribe_pdf_images_dir)])
 
         env = self._build_cuda_env()
-        self._run_script(script, extra_args=args, cwd=self.workspace, env=env)
+        self._run_script(script, extra_args=args, cwd=self.workspace, env=env, step_name="transcribe")
         transcribe_stats = {
             "records": 0,
             "input": str(input_path),
@@ -1834,7 +1963,7 @@ class DataCurationPipeline:
         else:
             raise ValueError(f"Unsupported teach LLM provider: {provider}")
 
-        self._run_script(script, extra_args=args, cwd=self.workspace)
+        self._run_script(script, extra_args=args, cwd=self.workspace, step_name="teach")
 
     def _apply_rkc_gate(self, input_path: Path, output_path: Path) -> Dict[str, int]:
         rkc = ReflexiveKnowledgeCurriculum(
@@ -2139,11 +2268,26 @@ class DataCurationPipeline:
         extra_args: Optional[List[str]] = None,
         cwd: Optional[Path] = None,
         env: Optional[Dict[str, str]] = None,
+        step_name: Optional[str] = None,
     ) -> None:
         cmd = [sys.executable, str(script)]
         if extra_args:
             cmd.extend(extra_args)
-        subprocess.run(cmd, cwd=cwd or self.workspace, check=True, env=env)
+        proc = subprocess.Popen(
+            cmd,
+            cwd=cwd or self.workspace,
+            env=env,
+        )
+        while True:
+            return_code = proc.poll()
+            if return_code is not None:
+                break
+            if step_name and self._consume_skip_request(step_name):
+                self._terminate_process(proc, step_name)
+                raise SkipStep(step_name)
+            time.sleep(0.5)
+        if return_code != 0:
+            raise subprocess.CalledProcessError(return_code, cmd)
 
     @staticmethod
     def _collect_cuda_lib_paths() -> List[str]:

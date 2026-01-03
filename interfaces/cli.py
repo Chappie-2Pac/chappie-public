@@ -309,11 +309,17 @@ class ChappieCLI:
         if lowered in {"assistant", "assist", "/assistant", "/guide", "guide"}:
             self._run_assistant_wizard()
             return True
-        if lowered in {"start", "menu", "startmenu", "start-menue"}:
+        if lowered in {"menu"}:
+            self._show_main_menu()
+            return True
+        if lowered in {"start", "startmenu", "start-menue"}:
             self._run_start_menu()
             return True
         if lowered in {"harvest", "harvest-wizard", "harvest_wizard", "ernte"}:
             self._run_harvest_wizard()
+            return True
+        if lowered in {"skip_step", "skip-step", "skipstep"}:
+            self._skip_current_pipeline_step()
             return True
         if lowered in {"sync-after-run", "sync-after", "sync"}:
             self._run_sync_after_run()
@@ -761,6 +767,57 @@ class ChappieCLI:
         from interfaces.assistant_cli import run_harvest_wizard
 
         run_harvest_wizard()
+
+    def _skip_current_pipeline_step(self) -> None:
+        pipelines_root = Path("storage") / "pipelines"
+        if not pipelines_root.exists():
+            if self._ui_language() == "de":
+                print("Keine Pipeline-Workspaces gefunden.")
+            else:
+                print("No pipeline workspaces found.")
+            return
+
+        latest_path: Optional[Path] = None
+        latest_payload: Optional[dict] = None
+        latest_mtime = 0.0
+        for status_path in pipelines_root.glob("*/pipeline_status.json"):
+            try:
+                payload = json.loads(status_path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if str(payload.get("state") or "").lower() != "running":
+                continue
+            try:
+                mtime = status_path.stat().st_mtime
+            except OSError:
+                continue
+            if mtime >= latest_mtime:
+                latest_mtime = mtime
+                latest_path = status_path
+                latest_payload = payload
+
+        if not latest_path or not latest_payload:
+            if self._ui_language() == "de":
+                print("Keine laufende Pipeline gefunden.")
+            else:
+                print("No running pipeline found.")
+            return
+
+        workspace = latest_path.parent
+        run_id = str(latest_payload.get("run_id") or workspace.name)
+        current_step = str(latest_payload.get("current_step") or "current")
+        requested_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        skip_path = workspace / "pipeline_skip.json"
+        payload = {
+            "run_id": run_id,
+            "step": current_step,
+            "requested_at": requested_at,
+        }
+        skip_path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+        if self._ui_language() == "de":
+            print(f"Skip-Request fuer Step '{current_step}' gesetzt (Run {run_id}).")
+        else:
+            print(f"Skip request set for step '{current_step}' (run {run_id}).")
 
     def _run_sync_after_run(self) -> None:
         script = Path(__file__).resolve().parents[1] / "scripts" / "sync_chappie_dirs.py"
