@@ -258,6 +258,8 @@ tests (new/changed in chappie-work):
   - New ftp-auto provider runs web discovery and then FTP crawl.
 - Search modules:
   - Added search_modules config section with per-provider enable + defaults (ftp-auto, ftp, gopher, veronica, searxng, duckduckgo, qbittorrent, archie).
+- Status audit:
+  - Added STATUS_AUDIT.md covering final_plan + user notes + CLI smoke check.
 - Resume manifest bootstrap:
   - Pipeline now creates a pending manifest before locks; resume proceeds even if manifest was missing.
 
