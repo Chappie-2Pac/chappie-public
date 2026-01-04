@@ -169,6 +169,10 @@ Seed hosts (optional, used when no host is provided):
 - `storage/settings.json`: `ftp_seed_hosts`, `gopher_seed_hosts`
 - CLI: `--ftp-seed-host`, `--gopher-seed-host` (repeatable)
 
+Archie fallback:
+- If `archie_url` is empty, Chappie falls back to web discovery for FTP hosts and uses seed hosts.
+- FTP URLs in search results are downloaded during the download step when downloads are enabled.
+
 ```bash
 # Progressive overlap (default on, disable if needed)
 python scripts/run_chappie.py --mode llm-pipeline \

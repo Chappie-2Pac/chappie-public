@@ -1442,7 +1442,7 @@ class DataCurationPipeline:
             source = raw.strip()
             if not source:
                 continue
-            if self._is_magnet(source) or self._is_http_url(source):
+            if self._is_magnet(source) or self._is_http_url(source) or self._is_ftp_url(source):
                 download_items.append({"source": source, "origin": "source"})
 
         if self.spec.download_search_results and "search_results" in self.outputs:
@@ -1452,7 +1452,7 @@ class DataCurationPipeline:
                 payload = []
             for item in payload:
                 url = item.get("url")
-                if url and (self._is_http_url(url) or self._is_magnet(url)):
+                if url and (self._is_http_url(url) or self._is_ftp_url(url) or self._is_magnet(url)):
                     download_items.append({"source": url, "origin": "search"})
 
         manifest = {"downloads": []}
@@ -1492,6 +1492,8 @@ class DataCurationPipeline:
             source = item["source"]
             if self._is_http_url(source):
                 result = self._download_http(source, download_dir)
+            elif self._is_ftp_url(source):
+                result = self._download_ftp(source, download_dir)
             elif self._is_magnet(source):
                 result = self._enqueue_torrent(source, download_dir)
             else:
@@ -2490,8 +2492,6 @@ class DataCurationPipeline:
 
     def _search_archie(self, terms: List[str]) -> List[Dict[str, Any]]:
         base_url = str(self.spec.archie_url or "").strip()
-        if not base_url:
-            raise ValueError("Missing --archie-url for search provider archie.")
         max_results = max(1, int(self.spec.archie_max_results or 1))
         timeout = max(1, int(self.spec.archie_timeout or 20))
         cleaned_terms = [str(term).strip() for term in terms if str(term).strip()]
@@ -2500,6 +2500,17 @@ class DataCurationPipeline:
 
         results: List[Dict[str, Any]] = []
         seen_urls: set[str] = set()
+        if not base_url:
+            discovered = self._discover_ftp_hosts_via_web(cleaned_terms, limit=20)
+            fallback_hosts = self._resolve_seed_hosts(
+                primary=self.spec.ftp_host,
+                seeds=self.spec.ftp_seed_hosts,
+                default_port=int(self.spec.ftp_port or 21),
+            )
+            hosts = discovered or fallback_hosts
+            if not hosts:
+                return results
+            return self._search_ftp_with_hosts(cleaned_terms, hosts)
         for term in cleaned_terms:
             if len(results) >= max_results:
                 break
@@ -2546,6 +2557,48 @@ class DataCurationPipeline:
                     break
         return results
 
+    def _discover_ftp_hosts_via_web(
+        self,
+        terms: List[str],
+        *,
+        limit: int = 20,
+    ) -> List[Tuple[str, int]]:
+        search_terms = [f"ftp {term}".strip() for term in terms if term.strip()]
+        if not search_terms:
+            return []
+        results = self._search_open_web(search_terms)
+        hosts: List[str] = []
+        seen: set[str] = set()
+        for item in results:
+            for value in (
+                item.get("url") or "",
+                item.get("title") or "",
+                item.get("content") or "",
+            ):
+                for host in self._extract_ftp_hosts(str(value)):
+                    if host in seen:
+                        continue
+                    seen.add(host)
+                    hosts.append(host)
+                    if len(hosts) >= limit:
+                        break
+            if len(hosts) >= limit:
+                break
+        return [(host, int(self.spec.ftp_port or 21)) for host in hosts]
+
+    @staticmethod
+    def _extract_ftp_hosts(text: str) -> List[str]:
+        hosts: List[str] = []
+        for raw_url in re.findall(r"ftp://[^\s\"'<>]+", text):
+            parsed = urllib.parse.urlsplit(raw_url)
+            if parsed.hostname:
+                hosts.append(parsed.hostname.lower())
+        for match in re.findall(r"\bftp\.[a-z0-9.-]+\b", text, flags=re.IGNORECASE):
+            host = match.strip(".").lower()
+            if host:
+                hosts.append(host)
+        return hosts
+
     def _search_ftp(self, terms: List[str]) -> List[Dict[str, Any]]:
         hosts = self._resolve_seed_hosts(
             primary=self.spec.ftp_host,
@@ -2554,6 +2607,13 @@ class DataCurationPipeline:
         )
         if not hosts:
             raise ValueError("Missing --ftp-host for search provider ftp.")
+        return self._search_ftp_with_hosts(terms, hosts)
+
+    def _search_ftp_with_hosts(
+        self,
+        terms: List[str],
+        hosts: List[Tuple[str, int]],
+    ) -> List[Dict[str, Any]]:
         base_dir = str(self.spec.ftp_base_dir or "/") or "/"
         if not base_dir.startswith("/"):
             base_dir = "/" + base_dir
@@ -3368,6 +3428,92 @@ class DataCurationPipeline:
             result["error"] = str(exc)
             return result
 
+    def _download_ftp(self, url: str, dest_dir: Path) -> Dict[str, Any]:
+        result = {"source": url, "status": "error"}
+        safe_url, reason = self.network_policy.check_url(
+            url, context="download", action="network.download"
+        )
+        if not safe_url:
+            return {"source": url, "status": "skipped", "reason": reason or "unsafe_url"}
+        if safe_url != url:
+            result["normalized_url"] = safe_url
+        parsed = urllib.parse.urlsplit(safe_url)
+        host = parsed.hostname
+        if not host:
+            return {"source": url, "status": "skipped", "reason": "missing_host"}
+        port = parsed.port or 21
+        path = parsed.path or ""
+        if not path or path.endswith("/"):
+            return {"source": url, "status": "skipped", "reason": "directory_url"}
+        filename = self._filename_from_url(safe_url, None)
+        target = self._unique_path(dest_dir, filename)
+        max_bytes = self._effective_download_max_bytes()
+        bytes_read = 0
+
+        class _LimitReached(Exception):
+            pass
+
+        def write_chunk(chunk: bytes) -> None:
+            nonlocal bytes_read
+            bytes_read += len(chunk)
+            if max_bytes and bytes_read > max_bytes:
+                raise _LimitReached()
+            handle.write(chunk)
+
+        ftp = ftplib.FTP()
+        try:
+            ftp.encoding = "utf-8"
+            ftp.connect(host, port, timeout=30)
+            user = self.spec.ftp_user or "anonymous"
+            password = self.spec.ftp_password or "anonymous@"
+            ftp.login(user=user, passwd=password)
+            try:
+                size = ftp.size(path)
+            except Exception:
+                size = None
+            if max_bytes and size and size > max_bytes:
+                return {
+                    "source": url,
+                    "status": "skipped",
+                    "reason": "content_too_large",
+                    "bytes": int(size),
+                }
+            with target.open("wb") as handle:
+                try:
+                    ftp.retrbinary(f"RETR {path}", write_chunk, blocksize=1024 * 1024)
+                except _LimitReached:
+                    handle.close()
+                    target.unlink(missing_ok=True)
+                    return {
+                        "source": url,
+                        "status": "skipped",
+                        "reason": "max_bytes_exceeded",
+                        "bytes": bytes_read,
+                    }
+            result.update(
+                {
+                    "status": "downloaded",
+                    "path": str(target),
+                    "bytes": bytes_read,
+                }
+            )
+            return result
+        except Exception as exc:
+            if target.exists():
+                try:
+                    target.unlink()
+                except Exception:
+                    pass
+            return {"source": url, "status": "error", "reason": str(exc)}
+        finally:
+            try:
+                ftp.quit()
+            except Exception:
+                try:
+                    ftp.close()
+                except Exception:
+                    pass
+
     def _resolve_download_cache_dir(self, cache_mode: str) -> Optional[Path]:
         if cache_mode in {"", "off", "none"}:
             return None
@@ -3707,6 +3853,11 @@ class DataCurationPipeline:
     def _is_http_url(value: str) -> bool:
         parsed = urllib.parse.urlparse(value)
         return parsed.scheme in {"http", "https"}
+
+    @staticmethod
+    def _is_ftp_url(value: str) -> bool:
+        parsed = urllib.parse.urlparse(value)
+        return parsed.scheme == "ftp"
 
     @staticmethod
     def _is_magnet(value: str) -> bool:

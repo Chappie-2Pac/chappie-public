@@ -704,7 +704,7 @@ def interactive_plan(request: Optional[str]) -> AssistantPlan:
             plan.archie_url = _prompt_with_recommendation(
                 "Archie URL",
                 "",
-                help_text="HTTP-URL mit {query} oder q= (z.B. https://example/archie?q={query}).",
+                help_text="Optional: HTTP-URL mit {query} oder q= (leer = Web-Discovery).",
                 recommendations=recommendations,
                 wizard_settings=wizard_settings,
                 key="archie_url",
@@ -1084,7 +1084,7 @@ def interactive_harvest_plan() -> HarvestPlan:
         plan.archie_url = _prompt_with_recommendation(
             "Archie URL",
             "",
-            help_text="HTTP-URL mit {query} oder q= (z.B. https://example/archie?q={query}).",
+            help_text="Optional: HTTP-URL mit {query} oder q= (leer = Web-Discovery).",
             recommendations=recommendations,
             wizard_settings=wizard_settings,
             key="archie_url",
