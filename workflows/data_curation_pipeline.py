@@ -319,6 +319,20 @@ class DataCurationPipeline:
     def run(self) -> Dict[str, Any]:
         steps = self._resolve_steps()
         self._steps_requested = list(steps)
+        self.workspace.mkdir(parents=True, exist_ok=True)
+        self.downloads_dir.mkdir(parents=True, exist_ok=True)
+        if not self.manifest_path.exists():
+            if self.spec.resume:
+                self.stats["resume_manifest_missing"] = True
+                self._append_event(
+                    {
+                        "event": "resume_manifest_missing",
+                        "detail": "manifest_missing_bootstrap",
+                        "resume": True,
+                    }
+                )
+            self._write_manifest(state="pending", steps_requested=steps)
+
         self._acquire_locks()
         try:
             if not self.spec.curator_root.exists():
@@ -326,13 +340,6 @@ class DataCurationPipeline:
                     self.stats["curator_missing"] = str(self.spec.curator_root)
                 else:
                     raise FileNotFoundError(f"Missing curator root: {self.spec.curator_root}")
-
-            self.workspace.mkdir(parents=True, exist_ok=True)
-            self.downloads_dir.mkdir(parents=True, exist_ok=True)
-            if self.spec.resume and not self.manifest_path.exists():
-                raise FileNotFoundError(
-                    f"Resume requested but manifest not found: {self.manifest_path}"
-                )
 
             self._write_manifest(state="running", steps_requested=steps)
             self._write_pipeline_status(state="running")

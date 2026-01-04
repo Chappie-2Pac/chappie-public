@@ -256,6 +256,8 @@ tests (new/changed in chappie-work):
   - Archie uses HTTP URL template; Veronica uses gopher host + selector.
   - Archie falls back to web discovery + seed hosts when no URL is set.
   - New ftp-auto provider runs web discovery and then FTP crawl.
+- Resume manifest bootstrap:
+  - Pipeline now creates a pending manifest before locks; resume proceeds even if manifest was missing.
 
 ## Known blockers from previous notes (verify on this host)
 - CUDA/NVML unstable on this machine (torch.cuda.is_available = false); GPU-first steps may fail.
