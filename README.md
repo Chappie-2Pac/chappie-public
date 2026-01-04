@@ -176,6 +176,7 @@ Seed hosts (optional, used when no host is provided):
 - `storage/settings.json`: `ftp_seed_hosts`, `gopher_seed_hosts`
 - CLI: `--ftp-seed-host`, `--gopher-seed-host` (repeatable)
 - Curated lists: `SEED_HOSTS.md` (FTP/Gopher/HTTPS candidates)
+- Module config (per provider): `search_modules` in `storage/settings.json` (each provider has `enabled` + settings).
 
 Archie fallback:
 - If `archie_url` is empty, Chappie falls back to web discovery for FTP hosts and uses seed hosts.

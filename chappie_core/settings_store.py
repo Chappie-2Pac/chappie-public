@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import copy
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -65,6 +66,126 @@ PIPELINE_DEFAULTS: Dict[str, Any] = {
     "rkc": False,
     "curriculum": False,
 }
+
+SEARCH_MODULE_DEFAULTS: Dict[str, Dict[str, Any]] = {
+    "searxng": {
+        "enabled": True,
+        "url": "",
+        "timeout": 15,
+        "max_results": 200,
+    },
+    "duckduckgo": {
+        "enabled": True,
+        "max_results": 25,
+    },
+    "qbittorrent": {
+        "enabled": True,
+        "url": "",
+        "username": "",
+        "password": "",
+        "plugins": "all",
+        "category": "all",
+        "download_dir": "",
+    },
+    "qbittorrent_cli": {
+        "enabled": True,
+        "command": "",
+        "timeout": 30,
+    },
+    "archie": {
+        "enabled": True,
+        "url": "",
+        "timeout": 20,
+        "max_results": 200,
+    },
+    "ftp_auto": {
+        "enabled": True,
+        "port": 21,
+        "base_dir": "/",
+        "max_depth": 3,
+        "timeout": 20,
+        "max_results": 200,
+        "seed_hosts": [
+            "ftp.agh.edu.pl",
+            "ftp.icm.edu.pl",
+            "ftp.jaist.ac.jp",
+            "ftp.kaist.ac.kr",
+            "ftp.linux.edu.lv",
+            "ftp.tku.edu.tw",
+            "ftp.uni-hannover.de",
+            "ftp.uni-kl.de",
+            "ftp.uni-mainz.de",
+            "ftp.uni-sofia.bg",
+            "ftp.uni-stuttgart.de",
+            "ftp.univ-pau.fr",
+            "ftp.yz.yamagata-u.ac.jp",
+            "ftp.debian.org",
+            "ftp.fau.de",
+            "ftp.gnu.org",
+        ],
+    },
+    "ftp": {
+        "enabled": True,
+        "host": "",
+        "port": 21,
+        "user": "",
+        "password": "",
+        "base_dir": "/",
+        "max_depth": 3,
+        "timeout": 20,
+        "max_results": 200,
+        "seed_hosts": [
+            "ftp.agh.edu.pl",
+            "ftp.icm.edu.pl",
+            "ftp.jaist.ac.jp",
+            "ftp.kaist.ac.kr",
+            "ftp.linux.edu.lv",
+            "ftp.tku.edu.tw",
+            "ftp.uni-hannover.de",
+            "ftp.uni-kl.de",
+            "ftp.uni-mainz.de",
+            "ftp.uni-sofia.bg",
+            "ftp.uni-stuttgart.de",
+            "ftp.univ-pau.fr",
+            "ftp.yz.yamagata-u.ac.jp",
+            "ftp.debian.org",
+            "ftp.fau.de",
+            "ftp.gnu.org",
+        ],
+    },
+    "gopher": {
+        "enabled": True,
+        "host": "",
+        "port": 70,
+        "selector": "",
+        "timeout": 20,
+        "max_results": 200,
+        "seed_hosts": [
+            "gopher.floodgap.com",
+            "gopher.quux.org",
+            "gopher.club",
+            "sdf.org",
+        ],
+    },
+    "veronica": {
+        "enabled": True,
+        "host": "",
+        "port": 70,
+        "selector": "v2/vs",
+        "timeout": 20,
+        "max_results": 200,
+        "seed_hosts": [
+            "gopher.floodgap.com",
+            "gopher.quux.org",
+            "gopher.club",
+            "sdf.org",
+        ],
+    },
+}
+
+
+def _clone_search_module_defaults() -> Dict[str, Dict[str, Any]]:
+    return copy.deepcopy(SEARCH_MODULE_DEFAULTS)
 
 DEFAULT_SETTINGS: Dict[str, Any] = {
     "language": "de",
@@ -203,6 +324,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
         "security_events": "",
     },
     "search_provider": "none",
+    "search_modules": _clone_search_module_defaults(),
     "searx_url": "",
     "qb_cli_command": "",
     "qb_cli_timeout": 30,
@@ -314,6 +436,161 @@ def get_pipeline_defaults(settings: Dict[str, Any]) -> Dict[str, Any]:
     return _merge_defaults(PIPELINE_DEFAULTS, settings.get("pipeline_defaults"))
 
 
+def normalize_search_module_key(provider: str) -> Optional[str]:
+    raw = str(provider or "").strip().lower()
+    if raw in {"", "none"}:
+        return None
+    if raw in {"ftp_auto", "ftp-auto", "ftp-discover", "ftp_discover"}:
+        return "ftp_auto"
+    if raw in {"qbittorrent_cli", "qbittorrent-cli", "qb-cli", "qbt"}:
+        return "qbittorrent_cli"
+    if raw in {"openweb"}:
+        return "duckduckgo"
+    return raw
+
+
+def normalize_search_modules(raw: Any) -> Dict[str, Dict[str, Any]]:
+    modules = _clone_search_module_defaults()
+    if not isinstance(raw, dict):
+        return modules
+    for key, value in raw.items():
+        if not isinstance(value, dict):
+            continue
+        normalized = normalize_search_module_key(key)
+        if not normalized or normalized not in modules:
+            continue
+        merged = modules[normalized].copy()
+        merged.update(value)
+        modules[normalized] = merged
+    return modules
+
+
+def get_search_module(settings: Dict[str, Any], provider: str) -> tuple[Dict[str, Any], bool]:
+    modules = settings.get("search_modules")
+    if not isinstance(modules, dict):
+        modules = {}
+    normalized = normalize_search_module_key(provider)
+    if not normalized:
+        return {}, True
+    module = modules.get(normalized)
+    if not isinstance(module, dict):
+        return {}, True
+    enabled = bool(module.get("enabled", True))
+    return dict(module), enabled
+
+
+def _is_blank(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return not value.strip()
+    if isinstance(value, list):
+        return not value
+    return False
+
+
+def _apply_search_module_overrides(
+    settings: Dict[str, Any], module_keys: set[str]
+) -> None:
+    modules = settings.get("search_modules")
+    if not isinstance(modules, dict):
+        return
+    if "searxng" in module_keys:
+        searx = modules.get("searxng") or {}
+        if _is_blank(settings.get("searx_url")) and searx.get("url"):
+            settings["searx_url"] = searx.get("url")
+    if "archie" in module_keys:
+        archie = modules.get("archie") or {}
+        if _is_blank(settings.get("archie_url")) and archie.get("url"):
+            settings["archie_url"] = archie.get("url")
+        if archie.get("timeout") is not None:
+            settings["archie_timeout"] = int(archie.get("timeout"))
+        if archie.get("max_results") is not None:
+            settings["archie_max_results"] = int(archie.get("max_results"))
+    if "qbittorrent" in module_keys:
+        qb = modules.get("qbittorrent") or {}
+        if _is_blank(settings.get("qb_url")) and qb.get("url"):
+            settings["qb_url"] = qb.get("url")
+        if _is_blank(settings.get("qb_username")) and qb.get("username"):
+            settings["qb_username"] = qb.get("username")
+        if _is_blank(settings.get("qb_password")) and qb.get("password"):
+            settings["qb_password"] = qb.get("password")
+        if _is_blank(settings.get("qb_plugins")) and qb.get("plugins"):
+            settings["qb_plugins"] = qb.get("plugins")
+        if _is_blank(settings.get("qb_category")) and qb.get("category"):
+            settings["qb_category"] = qb.get("category")
+        if _is_blank(settings.get("qb_download_dir")) and qb.get("download_dir"):
+            settings["qb_download_dir"] = qb.get("download_dir")
+    if "qbittorrent_cli" in module_keys:
+        qb_cli = modules.get("qbittorrent_cli") or {}
+        if _is_blank(settings.get("qb_cli_command")) and qb_cli.get("command"):
+            settings["qb_cli_command"] = qb_cli.get("command")
+        if qb_cli.get("timeout") is not None:
+            settings["qb_cli_timeout"] = int(qb_cli.get("timeout"))
+    if "ftp" in module_keys:
+        ftp = modules.get("ftp") or {}
+        if _is_blank(settings.get("ftp_host")) and ftp.get("host"):
+            settings["ftp_host"] = ftp.get("host")
+        if ftp.get("port") is not None:
+            settings["ftp_port"] = int(ftp.get("port"))
+        if _is_blank(settings.get("ftp_user")) and ftp.get("user"):
+            settings["ftp_user"] = ftp.get("user")
+        if _is_blank(settings.get("ftp_password")) and ftp.get("password"):
+            settings["ftp_password"] = ftp.get("password")
+        if _is_blank(settings.get("ftp_base_dir")) and ftp.get("base_dir"):
+            settings["ftp_base_dir"] = ftp.get("base_dir")
+        if ftp.get("max_depth") is not None:
+            settings["ftp_max_depth"] = int(ftp.get("max_depth"))
+        if ftp.get("timeout") is not None:
+            settings["ftp_timeout"] = int(ftp.get("timeout"))
+        if ftp.get("max_results") is not None:
+            settings["ftp_max_results"] = int(ftp.get("max_results"))
+        if _is_blank(settings.get("ftp_seed_hosts")) and ftp.get("seed_hosts"):
+            settings["ftp_seed_hosts"] = list(ftp.get("seed_hosts"))
+    if "ftp_auto" in module_keys:
+        ftp_auto = modules.get("ftp_auto") or {}
+        if ftp_auto.get("port") is not None:
+            settings["ftp_port"] = int(ftp_auto.get("port"))
+        if _is_blank(settings.get("ftp_base_dir")) and ftp_auto.get("base_dir"):
+            settings["ftp_base_dir"] = ftp_auto.get("base_dir")
+        if ftp_auto.get("max_depth") is not None:
+            settings["ftp_max_depth"] = int(ftp_auto.get("max_depth"))
+        if ftp_auto.get("timeout") is not None:
+            settings["ftp_timeout"] = int(ftp_auto.get("timeout"))
+        if ftp_auto.get("max_results") is not None:
+            settings["ftp_max_results"] = int(ftp_auto.get("max_results"))
+        if _is_blank(settings.get("ftp_seed_hosts")) and ftp_auto.get("seed_hosts"):
+            settings["ftp_seed_hosts"] = list(ftp_auto.get("seed_hosts"))
+    if "gopher" in module_keys:
+        gopher = modules.get("gopher") or {}
+        if _is_blank(settings.get("gopher_host")) and gopher.get("host"):
+            settings["gopher_host"] = gopher.get("host")
+        if gopher.get("port") is not None:
+            settings["gopher_port"] = int(gopher.get("port"))
+        if _is_blank(settings.get("gopher_selector")) and gopher.get("selector"):
+            settings["gopher_selector"] = gopher.get("selector")
+        if gopher.get("timeout") is not None:
+            settings["gopher_timeout"] = int(gopher.get("timeout"))
+        if gopher.get("max_results") is not None:
+            settings["gopher_max_results"] = int(gopher.get("max_results"))
+        if _is_blank(settings.get("gopher_seed_hosts")) and gopher.get("seed_hosts"):
+            settings["gopher_seed_hosts"] = list(gopher.get("seed_hosts"))
+    if "veronica" in module_keys:
+        veronica = modules.get("veronica") or {}
+        if _is_blank(settings.get("veronica_host")) and veronica.get("host"):
+            settings["veronica_host"] = veronica.get("host")
+        if veronica.get("port") is not None:
+            settings["veronica_port"] = int(veronica.get("port"))
+        if _is_blank(settings.get("veronica_selector")) and veronica.get("selector"):
+            settings["veronica_selector"] = veronica.get("selector")
+        if veronica.get("timeout") is not None:
+            settings["veronica_timeout"] = int(veronica.get("timeout"))
+        if veronica.get("max_results") is not None:
+            settings["veronica_max_results"] = int(veronica.get("max_results"))
+        if _is_blank(settings.get("veronica_seed_hosts")) and veronica.get("seed_hosts"):
+            settings["veronica_seed_hosts"] = list(veronica.get("seed_hosts"))
+
+
 def load_settings(path: Path = SETTINGS_PATH) -> Dict[str, Any]:
     if not path.exists():
         return DEFAULT_SETTINGS.copy()
@@ -325,6 +602,16 @@ def load_settings(path: Path = SETTINGS_PATH) -> Dict[str, Any]:
         return DEFAULT_SETTINGS.copy()
     merged = DEFAULT_SETTINGS.copy()
     merged.update(payload)
+    module_payload_keys: set[str] = set()
+    raw_modules = payload.get("search_modules")
+    if isinstance(raw_modules, dict):
+        for key in raw_modules.keys():
+            normalized = normalize_search_module_key(key)
+            if normalized:
+                module_payload_keys.add(normalized)
+    merged["search_modules"] = normalize_search_modules(merged.get("search_modules"))
+    if module_payload_keys:
+        _apply_search_module_overrides(merged, module_payload_keys)
     merged["workflow_defaults"] = get_workflow_defaults(merged)
     merged["pipeline_defaults"] = get_pipeline_defaults(merged)
     return merged

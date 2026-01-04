@@ -13,7 +13,7 @@ from urllib.request import Request, urlopen
 from chappie_core.config_loader import load_config
 from chappie_core.download_backends import available_backends
 from chappie_core.pipeline_builder import PipelinePlan
-from chappie_core.settings_store import get_pipeline_defaults
+from chappie_core.settings_store import get_pipeline_defaults, get_search_module
 from chappie_core.network_policy import NetworkPolicy, load_network_policy
 
 
@@ -114,6 +114,15 @@ class PipelinePreflight:
                 "Set search_provider to searxng, duckduckgo, qbittorrent, or qbittorrent-cli in settings.",
             )
             return
+        module_config, module_enabled = get_search_module(self.settings, provider)
+        if not module_enabled:
+            report.add(
+                "error",
+                "search.module_disabled",
+                f"Search module disabled: {provider}",
+                "Enable it in settings search_modules.<provider>.enabled.",
+            )
+            return
         if provider in {"duckduckgo", "openweb"}:
             ddg_url = "https://duckduckgo.com/html/"
             safe_url, reason = self.network_policy.check_url(ddg_url, context="preflight_search")
@@ -135,7 +144,9 @@ class PipelinePreflight:
                 )
             return
         if provider == "searxng":
-            searx_url = str(self.settings.get("searx_url") or "").strip()
+            searx_url = str(
+                module_config.get("url") or self.settings.get("searx_url") or ""
+            ).strip()
             if not searx_url:
                 report.add(
                     "error",
@@ -163,9 +174,13 @@ class PipelinePreflight:
                 )
             return
         if provider == "qbittorrent":
-            qb_url = str(self.settings.get("qb_url") or "").strip()
-            qb_user = str(self.settings.get("qb_username") or "").strip()
-            qb_pass = str(self.settings.get("qb_password") or "").strip()
+            qb_url = str(module_config.get("url") or self.settings.get("qb_url") or "").strip()
+            qb_user = str(
+                module_config.get("username") or self.settings.get("qb_username") or ""
+            ).strip()
+            qb_pass = str(
+                module_config.get("password") or self.settings.get("qb_password") or ""
+            ).strip()
             if not (qb_url and qb_user and qb_pass):
                 report.add(
                     "error",
@@ -193,7 +208,9 @@ class PipelinePreflight:
                 )
             return
         if provider == "qbittorrent-cli":
-            qb_cli_command = str(self.settings.get("qb_cli_command") or "").strip()
+            qb_cli_command = str(
+                module_config.get("command") or self.settings.get("qb_cli_command") or ""
+            ).strip()
             if qb_cli_command:
                 tokens = shlex.split(qb_cli_command)
                 command = tokens[0] if tokens else ""

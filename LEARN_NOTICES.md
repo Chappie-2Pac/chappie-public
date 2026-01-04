@@ -256,6 +256,8 @@ tests (new/changed in chappie-work):
   - Archie uses HTTP URL template; Veronica uses gopher host + selector.
   - Archie falls back to web discovery + seed hosts when no URL is set.
   - New ftp-auto provider runs web discovery and then FTP crawl.
+- Search modules:
+  - Added search_modules config section with per-provider enable + defaults (ftp-auto, ftp, gopher, veronica, searxng, duckduckgo, qbittorrent, archie).
 - Resume manifest bootstrap:
   - Pipeline now creates a pending manifest before locks; resume proceeds even if manifest was missing.
 

@@ -1435,9 +1435,13 @@ class ChappieCLI:
                 pending["booster_enable_web"] = not web_search
             elif choice == "2":
                 if language == "de":
-                    value = input("Search Provider (none/searxng): ").strip()
+                    value = input(
+                        "Search Provider (none/searxng/duckduckgo/qbittorrent/archie/ftp-auto/ftp/veronica/gopher): "
+                    ).strip()
                 else:
-                    value = input("Search provider (none/searxng): ").strip()
+                    value = input(
+                        "Search provider (none/searxng/duckduckgo/qbittorrent/archie/ftp-auto/ftp/veronica/gopher): "
+                    ).strip()
                 if value:
                     pending["search_provider"] = value.strip().lower()
             elif choice == "3":

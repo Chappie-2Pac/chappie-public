@@ -19,7 +19,12 @@ from chappie_core.access_guard import ensure_access_guard
 from chappie_core.log_router import LogRouter
 from chappie_core.network_policy import load_network_policy
 from chappie_core.access_guard_ca import build_usage_callback
-from chappie_core.settings_store import get_pipeline_defaults, load_settings, normalize_language
+from chappie_core.settings_store import (
+    get_pipeline_defaults,
+    get_search_module,
+    load_settings,
+    normalize_language,
+)
 from workflows.data_curation_pipeline import DataCurationPipeline, PipelineSpec
 
 
@@ -115,7 +120,31 @@ def _resolve_provider(args: argparse.Namespace, settings: dict, terms: List[str]
     provider = str(settings.get("search_provider", "duckduckgo") or "duckduckgo").lower()
     if provider in {"none", ""}:
         return "duckduckgo"
+    _, module_enabled = get_search_module(settings, provider)
+    if provider not in {"none", ""} and not module_enabled:
+        return "none"
     return provider
+
+
+def _coalesce_value(*values: object) -> Optional[object]:
+    for value in values:
+        if value is None:
+            continue
+        if isinstance(value, str) and not value.strip():
+            continue
+        return value
+    return None
+
+
+def _coalesce_int(*values: object) -> Optional[int]:
+    for value in values:
+        if value is None:
+            continue
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            continue
+    return None
 
 
 def _apply_defaults(args: argparse.Namespace, defaults: dict) -> None:
@@ -213,20 +242,37 @@ def main() -> int:
     if args.run_id:
         spec.run_id = args.run_id
     spec.search_provider = provider
-    spec.searx_url = args.searx_url
-    spec.qb_url = args.qb_url
-    spec.qb_username = args.qb_username
-    spec.qb_password = args.qb_password
-    spec.qb_plugins = args.qb_plugins
-    spec.qb_category = args.qb_category
-    spec.qb_download_dir = Path(args.qb_download_dir) if args.qb_download_dir else None
-    spec.qb_cli_command = args.qb_cli_command or settings.get("qb_cli_command")
-    if args.qb_cli_timeout is not None:
-        spec.qb_cli_timeout = int(args.qb_cli_timeout)
-    else:
-        timeout = settings.get("qb_cli_timeout")
-        if isinstance(timeout, int) and timeout > 0:
-            spec.qb_cli_timeout = timeout
+    searx_module, _ = get_search_module(settings, "searxng")
+    spec.searx_url = _coalesce_value(
+        args.searx_url, searx_module.get("url"), settings.get("searx_url")
+    )
+    qb_module, _ = get_search_module(settings, "qbittorrent")
+    spec.qb_url = _coalesce_value(args.qb_url, qb_module.get("url"), settings.get("qb_url"))
+    spec.qb_username = _coalesce_value(
+        args.qb_username, qb_module.get("username"), settings.get("qb_username")
+    )
+    spec.qb_password = _coalesce_value(
+        args.qb_password, qb_module.get("password"), settings.get("qb_password")
+    )
+    spec.qb_plugins = _coalesce_value(
+        args.qb_plugins, qb_module.get("plugins"), settings.get("qb_plugins")
+    ) or "all"
+    spec.qb_category = _coalesce_value(
+        args.qb_category, qb_module.get("category"), settings.get("qb_category")
+    ) or "all"
+    qb_download_dir = _coalesce_value(
+        args.qb_download_dir, qb_module.get("download_dir"), settings.get("qb_download_dir")
+    )
+    spec.qb_download_dir = Path(str(qb_download_dir)) if qb_download_dir else None
+    qb_cli_module, _ = get_search_module(settings, "qbittorrent-cli")
+    spec.qb_cli_command = _coalesce_value(
+        args.qb_cli_command, qb_cli_module.get("command"), settings.get("qb_cli_command")
+    )
+    qb_cli_timeout = _coalesce_int(
+        args.qb_cli_timeout, qb_cli_module.get("timeout"), settings.get("qb_cli_timeout")
+    )
+    if qb_cli_timeout:
+        spec.qb_cli_timeout = qb_cli_timeout
     spec.allow_torrents = args.allow_torrents
     spec.download_enabled = not args.no_download
     spec.download_search_results = args.download_search_results or bool(terms)

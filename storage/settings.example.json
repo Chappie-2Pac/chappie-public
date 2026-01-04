@@ -34,6 +34,121 @@
     "deny_ports": []
   },
   "search_provider": "none",
+  "search_modules": {
+    "searxng": {
+      "enabled": true,
+      "url": "",
+      "timeout": 15,
+      "max_results": 200
+    },
+    "duckduckgo": {
+      "enabled": true,
+      "max_results": 25
+    },
+    "qbittorrent": {
+      "enabled": true,
+      "url": "",
+      "username": "",
+      "password": "",
+      "plugins": "all",
+      "category": "all",
+      "download_dir": ""
+    },
+    "qbittorrent_cli": {
+      "enabled": true,
+      "command": "",
+      "timeout": 30
+    },
+    "archie": {
+      "enabled": true,
+      "url": "",
+      "timeout": 20,
+      "max_results": 200
+    },
+    "ftp_auto": {
+      "enabled": true,
+      "port": 21,
+      "base_dir": "/",
+      "max_depth": 3,
+      "timeout": 20,
+      "max_results": 200,
+      "seed_hosts": [
+        "ftp.agh.edu.pl",
+        "ftp.icm.edu.pl",
+        "ftp.jaist.ac.jp",
+        "ftp.kaist.ac.kr",
+        "ftp.linux.edu.lv",
+        "ftp.tku.edu.tw",
+        "ftp.uni-hannover.de",
+        "ftp.uni-kl.de",
+        "ftp.uni-mainz.de",
+        "ftp.uni-sofia.bg",
+        "ftp.uni-stuttgart.de",
+        "ftp.univ-pau.fr",
+        "ftp.yz.yamagata-u.ac.jp",
+        "ftp.debian.org",
+        "ftp.fau.de",
+        "ftp.gnu.org"
+      ]
+    },
+    "ftp": {
+      "enabled": true,
+      "host": "",
+      "port": 21,
+      "user": "",
+      "password": "",
+      "base_dir": "/",
+      "max_depth": 3,
+      "timeout": 20,
+      "max_results": 200,
+      "seed_hosts": [
+        "ftp.agh.edu.pl",
+        "ftp.icm.edu.pl",
+        "ftp.jaist.ac.jp",
+        "ftp.kaist.ac.kr",
+        "ftp.linux.edu.lv",
+        "ftp.tku.edu.tw",
+        "ftp.uni-hannover.de",
+        "ftp.uni-kl.de",
+        "ftp.uni-mainz.de",
+        "ftp.uni-sofia.bg",
+        "ftp.uni-stuttgart.de",
+        "ftp.univ-pau.fr",
+        "ftp.yz.yamagata-u.ac.jp",
+        "ftp.debian.org",
+        "ftp.fau.de",
+        "ftp.gnu.org"
+      ]
+    },
+    "gopher": {
+      "enabled": true,
+      "host": "",
+      "port": 70,
+      "selector": "",
+      "timeout": 20,
+      "max_results": 200,
+      "seed_hosts": [
+        "gopher.floodgap.com",
+        "gopher.quux.org",
+        "gopher.club",
+        "sdf.org"
+      ]
+    },
+    "veronica": {
+      "enabled": true,
+      "host": "",
+      "port": 70,
+      "selector": "v2/vs",
+      "timeout": 20,
+      "max_results": 200,
+      "seed_hosts": [
+        "gopher.floodgap.com",
+        "gopher.quux.org",
+        "gopher.club",
+        "sdf.org"
+      ]
+    }
+  },
   "searx_url": "",
   "archie_url": "",
   "archie_timeout": 20,

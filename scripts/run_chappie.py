@@ -48,6 +48,7 @@ from chappie_core.module_integrity import ModuleIntegrityManager
 from chappie_core.llm_interface import LLMInterfacePipeline
 from chappie_core.settings_store import (
     SETTINGS_PATH,
+    get_search_module,
     get_pipeline_defaults,
     get_workflow_defaults,
     load_settings,
@@ -2180,6 +2181,31 @@ def _internet_features_enabled(args: argparse.Namespace, settings: Dict[str, Any
     return False
 
 
+def _coalesce_value(*values: Any) -> Any:
+    for value in values:
+        if value is None:
+            continue
+        if isinstance(value, str) and not value.strip():
+            continue
+        if isinstance(value, list):
+            if not value:
+                continue
+            return list(value)
+        return value
+    return None
+
+
+def _coalesce_int(*values: Any) -> Optional[int]:
+    for value in values:
+        if value is None:
+            continue
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
 def _ensure_access_guard(args: argparse.Namespace, settings: Dict[str, Any]) -> None:
     mode = args.access_guard_mode
     if args.access_guard_session:
@@ -3176,6 +3202,13 @@ def _run_llm_pipeline(
         "gopher",
     }:
         provider = "none"
+    _, module_enabled = get_search_module(settings, provider)
+    if provider not in {"none", ""} and not module_enabled:
+        if language == "de":
+            print(f"WARNUNG: Search-Modul deaktiviert ({provider}).")
+        else:
+            print(f"WARNING: Search module disabled ({provider}).")
+        provider = "none"
     spec.search_provider = provider
     spec.search_score_mode = args.pipeline_search_score_mode
     if args.pipeline_search_score_min is not None:
@@ -3183,138 +3216,211 @@ def _run_llm_pipeline(
     if args.pipeline_search_score_top_k is not None:
         spec.search_score_top_k = args.pipeline_search_score_top_k
     spec.search_score_enabled = args.pipeline_search_score_mode not in {"off", "none", "disabled"}
-    spec.searx_url = args.searx_url
-    spec.qb_url = args.qb_url
-    spec.qb_username = args.qb_username
-    spec.qb_password = args.qb_password
-    spec.qb_plugins = args.qb_plugins
-    spec.qb_category = args.qb_category
-    spec.qb_download_dir = Path(args.qb_download_dir) if args.qb_download_dir else None
-    spec.qb_cli_command = args.qb_cli_command or settings.get("qb_cli_command")
-    if args.qb_cli_timeout is not None:
-        spec.qb_cli_timeout = int(args.qb_cli_timeout)
-    else:
-        timeout = settings.get("qb_cli_timeout")
-        if isinstance(timeout, int) and timeout > 0:
-            spec.qb_cli_timeout = timeout
-    spec.archie_url = args.archie_url or settings.get("archie_url")
-    if args.archie_timeout is not None:
-        spec.archie_timeout = int(args.archie_timeout)
-    else:
-        timeout = settings.get("archie_timeout")
-        if isinstance(timeout, int):
-            spec.archie_timeout = timeout
-    if args.archie_max_results is not None:
-        spec.archie_max_results = int(args.archie_max_results)
-    else:
-        max_results = settings.get("archie_max_results")
-        if isinstance(max_results, int):
-            spec.archie_max_results = max_results
-    spec.ftp_host = args.ftp_host or settings.get("ftp_host")
-    if args.ftp_port is not None:
-        spec.ftp_port = int(args.ftp_port)
-    else:
-        port = settings.get("ftp_port")
-        if isinstance(port, int):
-            spec.ftp_port = port
-    spec.ftp_user = args.ftp_user or settings.get("ftp_user")
-    spec.ftp_password = args.ftp_password or settings.get("ftp_password")
-    if args.ftp_base_dir is not None:
-        spec.ftp_base_dir = args.ftp_base_dir
-    else:
-        base_dir = settings.get("ftp_base_dir")
-        if isinstance(base_dir, str) and base_dir:
-            spec.ftp_base_dir = base_dir
-    if args.ftp_max_depth is not None:
-        spec.ftp_max_depth = int(args.ftp_max_depth)
-    else:
-        depth = settings.get("ftp_max_depth")
-        if isinstance(depth, int):
-            spec.ftp_max_depth = depth
-    if args.ftp_timeout is not None:
-        spec.ftp_timeout = int(args.ftp_timeout)
-    else:
-        timeout = settings.get("ftp_timeout")
-        if isinstance(timeout, int):
-            spec.ftp_timeout = timeout
-    if args.ftp_max_results is not None:
-        spec.ftp_max_results = int(args.ftp_max_results)
-    else:
-        max_results = settings.get("ftp_max_results")
-        if isinstance(max_results, int):
-            spec.ftp_max_results = max_results
-    spec.gopher_host = args.gopher_host or settings.get("gopher_host")
-    if args.gopher_port is not None:
-        spec.gopher_port = int(args.gopher_port)
-    else:
-        port = settings.get("gopher_port")
-        if isinstance(port, int):
-            spec.gopher_port = port
-    if args.gopher_selector is not None:
-        spec.gopher_selector = args.gopher_selector
-    else:
-        selector = settings.get("gopher_selector")
-        if isinstance(selector, str):
-            spec.gopher_selector = selector
-    if args.gopher_timeout is not None:
-        spec.gopher_timeout = int(args.gopher_timeout)
-    else:
-        timeout = settings.get("gopher_timeout")
-        if isinstance(timeout, int):
-            spec.gopher_timeout = timeout
-    if args.gopher_max_results is not None:
-        spec.gopher_max_results = int(args.gopher_max_results)
-    else:
-        max_results = settings.get("gopher_max_results")
-        if isinstance(max_results, int):
-            spec.gopher_max_results = max_results
-    spec.veronica_host = args.veronica_host or settings.get("veronica_host")
-    if args.veronica_port is not None:
-        spec.veronica_port = int(args.veronica_port)
-    else:
-        port = settings.get("veronica_port")
-        if isinstance(port, int):
-            spec.veronica_port = port
-    if args.veronica_selector is not None:
-        spec.veronica_selector = args.veronica_selector
-    else:
-        selector = settings.get("veronica_selector")
-        if isinstance(selector, str):
-            spec.veronica_selector = selector
-    if args.veronica_timeout is not None:
-        spec.veronica_timeout = int(args.veronica_timeout)
-    else:
-        timeout = settings.get("veronica_timeout")
-        if isinstance(timeout, int):
-            spec.veronica_timeout = timeout
-    if args.veronica_max_results is not None:
-        spec.veronica_max_results = int(args.veronica_max_results)
-    else:
-        max_results = settings.get("veronica_max_results")
-        if isinstance(max_results, int):
-            spec.veronica_max_results = max_results
+    searx_module, _ = get_search_module(settings, "searxng")
+    spec.searx_url = _coalesce_value(args.searx_url, searx_module.get("url"), settings.get("searx_url"))
+
+    qb_module, _ = get_search_module(settings, "qbittorrent")
+    spec.qb_url = _coalesce_value(args.qb_url, qb_module.get("url"), settings.get("qb_url"))
+    spec.qb_username = _coalesce_value(
+        args.qb_username, qb_module.get("username"), settings.get("qb_username")
+    )
+    spec.qb_password = _coalesce_value(
+        args.qb_password, qb_module.get("password"), settings.get("qb_password")
+    )
+    spec.qb_plugins = _coalesce_value(
+        args.qb_plugins, qb_module.get("plugins"), settings.get("qb_plugins")
+    ) or "all"
+    spec.qb_category = _coalesce_value(
+        args.qb_category, qb_module.get("category"), settings.get("qb_category")
+    ) or "all"
+    qb_download_dir = _coalesce_value(
+        args.qb_download_dir, qb_module.get("download_dir"), settings.get("qb_download_dir")
+    )
+    spec.qb_download_dir = Path(str(qb_download_dir)) if qb_download_dir else None
+
+    qb_cli_module, _ = get_search_module(settings, "qbittorrent-cli")
+    spec.qb_cli_command = _coalesce_value(
+        args.qb_cli_command, qb_cli_module.get("command"), settings.get("qb_cli_command")
+    )
+    qb_cli_timeout = _coalesce_int(
+        args.qb_cli_timeout, qb_cli_module.get("timeout"), settings.get("qb_cli_timeout")
+    )
+    if qb_cli_timeout:
+        spec.qb_cli_timeout = qb_cli_timeout
+
+    archie_module, _ = get_search_module(settings, "archie")
+    spec.archie_url = _coalesce_value(
+        args.archie_url, archie_module.get("url"), settings.get("archie_url")
+    )
+    archie_timeout = _coalesce_int(
+        args.archie_timeout, archie_module.get("timeout"), settings.get("archie_timeout")
+    )
+    if archie_timeout:
+        spec.archie_timeout = archie_timeout
+    archie_max = _coalesce_int(
+        args.archie_max_results,
+        archie_module.get("max_results"),
+        settings.get("archie_max_results"),
+    )
+    if archie_max:
+        spec.archie_max_results = archie_max
+
+    ftp_module, _ = get_search_module(settings, "ftp")
+    ftp_auto_module, _ = get_search_module(settings, "ftp-auto")
+    preferred_ftp = ftp_auto_module if provider == "ftp-auto" else ftp_module
+    secondary_ftp = ftp_module if provider == "ftp-auto" else ftp_auto_module
+
+    spec.ftp_host = _coalesce_value(
+        args.ftp_host,
+        preferred_ftp.get("host"),
+        secondary_ftp.get("host"),
+        settings.get("ftp_host"),
+    )
+    ftp_port = _coalesce_int(
+        args.ftp_port,
+        preferred_ftp.get("port"),
+        secondary_ftp.get("port"),
+        settings.get("ftp_port"),
+    )
+    if ftp_port:
+        spec.ftp_port = ftp_port
+    spec.ftp_user = _coalesce_value(
+        args.ftp_user,
+        preferred_ftp.get("user"),
+        secondary_ftp.get("user"),
+        settings.get("ftp_user"),
+    )
+    spec.ftp_password = _coalesce_value(
+        args.ftp_password,
+        preferred_ftp.get("password"),
+        secondary_ftp.get("password"),
+        settings.get("ftp_password"),
+    )
+    ftp_base_dir = _coalesce_value(
+        args.ftp_base_dir,
+        preferred_ftp.get("base_dir"),
+        secondary_ftp.get("base_dir"),
+        settings.get("ftp_base_dir"),
+    )
+    if ftp_base_dir is not None:
+        spec.ftp_base_dir = str(ftp_base_dir)
+    ftp_max_depth = _coalesce_int(
+        args.ftp_max_depth,
+        preferred_ftp.get("max_depth"),
+        secondary_ftp.get("max_depth"),
+        settings.get("ftp_max_depth"),
+    )
+    if ftp_max_depth is not None:
+        spec.ftp_max_depth = ftp_max_depth
+    ftp_timeout = _coalesce_int(
+        args.ftp_timeout,
+        preferred_ftp.get("timeout"),
+        secondary_ftp.get("timeout"),
+        settings.get("ftp_timeout"),
+    )
+    if ftp_timeout is not None:
+        spec.ftp_timeout = ftp_timeout
+    ftp_max_results = _coalesce_int(
+        args.ftp_max_results,
+        preferred_ftp.get("max_results"),
+        secondary_ftp.get("max_results"),
+        settings.get("ftp_max_results"),
+    )
+    if ftp_max_results is not None:
+        spec.ftp_max_results = ftp_max_results
+
     if args.ftp_seed_host:
         spec.ftp_seed_hosts = [str(item).strip() for item in args.ftp_seed_host if str(item).strip()]
     else:
-        seeds = settings.get("ftp_seed_hosts")
-        if isinstance(seeds, list):
-            spec.ftp_seed_hosts = [str(item).strip() for item in seeds if str(item).strip()]
+        ftp_seeds = _coalesce_value(
+            preferred_ftp.get("seed_hosts"),
+            secondary_ftp.get("seed_hosts"),
+            settings.get("ftp_seed_hosts"),
+        )
+        if isinstance(ftp_seeds, list):
+            spec.ftp_seed_hosts = [str(item).strip() for item in ftp_seeds if str(item).strip()]
+
+    gopher_module, _ = get_search_module(settings, "gopher")
+    spec.gopher_host = _coalesce_value(
+        args.gopher_host, gopher_module.get("host"), settings.get("gopher_host")
+    )
+    gopher_port = _coalesce_int(
+        args.gopher_port, gopher_module.get("port"), settings.get("gopher_port")
+    )
+    if gopher_port:
+        spec.gopher_port = gopher_port
+    gopher_selector = _coalesce_value(
+        args.gopher_selector, gopher_module.get("selector"), settings.get("gopher_selector")
+    )
+    if gopher_selector is not None:
+        spec.gopher_selector = str(gopher_selector)
+    gopher_timeout = _coalesce_int(
+        args.gopher_timeout, gopher_module.get("timeout"), settings.get("gopher_timeout")
+    )
+    if gopher_timeout is not None:
+        spec.gopher_timeout = gopher_timeout
+    gopher_max_results = _coalesce_int(
+        args.gopher_max_results,
+        gopher_module.get("max_results"),
+        settings.get("gopher_max_results"),
+    )
+    if gopher_max_results is not None:
+        spec.gopher_max_results = gopher_max_results
     if args.gopher_seed_host:
         spec.gopher_seed_hosts = [
             str(item).strip() for item in args.gopher_seed_host if str(item).strip()
         ]
     else:
-        seeds = settings.get("gopher_seed_hosts")
-        if isinstance(seeds, list):
-            spec.gopher_seed_hosts = [str(item).strip() for item in seeds if str(item).strip()]
+        gopher_seeds = _coalesce_value(
+            gopher_module.get("seed_hosts"),
+            settings.get("gopher_seed_hosts"),
+        )
+        if isinstance(gopher_seeds, list):
+            spec.gopher_seed_hosts = [
+                str(item).strip() for item in gopher_seeds if str(item).strip()
+            ]
+
+    veronica_module, _ = get_search_module(settings, "veronica")
+    spec.veronica_host = _coalesce_value(
+        args.veronica_host, veronica_module.get("host"), settings.get("veronica_host")
+    )
+    veronica_port = _coalesce_int(
+        args.veronica_port, veronica_module.get("port"), settings.get("veronica_port")
+    )
+    if veronica_port:
+        spec.veronica_port = veronica_port
+    veronica_selector = _coalesce_value(
+        args.veronica_selector,
+        veronica_module.get("selector"),
+        settings.get("veronica_selector"),
+    )
+    if veronica_selector is not None:
+        spec.veronica_selector = str(veronica_selector)
+    veronica_timeout = _coalesce_int(
+        args.veronica_timeout, veronica_module.get("timeout"), settings.get("veronica_timeout")
+    )
+    if veronica_timeout is not None:
+        spec.veronica_timeout = veronica_timeout
+    veronica_max_results = _coalesce_int(
+        args.veronica_max_results,
+        veronica_module.get("max_results"),
+        settings.get("veronica_max_results"),
+    )
+    if veronica_max_results is not None:
+        spec.veronica_max_results = veronica_max_results
     if args.veronica_seed_host:
         spec.veronica_seed_hosts = [
             str(item).strip() for item in args.veronica_seed_host if str(item).strip()
         ]
     else:
-        seeds = settings.get("veronica_seed_hosts")
-        if isinstance(seeds, list):
-            spec.veronica_seed_hosts = [str(item).strip() for item in seeds if str(item).strip()]
+        veronica_seeds = _coalesce_value(
+            veronica_module.get("seed_hosts"),
+            settings.get("veronica_seed_hosts"),
+        )
+        if isinstance(veronica_seeds, list):
+            spec.veronica_seed_hosts = [
+                str(item).strip() for item in veronica_seeds if str(item).strip()
+            ]
     spec.allow_torrents = args.pipeline_allow_torrents
     spec.download_enabled = args.pipeline_download
     spec.download_search_results = args.pipeline_download_search_results
