@@ -1304,6 +1304,8 @@ class DataCurationPipeline:
             results = self._search_qbittorrent_cli(self.spec.search_terms)
         elif provider == "archie":
             results = self._search_archie(self.spec.search_terms)
+        elif provider in {"ftp-auto", "ftp_auto", "ftp-discover", "ftp_discover"}:
+            results = self._search_ftp_auto(self.spec.search_terms)
         elif provider == "ftp":
             results = self._search_ftp(self.spec.search_terms)
         elif provider == "veronica":
@@ -2501,16 +2503,7 @@ class DataCurationPipeline:
         results: List[Dict[str, Any]] = []
         seen_urls: set[str] = set()
         if not base_url:
-            discovered = self._discover_ftp_hosts_via_web(cleaned_terms, limit=20)
-            fallback_hosts = self._resolve_seed_hosts(
-                primary=self.spec.ftp_host,
-                seeds=self.spec.ftp_seed_hosts,
-                default_port=int(self.spec.ftp_port or 21),
-            )
-            hosts = discovered or fallback_hosts
-            if not hosts:
-                return results
-            return self._search_ftp_with_hosts(cleaned_terms, hosts)
+            return self._search_ftp_auto(cleaned_terms)
         for term in cleaned_terms:
             if len(results) >= max_results:
                 break
@@ -2556,6 +2549,18 @@ class DataCurationPipeline:
                 if len(results) >= max_results:
                     break
         return results
+
+    def _search_ftp_auto(self, terms: List[str]) -> List[Dict[str, Any]]:
+        discovered = self._discover_ftp_hosts_via_web(terms, limit=20)
+        fallback_hosts = self._resolve_seed_hosts(
+            primary=self.spec.ftp_host,
+            seeds=self.spec.ftp_seed_hosts,
+            default_port=int(self.spec.ftp_port or 21),
+        )
+        hosts = discovered or fallback_hosts
+        if not hosts:
+            return []
+        return self._search_ftp_with_hosts(terms, hosts)
 
     def _discover_ftp_hosts_via_web(
         self,

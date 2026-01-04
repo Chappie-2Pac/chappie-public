@@ -10,7 +10,7 @@ alpha, so interfaces and pipelines can still evolve.
 - Runs a CLI with a start menu, letter shortcuts, and a layered status UI.
 - Executes the LLM data pipeline (lite/full) for scan -> transcribe -> curate -> teach.
 - Runs YAML workflows for repeatable tasks and artifacts.
-- Harvests internet sources (SearxNG / DuckDuckGo / qBittorrent / qBittorrent CLI / Archie / FTP / Veronica / Gopher) behind Access Guard.
+- Harvests internet sources (SearxNG / DuckDuckGo / qBittorrent / qBittorrent CLI / Archie / FTP-Auto / FTP / Veronica / Gopher) behind Access Guard.
 - Provides a deterministic LLM interface (template-only) with optional knowledge base hits.
 - LLM Front UI is currently disabled by policy (use the deterministic interface or Mistral).
 - Uses a todo runner to execute multiple pipeline tasks in parallel (GPU-aware).
@@ -79,12 +79,12 @@ In CLI, type `start` for the Windows-style start menu.
 ## Harvest Wizard
 
 The Harvest Wizard guides internet search and downloads, then runs the pipeline.
-It supports SearxNG, DuckDuckGo, qBittorrent, qBittorrent CLI, Archie, FTP, Veronica, and Gopher search. Access Guard prompts for a passphrase
+It supports SearxNG, DuckDuckGo, qBittorrent, qBittorrent CLI, Archie, FTP-Auto, FTP, Veronica, and Gopher search. Access Guard prompts for a passphrase
 before any internet feature is used.
 
 Typical flow:
 - Define topic mix + keywords.
-- Choose search provider (SearxNG, DuckDuckGo, qBittorrent, qBittorrent CLI, Archie, FTP, Veronica, or Gopher).
+- Choose search provider (SearxNG, DuckDuckGo, qBittorrent, qBittorrent CLI, Archie, FTP-Auto, FTP, Veronica, or Gopher).
 - Download, scan, transcribe, teach, and evaluate.
 
 Outputs land in `storage/pipelines/<run_id>/`.
@@ -137,6 +137,13 @@ python scripts/run_chappie.py --mode llm-pipeline \
   --pipeline-search-term "LLM advanced" \
   --pipeline-search-provider ftp \
   --ftp-host ftp.example.com \
+  --pipeline-auto-verify
+
+# Internet search (FTP auto-discovery)
+python scripts/run_chappie.py --mode llm-pipeline \
+  --pipeline-task "LLM Harvest" \
+  --pipeline-search-term "LLM advanced" \
+  --pipeline-search-provider ftp-auto \
   --pipeline-auto-verify
 
 # Internet search (Archie index via HTTP)

@@ -254,6 +254,7 @@ tests (new/changed in chappie-work):
   - Added search_provider=archie/veronica with settings + CLI args.
   - Archie uses HTTP URL template; Veronica uses gopher host + selector.
   - Archie falls back to web discovery + seed hosts when no URL is set.
+  - New ftp-auto provider runs web discovery and then FTP crawl.
 
 ## Known blockers from previous notes (verify on this host)
 - CUDA/NVML unstable on this machine (torch.cuda.is_available = false); GPU-first steps may fail.

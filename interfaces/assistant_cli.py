@@ -635,11 +635,12 @@ def interactive_plan(request: Optional[str]) -> AssistantPlan:
     )
     if plan.include_internet:
         provider = _prompt_with_recommendation(
-            "Search-Provider (none/searxng/duckduckgo/qbittorrent/archie/ftp/veronica/gopher)",
+            "Search-Provider (none/searxng/duckduckgo/qbittorrent/archie/ftp-auto/ftp/veronica/gopher)",
             "duckduckgo",
             help_text=(
                 "none = offline, searxng = Web-Suche, duckduckgo = public Web-Suche, "
-                "qbittorrent = Torrent-Suche, archie/veronica = Index-Suche, ftp/gopher = Server-Suche."
+                "qbittorrent = Torrent-Suche, archie/veronica = Index-Suche, "
+                "ftp-auto = Auto-Discovery, ftp/gopher = Server-Suche."
             ),
             recommendations=recommendations,
             wizard_settings=wizard_settings,
@@ -652,11 +653,14 @@ def interactive_plan(request: Optional[str]) -> AssistantPlan:
             "openweb",
             "qbittorrent",
             "archie",
+            "ftp-auto",
             "ftp",
             "veronica",
             "gopher",
         }:
             provider = "none"
+        if provider == "ftp-auto":
+            provider = "ftp-auto"
         plan.search_provider = provider
         if provider == "searxng":
             plan.searx_url = _prompt_with_recommendation(
@@ -998,11 +1002,12 @@ def interactive_harvest_plan() -> HarvestPlan:
             plan.performance_large_run_threshold = int(threshold)
 
     provider = _prompt_with_recommendation(
-        "Search-Provider (searxng/duckduckgo/qbittorrent/archie/ftp/veronica/gopher)",
+        "Search-Provider (searxng/duckduckgo/qbittorrent/archie/ftp-auto/ftp/veronica/gopher)",
         "duckduckgo",
         help_text=(
             "searxng = Web-Suche, duckduckgo = public Web-Suche, "
-            "qbittorrent = Torrent-Suche, archie/veronica = Index-Suche, ftp/gopher = Server-Suche."
+            "qbittorrent = Torrent-Suche, archie/veronica = Index-Suche, "
+            "ftp-auto = Auto-Discovery, ftp/gopher = Server-Suche."
         ),
         recommendations=recommendations,
         wizard_settings=wizard_settings,
@@ -1014,11 +1019,14 @@ def interactive_harvest_plan() -> HarvestPlan:
         "openweb",
         "qbittorrent",
         "archie",
+        "ftp-auto",
         "ftp",
         "veronica",
         "gopher",
     }:
         provider = "none"
+    if provider == "ftp-auto":
+        provider = "ftp-auto"
     plan.search_provider = provider
 
     if provider == "searxng":

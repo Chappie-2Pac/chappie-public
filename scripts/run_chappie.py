@@ -931,6 +931,10 @@ def parse_args() -> argparse.Namespace:
             "qb-cli",
             "qbt",
             "archie",
+            "ftp-auto",
+            "ftp_auto",
+            "ftp-discover",
+            "ftp_discover",
             "ftp",
             "veronica",
             "gopher",
@@ -3156,6 +3160,8 @@ def _run_llm_pipeline(
         provider = str(settings.get("search_provider", "none") or "none").lower()
     if provider in {"qbittorrent_cli", "qb-cli", "qbt"}:
         provider = "qbittorrent-cli"
+    if provider in {"ftp_auto", "ftp-discover", "ftp_discover"}:
+        provider = "ftp-auto"
     if provider not in {
         "none",
         "searxng",
@@ -3164,6 +3170,7 @@ def _run_llm_pipeline(
         "qbittorrent",
         "qbittorrent-cli",
         "archie",
+        "ftp-auto",
         "ftp",
         "veronica",
         "gopher",
