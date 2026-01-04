@@ -144,11 +144,14 @@ Erledigt:
 - Interface-Layer-Stack + Sidebar + Background Task Manager (CLI bleibt aktiv).
 - Xbox-Style UI Akzente (gruen, idle lava animation).
 - Frontend-LLM deaktiviert (Policy-Gate + Settings).
+- Assistant/Harvest Wizard laeuft ueber run_chappie (konsistente CLI-Ausgabe).
+- Task-Manager: task info/attach Stubs + ETA Platzhalter, Task-Log-IDs stabilisiert.
+- Pipeline: skip_step greift auch in langen Loops; auto max-performance bei grossen Transcribe-Runs.
 
 Offen (naechste Schritte):
-1) A1 Pipeline Reliability (Idempotenz + Resume + Auto-Verify).
-2) A2 Security Gates (Access Guard coverage + AG-CA enforcement).
-3) A3 Observability + Recovery (Fatal-Error-Policy, Logs).
+1) A1 Pipeline Reliability (Real-World Runs + Validierung).
+2) A2 Security Gates (Audit neuer Netzwerkpfade).
+3) A3 Observability + Recovery (Langlauf-Validierung, reale Fehlerfaelle).
 4) A4 Deterministisches LLM-Interface (KB-Profile + Refresh Task).
 5) A6 Jetson GPU-Only Profile (Preflight + Auto-Tuning).
 6) A7 UI/UX (Startmenue + Sidebar + Input-Router).

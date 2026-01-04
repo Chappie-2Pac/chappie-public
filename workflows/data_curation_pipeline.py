@@ -1880,6 +1880,11 @@ class DataCurationPipeline:
             raise FileNotFoundError("Missing train_candidates.jsonl for transcription.")
 
         is_large_run = self._is_large_transcribe_run(input_path)
+        requested_preset = (self.spec.performance_preset or "balanced").strip().lower()
+        effective_preset = requested_preset
+        if requested_preset == "auto" and is_large_run:
+            effective_preset = "max-performance"
+            self.spec.performance_preset = effective_preset
         output_mode = self._resolve_transcribe_output_mode(input_path)
         output_path = self._transcribed_output_file()
         output_dir = self._transcribed_output_dir() if output_mode == "per-file" else None
@@ -1934,6 +1939,8 @@ class DataCurationPipeline:
             "input": str(input_path),
             "output_mode": output_mode,
             "performance_preset": (self.spec.performance_preset or "balanced"),
+            "performance_preset_requested": requested_preset,
+            "performance_preset_effective": effective_preset,
             "large_run": is_large_run,
         }
         if output_dir and output_dir.exists():

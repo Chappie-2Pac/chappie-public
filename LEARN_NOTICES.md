@@ -270,6 +270,12 @@ tests (new/changed in chappie-work):
   - Teaching unit builder now uses _run_script so skip requests terminate the subprocess.
 - Task log numbering:
   - TaskManager re-syncs task_*.log counters before allocating a new task id.
+- Task manager UX:
+  - tasks list now includes ETA placeholder and pipeline step info when run_id is known.
+  - Added task info + task attach stubs for richer task inspection.
+  - Pipeline shortcut runs include an explicit pipeline run_id in the task label.
+- Transcribe performance:
+  - Auto preset flips to max-performance on large runs; stats record requested vs effective preset.
 - Docs:
   - CHAPPIE_LOGIC step flow now includes init_db/ingest_units/export_ready/wrap.
   - Pipeline help mentions the skip_step runtime command.

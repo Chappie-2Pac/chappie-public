@@ -27,9 +27,9 @@ Scope:
 - PDF parsing via Firefox (OCR/render correctness): open (no Firefox-based extraction path).
 - Teaching units should include full-file citations per document: partial (per-file transcribe output supported, but per-doc unit grouping not enforced end-to-end).
 - Internet search + web server + docs kept current: partial (providers and hub implemented; full doc audit still pending).
-- Task manager with foreground control + detailed ETA: partial (task list + logs exist; no foreground attach/ETA).
+- Task manager with foreground control + detailed ETA: partial (ETA placeholder + attach stub; no true foreground attach).
 - Sidebar CPU alignment: done.
-- Transcribe performance: partial (auto per-file output + max-performance preset exist; auto switch to max-performance for large runs not enforced).
+- Transcribe performance: partial (auto per-file output + max-performance for large runs enforced; still needs GPU utilization tuning).
 - Transcribed output split per PDF/dir: done (per-file output on large runs).
 - Full sequential file processing w/ re-checks: open (requires pipeline-level strategy and loop controls).
 - CLI output consistency (wizard vs args): done (assistant/harvest now run via run_chappie).
@@ -42,9 +42,9 @@ Scope:
 ## Deep Dive Plan (2.5h, 20-min blocks)
 1) Docs parity sweep (20m): done (CHAPPIE_LOGIC step order updated; README/Benutzer already matched).
 2) CLI parity (20m): done (assistant/harvest now run via run_chappie).
-3) Pipeline resume/manifest sanity (20m): run one lite pipeline with resume and verify manifest/status.
-4) Quality gate path (20m): run quality gate on sample data using dataset keywords.
-5) Task manager UX (20m): add ETA placeholders + foreground attach plan (design + stub).
-6) Transcribe perf policy (20m): enforce auto max-performance on large runs (if not already).
-7) KB refresh task (20m): add a simple todo task to run scripts/chappie_llm_train.py.
-8) Close loop (10m): update LEARN_NOTICES.md + final_plan.md status bullets.
+3) Pipeline resume/manifest sanity (20m): done (lite run + resume verified).
+4) Quality gate path (20m): done (dataset keyword run verified).
+5) Task manager UX (20m): done (ETA placeholder + attach stub + task info).
+6) Transcribe perf policy (20m): done (auto preset flips to max-performance on large runs).
+7) KB refresh task (20m): done (A4 todo tasks already run chappie_llm_train.py).
+8) Close loop (10m): done (LEARN_NOTICES + final_plan updated).

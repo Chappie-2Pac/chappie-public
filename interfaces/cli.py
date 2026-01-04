@@ -4,6 +4,7 @@ import shutil
 import sys
 import subprocess
 import time
+import uuid
 from pathlib import Path
 from typing import Any, List, Optional
 
@@ -335,6 +336,10 @@ class ChappieCLI:
     def _get_setting(self, key: str) -> bool:
         return bool(self.settings.get(key, False))
 
+    def _make_run_id(self) -> str:
+        timestamp = time.strftime("%Y%m%d_%H%M%S", time.gmtime())
+        return f"{timestamp}_{uuid.uuid4().hex[:8]}"
+
     def _show_help_overview(self) -> None:
         print(render_help_overview(self._ui_language()))
 
@@ -537,13 +542,46 @@ class ChappieCLI:
         if action in {"follow", "f"} and len(parts) >= 3:
             self._follow_task_log(parts[2])
             return
+        if action in {"info", "show"} and len(parts) >= 3:
+            self._print_task_info(parts[2])
+            return
+        if action in {"attach"} and len(parts) >= 3:
+            self._attach_task(parts[2])
+            return
         if action in {"stop", "kill"} and len(parts) >= 3:
             self._stop_task(parts[2])
             return
         if action in {"list"}:
             self._print_task_list()
             return
-        print("Usage: tasks | task log <id> | task follow <id> | task stop <id>")
+        print(
+            "Usage: tasks | task log <id> | task follow <id> | task info <id> | task attach <id> | task stop <id>"
+        )
+
+    def _infer_pipeline_run_id(self, record: TaskRecord) -> Optional[str]:
+        cmd = record.command or []
+        for index, token in enumerate(cmd):
+            if token == "--pipeline-run-id" and index + 1 < len(cmd):
+                return str(cmd[index + 1])
+        return None
+
+    def _load_pipeline_status(self, run_id: str) -> Optional[dict]:
+        status_path = Path("storage") / "pipelines" / run_id / "pipeline_status.json"
+        if not status_path.exists():
+            return None
+        try:
+            return json.loads(status_path.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+
+    def _format_pipeline_progress(self, status: dict) -> str:
+        step = status.get("current_step") or status.get("last_step") or "-"
+        idx = status.get("current_step_index") or status.get("last_step_index")
+        steps_requested = status.get("steps_requested") if isinstance(status, dict) else None
+        total = len(steps_requested) if isinstance(steps_requested, list) else 0
+        if idx and total:
+            return f"{step}({idx}/{total})"
+        return str(step)
 
     def _print_task_list(self) -> None:
         tasks = self.task_manager.list_tasks()
@@ -553,9 +591,18 @@ class ChappieCLI:
         print("Tasks:")
         for task in tasks:
             runtime = int(time.time() - task.started_at)
+            extra_parts = []
+            run_id = self._infer_pipeline_run_id(task)
+            if run_id:
+                extra_parts.append(f"run={run_id}")
+                status = self._load_pipeline_status(run_id)
+                if status:
+                    extra_parts.append(f"step={self._format_pipeline_progress(status)}")
+            extra_parts.append("eta=?")
+            extras = " ".join(extra_parts)
             print(
                 f"- {task.task_id} {task.status} pid={task.pid} {task.label} "
-                f"({runtime}s) log={task.log_path}"
+                f"({runtime}s) {extras} log={task.log_path}"
             )
 
     def _show_task_log(self, task_id: str) -> None:
@@ -597,6 +644,41 @@ class ChappieCLI:
             print(f"[Task] Stop signal sent to {task_id}.")
         else:
             print(f"[Task] Task not running: {task_id}.")
+
+    def _print_task_info(self, task_id: str) -> None:
+        record = self.task_manager.get_task(task_id)
+        if not record:
+            print(f"[Task] Unknown task: {task_id}.")
+            return
+        runtime = int(time.time() - record.started_at)
+        print(f"Task {record.task_id}")
+        print(f"  Status: {record.status}")
+        print(f"  PID: {record.pid}")
+        print(f"  Label: {record.label}")
+        print(f"  Runtime: {runtime}s")
+        print(f"  Log: {record.log_path}")
+        if record.command:
+            print(f"  Command: {' '.join(record.command)}")
+        run_id = self._infer_pipeline_run_id(record)
+        if run_id:
+            print(f"  Pipeline run: {run_id}")
+            status = self._load_pipeline_status(run_id)
+            if status:
+                print(f"  Pipeline state: {status.get('state')}")
+                print(f"  Pipeline step: {self._format_pipeline_progress(status)}")
+                steps_run = len(status.get('steps_run') or [])
+                steps_skipped = len(status.get('steps_skipped') or [])
+                total = len(status.get('steps_requested') or [])
+                if total:
+                    print(f"  Pipeline progress: {steps_run}/{total} (skipped {steps_skipped})")
+                print("  ETA: unknown")
+
+    def _attach_task(self, task_id: str) -> None:
+        record = self.task_manager.get_task(task_id)
+        if not record:
+            print(f"[Task] Unknown task: {task_id}.")
+            return
+        print("[Task] Foreground attach is not available. Use `task follow <id>` for live logs.")
 
     def _run_analyze_prompt(self) -> None:
         if not sys.stdin.isatty():
@@ -718,14 +800,23 @@ class ChappieCLI:
             else:
                 print("No source path provided.")
             return
-        args = ["--mode", "llm-pipeline", "--pipeline-source", source, "--pipeline-auto-verify"]
+        run_id = self._make_run_id()
+        args = [
+            "--mode",
+            "llm-pipeline",
+            "--pipeline-run-id",
+            run_id,
+            "--pipeline-source",
+            source,
+            "--pipeline-auto-verify",
+        ]
         if task:
             args.extend(["--pipeline-task", task])
         if mode == "full":
             args.append("--pipeline-full")
         else:
             args.append("--pipeline-lite")
-        self._spawn_run_chappie_async(args, "pipeline")
+        self._spawn_run_chappie_async(args, f"pipeline:{run_id}")
 
     def _run_memory_shortcut(self) -> None:
         if not sys.stdin.isatty():
