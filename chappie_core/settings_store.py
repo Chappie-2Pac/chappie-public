@@ -1,12 +1,15 @@
 from __future__ import annotations
 
-import json
 import copy
+import json
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 
-SETTINGS_PATH = Path("storage") / "settings.json"
+DEFAULT_SETTINGS_PATH = Path("storage") / "settings.json"
+_SETTINGS_ENV = os.environ.get("CHAPPIE_SETTINGS_PATH", "").strip()
+SETTINGS_PATH = Path(_SETTINGS_ENV) if _SETTINGS_ENV else DEFAULT_SETTINGS_PATH
 
 WORKFLOW_DEFAULTS: Dict[str, Any] = {
     "auto_boost": False,

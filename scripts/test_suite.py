@@ -50,10 +50,28 @@ def _confirm(prompt: str) -> bool:
     return answer in {"y", "yes"}
 
 
+def _ensure_test_settings(path: Path) -> None:
+    if path.exists():
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"jetson_prompted": True}
+    path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+
+
+def _test_env() -> dict:
+    env = os.environ.copy()
+    settings_path = env.get("CHAPPIE_SETTINGS_PATH", "").strip()
+    if not settings_path:
+        settings_path = str(ROOT / "storage" / "tests" / "settings.json")
+        env["CHAPPIE_SETTINGS_PATH"] = settings_path
+    _ensure_test_settings(Path(settings_path))
+    return env
+
+
 def _run_commands(commands: List[List[str]]) -> bool:
     ok = True
     for cmd in commands:
-        result = subprocess.run(cmd, cwd=ROOT, check=False)
+        result = subprocess.run(cmd, cwd=ROOT, env=_test_env(), check=False)
         if result.returncode != 0:
             ok = False
             break
