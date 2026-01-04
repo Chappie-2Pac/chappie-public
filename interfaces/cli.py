@@ -678,7 +678,8 @@ class ChappieCLI:
         if not record:
             print(f"[Task] Unknown task: {task_id}.")
             return
-        print("[Task] Foreground attach is not available. Use `task follow <id>` for live logs.")
+        print("[Task] Attaching to task log (stdin not forwarded).")
+        self._follow_task_log(task_id)
 
     def _run_analyze_prompt(self) -> None:
         if not sys.stdin.isatty():

@@ -272,7 +272,7 @@ tests (new/changed in chappie-work):
   - TaskManager re-syncs task_*.log counters before allocating a new task id.
 - Task manager UX:
   - tasks list now includes ETA placeholder and pipeline step info when run_id is known.
-  - Added task info + task attach stubs for richer task inspection.
+  - Added task info and task attach (log follow; stdin not forwarded).
   - Pipeline shortcut runs include an explicit pipeline run_id in the task label.
 - Transcribe performance:
   - Auto preset flips to max-performance on large runs; stats record requested vs effective preset.
