@@ -293,6 +293,11 @@ tests (new/changed in chappie-work):
   - Default OCR engine switched to tesseract to avoid easyocr dependency errors.
 - Training candidates:
   - build_training_set now uses dataset/item keywords if provided; otherwise keeps all ALLOW entries.
+- Transcribe robustness:
+  - transcribe_media now logs per-file failures and skips them instead of aborting the run.
+- Ingest resume fix:
+  - ingest_units now writes an ingest_units.done marker and skips only when units already exist.
+  - Avoids resume skipping ingestion just because data_curator.db exists.
 
 ## Known blockers from previous notes (verify on this host)
 - CUDA/NVML unstable on this machine (torch.cuda.is_available = false); GPU-first steps may fail.

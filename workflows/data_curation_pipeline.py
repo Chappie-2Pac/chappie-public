@@ -1716,7 +1716,16 @@ class DataCurationPipeline:
         self.outputs["curator_db"] = str(self.workspace / "data_curator.db")
 
     def step_ingest_units(self) -> None:
+        marker = self._ingest_marker_path()
+        if marker.exists():
+            return
+        existing = self._teaching_units_count()
+        if existing and existing > 0:
+            self._write_ingest_marker(marker, existing)
+            return
         self._run_script(self._script_path("ingest_teaching_units_jsonl.py"), step_name="ingest_units")
+        inserted = self._teaching_units_count() or 0
+        self._write_ingest_marker(marker, inserted)
 
     def step_export_ready(self) -> None:
         output_path = self.workspace / "training_ready_units.jsonl"
@@ -1804,6 +1813,34 @@ class DataCurationPipeline:
         self._run_script(script, extra_args=args, cwd=self.workspace, step_name="quality")
         self.outputs["quality_filtered"] = str(output_path)
         self.outputs["quality_report"] = str(report_path)
+
+    def _ingest_marker_path(self) -> Path:
+        return self.workspace / "ingest_units.done"
+
+    def _write_ingest_marker(self, path: Path, inserted: int) -> None:
+        payload = {
+            "inserted": int(inserted),
+            "completed_at": _now_iso(),
+        }
+        path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+
+    def _teaching_units_count(self) -> Optional[int]:
+        db_path = self.workspace / "data_curator.db"
+        if not db_path.exists():
+            return None
+        try:
+            import duckdb
+        except Exception:
+            return None
+        try:
+            con = duckdb.connect(str(db_path))
+            row = con.execute("select count(*) from teaching_units").fetchone()
+            con.close()
+            if row:
+                return int(row[0])
+        except Exception:
+            return None
+        return None
 
     def step_evaluate(self) -> None:
         input_path = self._resolve_training_dataset()
@@ -4085,7 +4122,7 @@ class DataCurationPipeline:
             "dedup": [self.workspace / "train_chunks_dedup.jsonl"],
             "teach": [self.workspace / "teaching_units.jsonl"],
             "init_db": [self.workspace / "data_curator.db"],
-            "ingest_units": [self.workspace / "data_curator.db"],
+            "ingest_units": [self._ingest_marker_path()],
             "export_ready": [self.workspace / "training_ready_units.jsonl"],
             "quality": [
                 self.workspace / "quality_filtered.jsonl",

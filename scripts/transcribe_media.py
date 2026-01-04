@@ -943,6 +943,10 @@ def main() -> None:
                     if detector and not language_hint:
                         detected_language = _detect_language_from_text(text)
                         language_hint = detected_language or args.language
+            except Exception as exc:
+                skipped += 1
+                print(f"[Transcribe] Failed for {path}: {exc}", file=sys.stderr)
+                continue
             finally:
                 if tmp_audio and tmp_audio.exists():
                     tmp_audio.unlink(missing_ok=True)
