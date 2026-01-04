@@ -3631,6 +3631,11 @@ def _run_llm_pipeline(
     pipeline = DataCurationPipeline(spec)
     if auto_resume:
         pipeline.stats["resume_auto"] = True
+    steps = pipeline._resolve_steps()
+    pipeline.workspace.mkdir(parents=True, exist_ok=True)
+    pipeline.downloads_dir.mkdir(parents=True, exist_ok=True)
+    if not pipeline.manifest_path.exists():
+        pipeline._write_manifest(state="pending", steps_requested=steps)
     callbacks = [log_router.handle_pipeline_event, _resume_progress_callback(pipeline.run_id)]
     if interface_manager:
         callbacks.insert(0, interface_manager.publish_event)

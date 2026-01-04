@@ -130,6 +130,11 @@ def main() -> int:
         if applied:
             spec.benchmark_overrides = applied
     pipeline = DataCurationPipeline(spec)
+    steps = pipeline._resolve_steps()
+    pipeline.workspace.mkdir(parents=True, exist_ok=True)
+    pipeline.downloads_dir.mkdir(parents=True, exist_ok=True)
+    if not pipeline.manifest_path.exists():
+        pipeline._write_manifest(state="pending", steps_requested=steps)
     try:
         pipeline.run()
     except Exception as exc:
