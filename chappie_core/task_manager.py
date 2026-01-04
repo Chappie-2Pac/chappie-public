@@ -60,17 +60,29 @@ class TaskManager:
         self._load_state()
         self._sync_counter_with_logs()
 
-    def start_task(self, command: List[str], *, label: str) -> TaskRecord:
+    def start_task(
+        self,
+        command: List[str],
+        *,
+        label: str,
+        stdin_mode: str = "pipe",
+    ) -> TaskRecord:
         self.log_dir.mkdir(parents=True, exist_ok=True)
         task_id = self._next_task_id()
         log_path = self.log_dir / f"{task_id}.log"
         log_handle = log_path.open("w", encoding="utf-8")
+        stdin = subprocess.DEVNULL
+        if stdin_mode == "pipe":
+            stdin = subprocess.PIPE
+        elif stdin_mode == "inherit":
+            stdin = None
         process = subprocess.Popen(
             command,
-            stdin=subprocess.DEVNULL,
+            stdin=stdin,
             stdout=log_handle,
             stderr=subprocess.STDOUT,
             start_new_session=True,
+            text=True,
         )
         record = TaskRecord(
             task_id=task_id,
@@ -92,6 +104,20 @@ class TaskManager:
         )
         watcher.start()
         return record
+
+    def send_input(self, task_id: str, text: str) -> bool:
+        with self._lock:
+            process = self._processes.get(task_id)
+        if not process or process.poll() is not None:
+            return False
+        if not process.stdin:
+            return False
+        try:
+            process.stdin.write(text)
+            process.stdin.flush()
+            return True
+        except Exception:
+            return False
 
     def list_tasks(self) -> List[TaskRecord]:
         self._refresh_detached_tasks()
@@ -140,6 +166,11 @@ class TaskManager:
         log_handle,
     ) -> None:
         return_code = process.wait()
+        try:
+            if process.stdin:
+                process.stdin.close()
+        except Exception:
+            pass
         try:
             log_handle.close()
         except Exception:

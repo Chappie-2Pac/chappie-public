@@ -460,6 +460,7 @@ class DataCurationPipeline:
                             current_step=step,
                             current_index=index,
                             status="running_async",
+                            started_at=step_started_at,
                         )
                         self._append_event(
                             {
@@ -477,6 +478,7 @@ class DataCurationPipeline:
                         current_step=step,
                         current_index=index,
                         status="running",
+                        started_at=step_started_at,
                     )
                     started = time.monotonic()
                     attempt = 0
@@ -517,6 +519,7 @@ class DataCurationPipeline:
                                     current_step=step,
                                     current_index=index,
                                     status="retrying",
+                                    started_at=step_started_at,
                                 )
                                 time.sleep(max(0.1, backoff))
                                 continue
@@ -1102,6 +1105,7 @@ class DataCurationPipeline:
         current_step: Optional[str] = None,
         current_index: Optional[int] = None,
         status: Optional[str] = None,
+        started_at: Optional[str] = None,
         error: Optional[str] = None,
         error_id: Optional[str] = None,
     ) -> None:
@@ -1127,6 +1131,8 @@ class DataCurationPipeline:
             payload["current_step_index"] = current_index
         if status:
             payload["current_step_status"] = status
+        if started_at:
+            payload["current_step_started_at"] = started_at
         if error:
             payload["error"] = error
         if error_id:

@@ -145,7 +145,7 @@ Erledigt:
 - Xbox-Style UI Akzente (gruen, idle lava animation).
 - Frontend-LLM deaktiviert (Policy-Gate + Settings).
 - Assistant/Harvest Wizard laeuft ueber run_chappie (konsistente CLI-Ausgabe).
-- Task-Manager: task info/attach Stubs + ETA Platzhalter, Task-Log-IDs stabilisiert.
+- Task-Manager: task info/attach (log follow + input send), ETA-Schaetzung, Task-Log-IDs stabilisiert.
 - Pipeline: skip_step greift auch in langen Loops; auto max-performance bei grossen Transcribe-Runs.
 
 Offen (naechste Schritte):

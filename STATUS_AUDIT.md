@@ -27,7 +27,7 @@ Scope:
 - PDF parsing via Firefox (OCR/render correctness): open (no Firefox-based extraction path).
 - Teaching units should include full-file citations per document: partial (per-file transcribe output supported, but per-doc unit grouping not enforced end-to-end).
 - Internet search + web server + docs kept current: partial (providers and hub implemented; full doc audit still pending).
-- Task manager with foreground control + detailed ETA: partial (ETA placeholder + attach follows log; no stdin attach).
+- Task manager with foreground control + detailed ETA: partial (ETA estimates + attach log with /send; no true stdin TTY attach).
 - Sidebar CPU alignment: done.
 - Transcribe performance: partial (auto per-file output + max-performance for large runs enforced; still needs GPU utilization tuning).
 - Transcribed output split per PDF/dir: done (per-file output on large runs).

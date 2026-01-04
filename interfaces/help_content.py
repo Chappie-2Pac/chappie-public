@@ -40,7 +40,7 @@ def render_onboarding(language: str = "en") -> str:
             "",
             "Tipp:",
             "- `help` zeigt alle Buchstaben-Shortcuts.",
-            "- `tasks` listet Hintergrund-Jobs (`task info <id>` + `task follow <id>`).",
+            "- `tasks` listet Hintergrund-Jobs (`task info <id>` + `task attach <id>`).",
         ]
     else:
         lines = [
@@ -54,7 +54,7 @@ def render_onboarding(language: str = "en") -> str:
             "",
             "Tip:",
             "- `help` shows all letter shortcuts.",
-            "- `tasks` lists background jobs (`task info <id>` + `task follow <id>`).",
+            "- `tasks` lists background jobs (`task info <id>` + `task attach <id>`).",
         ]
     return "\n".join(lines)
 

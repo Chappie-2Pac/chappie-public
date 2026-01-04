@@ -271,11 +271,14 @@ tests (new/changed in chappie-work):
 - Task log numbering:
   - TaskManager re-syncs task_*.log counters before allocating a new task id.
 - Task manager UX:
-  - tasks list now includes ETA placeholder and pipeline step info when run_id is known.
-  - Added task info and task attach (log follow; stdin not forwarded).
+  - tasks list now shows pipeline step + ETA estimates based on historical step durations.
+  - Added task info + attach controls (/stop, /skip, /send) with interactive log follow.
   - Pipeline shortcut runs include an explicit pipeline run_id in the task label.
+  - Background tasks now keep stdin open so `task send` can forward input when supported.
 - Transcribe performance:
   - Auto preset flips to max-performance on large runs; stats record requested vs effective preset.
+- Pipeline status:
+  - pipeline_status.json now includes current_step_started_at to improve ETA estimates.
 - Docs:
   - CHAPPIE_LOGIC step flow now includes init_db/ingest_units/export_ready/wrap.
   - Pipeline help mentions the skip_step runtime command.

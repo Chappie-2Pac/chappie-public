@@ -5,6 +5,8 @@ import sys
 import subprocess
 import time
 import uuid
+from datetime import datetime, timezone
+import select
 from pathlib import Path
 from typing import Any, List, Optional
 
@@ -62,6 +64,9 @@ class ChappieCLI:
             on_update=self._update_task_status,
             state_path=Path("storage") / "tasks" / "tasks.json",
         )
+        self._pipeline_step_averages: dict[str, float] = {}
+        self._pipeline_step_averages_at = 0.0
+        self._pipeline_step_averages_ttl = 30.0
 
     def run(self) -> str:
         """
@@ -340,6 +345,97 @@ class ChappieCLI:
         timestamp = time.strftime("%Y%m%d_%H%M%S", time.gmtime())
         return f"{timestamp}_{uuid.uuid4().hex[:8]}"
 
+    def _pipeline_workspace_root(self) -> Path:
+        root = str(self.settings.get("pipeline_workspace_root") or "").strip()
+        if not root:
+            root = str(Path("storage") / "pipelines")
+        return Path(root)
+
+    @staticmethod
+    def _parse_iso_timestamp(value: Optional[str]) -> Optional[float]:
+        if not value:
+            return None
+        try:
+            dt = datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+        except (TypeError, ValueError):
+            return None
+        return dt.replace(tzinfo=timezone.utc).timestamp()
+
+    def _load_pipeline_step_averages(self) -> dict[str, float]:
+        now = time.time()
+        if now - self._pipeline_step_averages_at < self._pipeline_step_averages_ttl:
+            return dict(self._pipeline_step_averages)
+        totals: dict[str, float] = {}
+        counts: dict[str, int] = {}
+        root = self._pipeline_workspace_root()
+        for summary_path in root.glob("*/pipeline_summary.json"):
+            try:
+                payload = json.loads(summary_path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            durations = payload.get("stats", {}).get("step_durations") or {}
+            if not isinstance(durations, dict):
+                continue
+            for step, duration in durations.items():
+                try:
+                    value = float(duration)
+                except (TypeError, ValueError):
+                    continue
+                if value <= 0:
+                    continue
+                totals[step] = totals.get(step, 0.0) + value
+                counts[step] = counts.get(step, 0) + 1
+        averages = {
+            step: totals[step] / counts[step] for step in totals if counts.get(step, 0) > 0
+        }
+        self._pipeline_step_averages = dict(averages)
+        self._pipeline_step_averages_at = now
+        return averages
+
+    def _estimate_pipeline_eta(self, run_id: str) -> Optional[int]:
+        status = self._load_pipeline_status(run_id)
+        if not status:
+            return None
+        steps_requested = status.get("steps_requested")
+        if not isinstance(steps_requested, list) or not steps_requested:
+            return None
+        averages = self._load_pipeline_step_averages()
+        if not averages:
+            return None
+        current_step = status.get("current_step") or status.get("last_step")
+        current_index = status.get("current_step_index") or status.get("last_step_index")
+        if current_index is None and current_step in steps_requested:
+            current_index = steps_requested.index(current_step) + 1
+        start_idx = max(0, int(current_index or 1) - 1)
+        remaining = steps_requested[start_idx:]
+        total = 0.0
+        for step in remaining:
+            duration = averages.get(step)
+            if duration:
+                total += duration
+        started_at = status.get("current_step_started_at")
+        if current_step and started_at and current_step in averages:
+            started_ts = self._parse_iso_timestamp(started_at)
+            if started_ts:
+                elapsed = time.time() - started_ts
+                if elapsed > 0:
+                    total = max(0.0, total - elapsed)
+        if total <= 0:
+            return None
+        return int(total)
+
+    @staticmethod
+    def _format_eta(seconds: Optional[int]) -> str:
+        if seconds is None:
+            return "eta=?"
+        if seconds < 60:
+            return f"eta~{seconds}s"
+        minutes, sec = divmod(seconds, 60)
+        if minutes < 60:
+            return f"eta~{minutes}m{sec:02d}s"
+        hours, minutes = divmod(minutes, 60)
+        return f"eta~{hours}h{minutes:02d}m"
+
     def _show_help_overview(self) -> None:
         print(render_help_overview(self._ui_language()))
 
@@ -548,6 +644,10 @@ class ChappieCLI:
         if action in {"attach"} and len(parts) >= 3:
             self._attach_task(parts[2])
             return
+        if action in {"send", "input"} and len(parts) >= 4:
+            payload = " ".join(parts[3:])
+            self._send_task_input(parts[2], payload)
+            return
         if action in {"stop", "kill"} and len(parts) >= 3:
             self._stop_task(parts[2])
             return
@@ -555,7 +655,8 @@ class ChappieCLI:
             self._print_task_list()
             return
         print(
-            "Usage: tasks | task log <id> | task follow <id> | task info <id> | task attach <id> | task stop <id>"
+            "Usage: tasks | task log <id> | task follow <id> | task info <id> | "
+            "task attach <id> | task send <id> <text> | task stop <id>"
         )
 
     def _infer_pipeline_run_id(self, record: TaskRecord) -> Optional[str]:
@@ -566,7 +667,7 @@ class ChappieCLI:
         return None
 
     def _load_pipeline_status(self, run_id: str) -> Optional[dict]:
-        status_path = Path("storage") / "pipelines" / run_id / "pipeline_status.json"
+        status_path = self._pipeline_workspace_root() / run_id / "pipeline_status.json"
         if not status_path.exists():
             return None
         try:
@@ -598,7 +699,8 @@ class ChappieCLI:
                 status = self._load_pipeline_status(run_id)
                 if status:
                     extra_parts.append(f"step={self._format_pipeline_progress(status)}")
-            extra_parts.append("eta=?")
+            eta = self._estimate_pipeline_eta(run_id) if run_id else None
+            extra_parts.append(self._format_eta(eta))
             extras = " ".join(extra_parts)
             print(
                 f"- {task.task_id} {task.status} pid={task.pid} {task.label} "
@@ -645,6 +747,16 @@ class ChappieCLI:
         else:
             print(f"[Task] Task not running: {task_id}.")
 
+    def _send_task_input(self, task_id: str, payload: str) -> None:
+        text = (payload or "").strip()
+        if not text:
+            print("[Task] No input provided.")
+            return
+        if self.task_manager.send_input(task_id, text + "\n"):
+            print(f"[Task] Sent input to {task_id}.")
+        else:
+            print(f"[Task] Input not available for {task_id}.")
+
     def _print_task_info(self, task_id: str) -> None:
         record = self.task_manager.get_task(task_id)
         if not record:
@@ -666,20 +778,83 @@ class ChappieCLI:
             if status:
                 print(f"  Pipeline state: {status.get('state')}")
                 print(f"  Pipeline step: {self._format_pipeline_progress(status)}")
+                started_at = status.get("current_step_started_at")
+                if started_at:
+                    print(f"  Step started at: {started_at}")
                 steps_run = len(status.get('steps_run') or [])
                 steps_skipped = len(status.get('steps_skipped') or [])
                 total = len(status.get('steps_requested') or [])
                 if total:
                     print(f"  Pipeline progress: {steps_run}/{total} (skipped {steps_skipped})")
-                print("  ETA: unknown")
+                eta = self._estimate_pipeline_eta(run_id)
+                print(f"  ETA: {self._format_eta(eta)}")
 
     def _attach_task(self, task_id: str) -> None:
         record = self.task_manager.get_task(task_id)
         if not record:
             print(f"[Task] Unknown task: {task_id}.")
             return
-        print("[Task] Attaching to task log (stdin not forwarded).")
-        self._follow_task_log(task_id)
+        if not sys.stdin.isatty():
+            print("[Task] Attach requires interactive input; falling back to log follow.")
+            self._follow_task_log(task_id)
+            return
+        if not record.log_path.exists():
+            print(f"[Task] No log found for {task_id}.")
+            return
+        run_id = self._infer_pipeline_run_id(record)
+        print("[Task] Attach mode. Commands: /quit /stop /skip /send <text>")
+        print("[Task] Log follow active (Ctrl+C to detach).")
+        tail = self.task_manager.tail_log(task_id, lines=30)
+        if tail:
+            print(tail)
+        last_status_ts = 0.0
+        try:
+            with record.log_path.open("r", encoding="utf-8", errors="ignore") as handle:
+                handle.seek(0, os.SEEK_END)
+                while True:
+                    line = handle.readline()
+                    if line:
+                        print(line, end="")
+                    else:
+                        time.sleep(0.2)
+                    now = time.time()
+                    if run_id and now - last_status_ts > 5:
+                        status = self._load_pipeline_status(run_id)
+                        if status:
+                            eta = self._estimate_pipeline_eta(run_id)
+                            print(
+                                f"[Attach] run={run_id} state={status.get('state')} "
+                                f"step={self._format_pipeline_progress(status)} {self._format_eta(eta)}"
+                            )
+                        last_status_ts = now
+                    if sys.stdin.isatty():
+                        ready, _, _ = select.select([sys.stdin], [], [], 0)
+                        if ready:
+                            user_line = sys.stdin.readline()
+                            if not user_line:
+                                break
+                            command = user_line.strip()
+                            if not command:
+                                continue
+                            if command in {"/quit", "/q"}:
+                                break
+                            if command in {"/stop", "/kill"}:
+                                self._stop_task(task_id)
+                                continue
+                            if command in {"/skip"} and run_id:
+                                self._request_skip_for_run(run_id)
+                                continue
+                            if command.startswith("/send "):
+                                payload = command[len("/send ") :].strip()
+                                if payload:
+                                    self._send_task_input(task_id, payload)
+                                continue
+                            self._send_task_input(task_id, command)
+                    latest = self.task_manager.get_task(task_id)
+                    if latest and latest.status != "running":
+                        break
+        except KeyboardInterrupt:
+            print("\n[Task] Attach stopped.")
 
     def _run_analyze_prompt(self) -> None:
         if not sys.stdin.isatty():
@@ -910,6 +1085,27 @@ class ChappieCLI:
             print(f"Skip-Request fuer Step '{current_step}' gesetzt (Run {run_id}).")
         else:
             print(f"Skip request set for step '{current_step}' (run {run_id}).")
+
+    def _request_skip_for_run(self, run_id: str, step: Optional[str] = None) -> bool:
+        workspace = self._pipeline_workspace_root() / run_id
+        status = self._load_pipeline_status(run_id)
+        current_step = step or (status.get("current_step") if status else None) or "current"
+        requested_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        skip_path = workspace / "pipeline_skip.json"
+        payload = {
+            "run_id": run_id,
+            "step": str(current_step),
+            "requested_at": requested_at,
+        }
+        try:
+            skip_path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+        except Exception:
+            return False
+        if self._ui_language() == "de":
+            print(f"Skip-Request fuer Step '{current_step}' gesetzt (Run {run_id}).")
+        else:
+            print(f"Skip request set for step '{current_step}' (run {run_id}).")
+        return True
 
     def _run_sync_after_run(self) -> None:
         script = Path(__file__).resolve().parents[1] / "scripts" / "sync_chappie_dirs.py"
