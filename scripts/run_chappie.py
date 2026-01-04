@@ -930,7 +930,9 @@ def parse_args() -> argparse.Namespace:
             "qbittorrent_cli",
             "qb-cli",
             "qbt",
+            "archie",
             "ftp",
+            "veronica",
             "gopher",
         ],
         default="none",
@@ -985,6 +987,20 @@ def parse_args() -> argparse.Namespace:
         "--qb-cli-timeout",
         type=int,
         help="qBittorrent CLI timeout in seconds",
+    )
+    pipeline.add_argument(
+        "--archie-url",
+        help="Archie search URL (use {query} placeholder or q=)",
+    )
+    pipeline.add_argument(
+        "--archie-timeout",
+        type=int,
+        help="Archie search timeout in seconds",
+    )
+    pipeline.add_argument(
+        "--archie-max-results",
+        type=int,
+        help="Archie max results (default: 200)",
     )
     pipeline.add_argument(
         "--qb-plugins",
@@ -1044,6 +1060,34 @@ def parse_args() -> argparse.Namespace:
     pipeline.add_argument(
         "--gopher-host",
         help="Gopher host for gopher search (e.g. gopher.floodgap.com)",
+    )
+    pipeline.add_argument(
+        "--veronica-host",
+        help="Veronica gopher host (e.g. gopher.floodgap.com)",
+    )
+    pipeline.add_argument(
+        "--veronica-port",
+        type=int,
+        help="Veronica gopher port (default: 70)",
+    )
+    pipeline.add_argument(
+        "--veronica-selector",
+        help="Veronica selector (type-7 search selector)",
+    )
+    pipeline.add_argument(
+        "--veronica-max-results",
+        type=int,
+        help="Veronica result limit (default: 200)",
+    )
+    pipeline.add_argument(
+        "--veronica-timeout",
+        type=int,
+        help="Veronica timeout in seconds (default: 20)",
+    )
+    pipeline.add_argument(
+        "--veronica-seed-host",
+        action="append",
+        help="Veronica seed host (repeatable, used when --veronica-host is empty)",
     )
     pipeline.add_argument(
         "--gopher-seed-host",
@@ -3119,7 +3163,9 @@ def _run_llm_pipeline(
         "openweb",
         "qbittorrent",
         "qbittorrent-cli",
+        "archie",
         "ftp",
+        "veronica",
         "gopher",
     }:
         provider = "none"
@@ -3144,6 +3190,19 @@ def _run_llm_pipeline(
         timeout = settings.get("qb_cli_timeout")
         if isinstance(timeout, int) and timeout > 0:
             spec.qb_cli_timeout = timeout
+    spec.archie_url = args.archie_url or settings.get("archie_url")
+    if args.archie_timeout is not None:
+        spec.archie_timeout = int(args.archie_timeout)
+    else:
+        timeout = settings.get("archie_timeout")
+        if isinstance(timeout, int):
+            spec.archie_timeout = timeout
+    if args.archie_max_results is not None:
+        spec.archie_max_results = int(args.archie_max_results)
+    else:
+        max_results = settings.get("archie_max_results")
+        if isinstance(max_results, int):
+            spec.archie_max_results = max_results
     spec.ftp_host = args.ftp_host or settings.get("ftp_host")
     if args.ftp_port is not None:
         spec.ftp_port = int(args.ftp_port)
@@ -3202,6 +3261,31 @@ def _run_llm_pipeline(
         max_results = settings.get("gopher_max_results")
         if isinstance(max_results, int):
             spec.gopher_max_results = max_results
+    spec.veronica_host = args.veronica_host or settings.get("veronica_host")
+    if args.veronica_port is not None:
+        spec.veronica_port = int(args.veronica_port)
+    else:
+        port = settings.get("veronica_port")
+        if isinstance(port, int):
+            spec.veronica_port = port
+    if args.veronica_selector is not None:
+        spec.veronica_selector = args.veronica_selector
+    else:
+        selector = settings.get("veronica_selector")
+        if isinstance(selector, str):
+            spec.veronica_selector = selector
+    if args.veronica_timeout is not None:
+        spec.veronica_timeout = int(args.veronica_timeout)
+    else:
+        timeout = settings.get("veronica_timeout")
+        if isinstance(timeout, int):
+            spec.veronica_timeout = timeout
+    if args.veronica_max_results is not None:
+        spec.veronica_max_results = int(args.veronica_max_results)
+    else:
+        max_results = settings.get("veronica_max_results")
+        if isinstance(max_results, int):
+            spec.veronica_max_results = max_results
     if args.ftp_seed_host:
         spec.ftp_seed_hosts = [str(item).strip() for item in args.ftp_seed_host if str(item).strip()]
     else:
@@ -3216,6 +3300,14 @@ def _run_llm_pipeline(
         seeds = settings.get("gopher_seed_hosts")
         if isinstance(seeds, list):
             spec.gopher_seed_hosts = [str(item).strip() for item in seeds if str(item).strip()]
+    if args.veronica_seed_host:
+        spec.veronica_seed_hosts = [
+            str(item).strip() for item in args.veronica_seed_host if str(item).strip()
+        ]
+    else:
+        seeds = settings.get("veronica_seed_hosts")
+        if isinstance(seeds, list):
+            spec.veronica_seed_hosts = [str(item).strip() for item in seeds if str(item).strip()]
     spec.allow_torrents = args.pipeline_allow_torrents
     spec.download_enabled = args.pipeline_download
     spec.download_search_results = args.pipeline_download_search_results

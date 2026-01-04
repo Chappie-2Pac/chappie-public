@@ -35,6 +35,9 @@
   },
   "search_provider": "none",
   "searx_url": "",
+  "archie_url": "",
+  "archie_timeout": 20,
+  "archie_max_results": 200,
   "ftp_host": "",
   "ftp_port": 21,
   "ftp_user": "",
@@ -54,6 +57,14 @@
   "gopher_timeout": 20,
   "gopher_max_results": 200,
   "gopher_seed_hosts": [
+    "gopher.floodgap.com"
+  ],
+  "veronica_host": "",
+  "veronica_port": 70,
+  "veronica_selector": "",
+  "veronica_timeout": 20,
+  "veronica_max_results": 200,
+  "veronica_seed_hosts": [
     "gopher.floodgap.com"
   ],
   "jetson_transport": "ssh",

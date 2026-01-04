@@ -119,6 +119,7 @@ class AssistantPlan:
     qb_url: Optional[str] = None
     qb_username: Optional[str] = None
     qb_password: Optional[str] = None
+    archie_url: Optional[str] = None
     ftp_host: Optional[str] = None
     ftp_port: int = 21
     ftp_user: Optional[str] = None
@@ -132,6 +133,11 @@ class AssistantPlan:
     gopher_selector: str = ""
     gopher_timeout: int = 20
     gopher_max_results: int = 200
+    veronica_host: Optional[str] = None
+    veronica_port: int = 70
+    veronica_selector: str = ""
+    veronica_timeout: int = 20
+    veronica_max_results: int = 200
     allow_torrents: bool = False
     use_inbox: bool = True
     inbox_dir: Optional[Path] = None
@@ -166,6 +172,7 @@ class HarvestPlan:
     qb_password: Optional[str] = None
     qb_plugins: str = "all"
     qb_category: str = "all"
+    archie_url: Optional[str] = None
     ftp_host: Optional[str] = None
     ftp_port: int = 21
     ftp_user: Optional[str] = None
@@ -179,6 +186,11 @@ class HarvestPlan:
     gopher_selector: str = ""
     gopher_timeout: int = 20
     gopher_max_results: int = 200
+    veronica_host: Optional[str] = None
+    veronica_port: int = 70
+    veronica_selector: str = ""
+    veronica_timeout: int = 20
+    veronica_max_results: int = 200
     allow_torrents: bool = False
     download_max_bytes: int = 50 * 1024 * 1024
     auto_verify: bool = True
@@ -623,17 +635,27 @@ def interactive_plan(request: Optional[str]) -> AssistantPlan:
     )
     if plan.include_internet:
         provider = _prompt_with_recommendation(
-            "Search-Provider (none/searxng/duckduckgo/qbittorrent/ftp/gopher)",
+            "Search-Provider (none/searxng/duckduckgo/qbittorrent/archie/ftp/veronica/gopher)",
             "duckduckgo",
             help_text=(
                 "none = offline, searxng = Web-Suche, duckduckgo = public Web-Suche, "
-                "qbittorrent = Torrent-Suche, ftp/gopher = Server-Suche."
+                "qbittorrent = Torrent-Suche, archie/veronica = Index-Suche, ftp/gopher = Server-Suche."
             ),
             recommendations=recommendations,
             wizard_settings=wizard_settings,
             key="search_provider",
         ).lower()
-        if provider not in {"none", "searxng", "duckduckgo", "openweb", "qbittorrent", "ftp", "gopher"}:
+        if provider not in {
+            "none",
+            "searxng",
+            "duckduckgo",
+            "openweb",
+            "qbittorrent",
+            "archie",
+            "ftp",
+            "veronica",
+            "gopher",
+        }:
             provider = "none"
         plan.search_provider = provider
         if provider == "searxng":
@@ -677,6 +699,15 @@ def interactive_plan(request: Optional[str]) -> AssistantPlan:
                 recommendations=recommendations,
                 wizard_settings=wizard_settings,
                 key="allow_torrents",
+            )
+        elif provider == "archie":
+            plan.archie_url = _prompt_with_recommendation(
+                "Archie URL",
+                "",
+                help_text="HTTP-URL mit {query} oder q= (z.B. https://example/archie?q={query}).",
+                recommendations=recommendations,
+                wizard_settings=wizard_settings,
+                key="archie_url",
             )
         elif provider == "ftp":
             plan.ftp_host = _prompt_with_recommendation(
@@ -732,6 +763,34 @@ def interactive_plan(request: Optional[str]) -> AssistantPlan:
                 )
                 if value.isdigit():
                     plan.ftp_max_results = int(value)
+        elif provider == "veronica":
+            plan.veronica_host = _prompt_with_recommendation(
+                "Veronica Host",
+                "",
+                help_text="Gopher-Index-Host (z.B. gopher.floodgap.com).",
+                recommendations=recommendations,
+                wizard_settings=wizard_settings,
+                key="veronica_host",
+            )
+            plan.veronica_selector = _prompt_with_recommendation(
+                "Veronica Selector",
+                plan.veronica_selector,
+                help_text="Type-7 Selector fuer Veronica (z.B. v2/vs).",
+                recommendations=recommendations,
+                wizard_settings=wizard_settings,
+                key="veronica_selector",
+            ) or ""
+            if wizard_settings.get("advanced_mode", False):
+                value = _prompt_with_recommendation(
+                    "Veronica Max Results",
+                    str(plan.veronica_max_results),
+                    help_text="Maximale Trefferzahl.",
+                    recommendations=recommendations,
+                    wizard_settings=wizard_settings,
+                    key="veronica_max_results",
+                )
+                if value.isdigit():
+                    plan.veronica_max_results = int(value)
         elif provider == "gopher":
             plan.gopher_host = _prompt_with_recommendation(
                 "Gopher Host",
@@ -939,17 +998,26 @@ def interactive_harvest_plan() -> HarvestPlan:
             plan.performance_large_run_threshold = int(threshold)
 
     provider = _prompt_with_recommendation(
-        "Search-Provider (searxng/duckduckgo/qbittorrent/ftp/gopher)",
+        "Search-Provider (searxng/duckduckgo/qbittorrent/archie/ftp/veronica/gopher)",
         "duckduckgo",
         help_text=(
             "searxng = Web-Suche, duckduckgo = public Web-Suche, "
-            "qbittorrent = Torrent-Suche, ftp/gopher = Server-Suche."
+            "qbittorrent = Torrent-Suche, archie/veronica = Index-Suche, ftp/gopher = Server-Suche."
         ),
         recommendations=recommendations,
         wizard_settings=wizard_settings,
         key="search_provider",
     ).lower()
-    if provider not in {"searxng", "duckduckgo", "openweb", "qbittorrent", "ftp", "gopher"}:
+    if provider not in {
+        "searxng",
+        "duckduckgo",
+        "openweb",
+        "qbittorrent",
+        "archie",
+        "ftp",
+        "veronica",
+        "gopher",
+    }:
         provider = "none"
     plan.search_provider = provider
 
@@ -1012,6 +1080,15 @@ def interactive_harvest_plan() -> HarvestPlan:
                 wizard_settings=wizard_settings,
                 key="qb_category",
             )
+    elif provider == "archie":
+        plan.archie_url = _prompt_with_recommendation(
+            "Archie URL",
+            "",
+            help_text="HTTP-URL mit {query} oder q= (z.B. https://example/archie?q={query}).",
+            recommendations=recommendations,
+            wizard_settings=wizard_settings,
+            key="archie_url",
+        )
     elif provider == "ftp":
         plan.ftp_host = _prompt_with_recommendation(
             "FTP Host",
@@ -1066,6 +1143,34 @@ def interactive_harvest_plan() -> HarvestPlan:
             )
             if value.isdigit():
                 plan.ftp_max_results = int(value)
+    elif provider == "veronica":
+        plan.veronica_host = _prompt_with_recommendation(
+            "Veronica Host",
+            "",
+            help_text="Gopher-Index-Host (z.B. gopher.floodgap.com).",
+            recommendations=recommendations,
+            wizard_settings=wizard_settings,
+            key="veronica_host",
+        )
+        plan.veronica_selector = _prompt_with_recommendation(
+            "Veronica Selector",
+            plan.veronica_selector,
+            help_text="Type-7 Selector fuer Veronica (z.B. v2/vs).",
+            recommendations=recommendations,
+            wizard_settings=wizard_settings,
+            key="veronica_selector",
+        ) or ""
+        if wizard_settings.get("advanced_mode", False):
+            value = _prompt_with_recommendation(
+                "Veronica Max Results",
+                str(plan.veronica_max_results),
+                help_text="Maximale Trefferzahl.",
+                recommendations=recommendations,
+                wizard_settings=wizard_settings,
+                key="veronica_max_results",
+            )
+            if value.isdigit():
+                plan.veronica_max_results = int(value)
     elif provider == "gopher":
         plan.gopher_host = _prompt_with_recommendation(
             "Gopher Host",
@@ -1148,12 +1253,19 @@ def print_harvest_plan(plan: HarvestPlan) -> None:
         print(f"  qBittorrent URL: {plan.qb_url or '-'}")
         print(f"  qBittorrent Plugins: {plan.qb_plugins}")
         print(f"  qBittorrent Category: {plan.qb_category}")
+    if plan.search_provider == "archie":
+        print(f"  Archie URL: {plan.archie_url or '-'}")
     if plan.search_provider == "ftp":
         print(f"  FTP Host: {plan.ftp_host or '-'}")
         print(f"  FTP Port: {plan.ftp_port}")
         print(f"  FTP Base Dir: {plan.ftp_base_dir}")
         print(f"  FTP Max Depth: {plan.ftp_max_depth}")
         print(f"  FTP Max Results: {plan.ftp_max_results}")
+    if plan.search_provider == "veronica":
+        print(f"  Veronica Host: {plan.veronica_host or '-'}")
+        print(f"  Veronica Port: {plan.veronica_port}")
+        print(f"  Veronica Selector: {plan.veronica_selector or '-'}")
+        print(f"  Veronica Max Results: {plan.veronica_max_results}")
     if plan.search_provider == "gopher":
         print(f"  Gopher Host: {plan.gopher_host or '-'}")
         print(f"  Gopher Port: {plan.gopher_port}")
@@ -1195,6 +1307,7 @@ def run_harvest_pipeline(plan: HarvestPlan) -> Optional[dict]:
     spec.qb_password = plan.qb_password
     spec.qb_plugins = plan.qb_plugins
     spec.qb_category = plan.qb_category
+    spec.archie_url = plan.archie_url
     spec.ftp_host = plan.ftp_host
     spec.ftp_port = plan.ftp_port
     spec.ftp_user = plan.ftp_user
@@ -1208,6 +1321,11 @@ def run_harvest_pipeline(plan: HarvestPlan) -> Optional[dict]:
     spec.gopher_selector = plan.gopher_selector
     spec.gopher_timeout = plan.gopher_timeout
     spec.gopher_max_results = plan.gopher_max_results
+    spec.veronica_host = plan.veronica_host
+    spec.veronica_port = plan.veronica_port
+    spec.veronica_selector = plan.veronica_selector
+    spec.veronica_timeout = plan.veronica_timeout
+    spec.veronica_max_results = plan.veronica_max_results
     spec.allow_torrents = plan.allow_torrents
     spec.download_enabled = True
     spec.download_search_results = True
@@ -1286,9 +1404,14 @@ def print_plan(plan: AssistantPlan) -> None:
             print(f"  Searx URL: {plan.searx_url}")
         if plan.qb_url:
             print(f"  qBittorrent URL: {plan.qb_url}")
+        if plan.search_provider == "archie":
+            print(f"  Archie URL: {plan.archie_url or '-'}")
         if plan.search_provider == "ftp":
             print(f"  FTP Host: {plan.ftp_host or '-'}")
             print(f"  FTP Base Dir: {plan.ftp_base_dir}")
+        if plan.search_provider == "veronica":
+            print(f"  Veronica Host: {plan.veronica_host or '-'}")
+            print(f"  Veronica Selector: {plan.veronica_selector or '-'}")
         if plan.search_provider == "gopher":
             print(f"  Gopher Host: {plan.gopher_host or '-'}")
             print(f"  Gopher Selector: {plan.gopher_selector or '-'}")
@@ -1397,6 +1520,7 @@ def run_internet_pipeline(plan: AssistantPlan) -> Optional[dict]:
     spec.qb_url = plan.qb_url
     spec.qb_username = plan.qb_username
     spec.qb_password = plan.qb_password
+    spec.archie_url = plan.archie_url
     spec.ftp_host = plan.ftp_host
     spec.ftp_port = plan.ftp_port
     spec.ftp_user = plan.ftp_user
@@ -1410,6 +1534,11 @@ def run_internet_pipeline(plan: AssistantPlan) -> Optional[dict]:
     spec.gopher_selector = plan.gopher_selector
     spec.gopher_timeout = plan.gopher_timeout
     spec.gopher_max_results = plan.gopher_max_results
+    spec.veronica_host = plan.veronica_host
+    spec.veronica_port = plan.veronica_port
+    spec.veronica_selector = plan.veronica_selector
+    spec.veronica_timeout = plan.veronica_timeout
+    spec.veronica_max_results = plan.veronica_max_results
     spec.allow_torrents = plan.allow_torrents
     spec.download_enabled = True
     spec.download_search_results = True

@@ -250,6 +250,10 @@ tests (new/changed in chappie-work):
   - settings.example.json now includes ftp_seed_hosts/gopher_seed_hosts.
   - run_chappie supports --ftp-seed-host / --gopher-seed-host.
 
+- Archie/Veronica providers:
+  - Added search_provider=archie/veronica with settings + CLI args.
+  - Archie uses HTTP URL template; Veronica uses gopher host + selector.
+
 ## Known blockers from previous notes (verify on this host)
 - CUDA/NVML unstable on this machine (torch.cuda.is_available = false); GPU-first steps may fail.
 - Hub server socket bind may be blocked by OS policy (localhost bind PermissionError).

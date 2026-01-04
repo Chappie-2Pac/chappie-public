@@ -114,7 +114,7 @@ Pipeline Status/Resume:
 - Optional hybrid: gated LLM augmentation (Access Guard scopes + network policy).
 
 ### Custom Search Engine (design outline)
-- Ziel: unify Search-Provider (SearxNG, DuckDuckGo, qBittorrent, qBittorrent CLI, FTP, Gopher, lokale Indizes).
+- Ziel: unify Search-Provider (SearxNG, DuckDuckGo, qBittorrent, qBittorrent CLI, Archie, FTP, Veronica, Gopher, lokale Indizes).
 - Adapter-Layer: Provider liefern normalisierte Records (title/url/score/source/metadata).
 - Query-Expansion: Keywords aus RKC + Pipeline-Kontext + Teaching-Units.
 - Scoring: Term-Overlap, Source-Trust, Recency, Format-Quality, Dedup.

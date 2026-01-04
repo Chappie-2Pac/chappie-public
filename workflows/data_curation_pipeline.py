@@ -138,12 +138,21 @@ class PipelineSpec:
     ftp_timeout: int = 20
     ftp_max_results: int = 200
     ftp_seed_hosts: List[str] = field(default_factory=list)
+    archie_url: Optional[str] = None
+    archie_timeout: int = 20
+    archie_max_results: int = 200
     gopher_host: Optional[str] = None
     gopher_port: int = 70
     gopher_selector: str = ""
     gopher_timeout: int = 20
     gopher_max_results: int = 200
     gopher_seed_hosts: List[str] = field(default_factory=list)
+    veronica_host: Optional[str] = None
+    veronica_port: int = 70
+    veronica_selector: str = ""
+    veronica_timeout: int = 20
+    veronica_max_results: int = 200
+    veronica_seed_hosts: List[str] = field(default_factory=list)
     inbox_dir: Optional[Path] = None
     inbox_only: bool = False
     allow_torrents: bool = False
@@ -1293,8 +1302,12 @@ class DataCurationPipeline:
             if not self.spec.allow_torrents:
                 raise ValueError("Torrent search requires --pipeline-allow-torrents.")
             results = self._search_qbittorrent_cli(self.spec.search_terms)
+        elif provider == "archie":
+            results = self._search_archie(self.spec.search_terms)
         elif provider == "ftp":
             results = self._search_ftp(self.spec.search_terms)
+        elif provider == "veronica":
+            results = self._search_veronica(self.spec.search_terms)
         elif provider == "gopher":
             results = self._search_gopher(self.spec.search_terms)
         else:
@@ -2475,6 +2488,64 @@ class DataCurationPipeline:
             results.extend(self._parse_duckduckgo_results(payload, term, OPENWEB_RESULT_LIMIT))
         return results
 
+    def _search_archie(self, terms: List[str]) -> List[Dict[str, Any]]:
+        base_url = str(self.spec.archie_url or "").strip()
+        if not base_url:
+            raise ValueError("Missing --archie-url for search provider archie.")
+        max_results = max(1, int(self.spec.archie_max_results or 1))
+        timeout = max(1, int(self.spec.archie_timeout or 20))
+        cleaned_terms = [str(term).strip() for term in terms if str(term).strip()]
+        if not cleaned_terms:
+            return []
+
+        results: List[Dict[str, Any]] = []
+        seen_urls: set[str] = set()
+        for term in cleaned_terms:
+            if len(results) >= max_results:
+                break
+            query = urllib.parse.quote(term)
+            if "{query}" in base_url:
+                url = base_url.replace("{query}", query)
+            else:
+                sep = "&" if "?" in base_url else "?"
+                url = f"{base_url}{sep}q={query}"
+            safe_url, reason = self.network_policy.check_url(
+                url, context="search", action="network.search"
+            )
+            if not safe_url:
+                raise ValueError(f"Blocked by network policy: {reason}")
+            request = urllib.request.Request(
+                safe_url,
+                headers={
+                    "User-Agent": "ChappieSearch/1.0",
+                    "Accept-Language": "en-US,en;q=0.9",
+                },
+            )
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                payload = response.read().decode("utf-8", errors="ignore")
+            for raw_url in re.findall(r"ftp://[^\s\"'<>]+", payload):
+                if raw_url in seen_urls:
+                    continue
+                safe_result, _ = self.network_policy.check_url(
+                    raw_url, context="search", action="network.search"
+                )
+                if not safe_result:
+                    continue
+                seen_urls.add(raw_url)
+                results.append(
+                    {
+                        "query": term,
+                        "title": raw_url,
+                        "url": safe_result,
+                        "content": "",
+                        "engine": "archie",
+                        "score": None,
+                    }
+                )
+                if len(results) >= max_results:
+                    break
+        return results
+
     def _search_ftp(self, terms: List[str]) -> List[Dict[str, Any]]:
         hosts = self._resolve_seed_hosts(
             primary=self.spec.ftp_host,
@@ -2705,6 +2776,107 @@ class DataCurationPipeline:
                             "url": url,
                             "content": "",
                             "engine": "gopher",
+                            "score": None,
+                        }
+                    )
+                    if len(results) >= max_results:
+                        break
+        return results
+
+    def _search_veronica(self, terms: List[str]) -> List[Dict[str, Any]]:
+        hosts = self._resolve_seed_hosts(
+            primary=self.spec.veronica_host,
+            seeds=self.spec.veronica_seed_hosts,
+            default_port=int(self.spec.veronica_port or 70),
+        )
+        if not hosts:
+            raise ValueError("Missing --veronica-host for search provider veronica.")
+        selector = str(self.spec.veronica_selector or "")
+        timeout = max(1, int(self.spec.veronica_timeout or 20))
+        max_results = max(1, int(self.spec.veronica_max_results or 1))
+        cleaned_terms = [str(term).strip() for term in terms if str(term).strip()]
+        if not cleaned_terms:
+            return []
+
+        results: List[Dict[str, Any]] = []
+
+        def build_url(item_host: str, item_port: int, item_type: str, item_selector: str) -> str:
+            selector_path = item_selector.lstrip("/")
+            path = f"/{item_type}{selector_path}"
+            if item_port == 70:
+                return f"gopher://{item_host}{path}"
+            return f"gopher://{item_host}:{item_port}{path}"
+
+        for host, port in hosts:
+            if len(results) >= max_results:
+                break
+            policy_url = f"gopher://{host}:{port}/"
+            safe_url, reason = self.network_policy.check_url(
+                policy_url, context="search", action="network.search"
+            )
+            if not safe_url:
+                continue
+            for term in cleaned_terms:
+                if len(results) >= max_results:
+                    break
+                request = selector
+                if term:
+                    request = f"{selector}\t{term}" if selector else term
+                try:
+                    with socket.create_connection((host, port), timeout=timeout) as sock:
+                        sock.settimeout(timeout)
+                        sock.sendall((request + "\r\n").encode("utf-8", errors="ignore"))
+                        chunks: List[bytes] = []
+                        total = 0
+                        while True:
+                            data = sock.recv(4096)
+                            if not data:
+                                break
+                            chunks.append(data)
+                            total += len(data)
+                            if total > 2 * 1024 * 1024:
+                                break
+                    payload = b"".join(chunks).decode("utf-8", errors="ignore")
+                except (OSError, socket.timeout):
+                    continue
+                for raw_line in payload.splitlines():
+                    line = raw_line.strip()
+                    if not line:
+                        continue
+                    if line == ".":
+                        break
+                    item_type = line[0]
+                    if item_type in {"i", "3"}:
+                        continue
+                    parts = line[1:].split("\t")
+                    if len(parts) < 3:
+                        continue
+                    title = parts[0] or "gopher_item"
+                    item_selector = parts[1]
+                    item_host = parts[2]
+                    if not item_host:
+                        continue
+                    try:
+                        item_port = (
+                            int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else port
+                        )
+                    except ValueError:
+                        item_port = port
+                    if term and term.lower() not in title.lower() and term.lower() not in item_selector.lower():
+                        continue
+                    url = build_url(item_host, item_port, item_type, item_selector)
+                    url, _ = self.network_policy.check_url(
+                        url, context="search", action="network.search"
+                    )
+                    if not url:
+                        continue
+                    results.append(
+                        {
+                            "query": term,
+                            "title": title,
+                            "url": url,
+                            "content": "",
+                            "engine": "veronica",
                             "score": None,
                         }
                     )
