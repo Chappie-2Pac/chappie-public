@@ -45,7 +45,7 @@ PIPELINE_DEFAULTS: Dict[str, Any] = {
     "transcribe_language": "",
     "transcribe_ocr_pdf": False,
     "transcribe_ocr_engine": "tesseract",
-    "transcribe_ocr_lang": "eng",
+    "transcribe_ocr_lang": "deu+eng",
     "transcribe_pdf_images": False,
     "transcribe_pdf_images_dir": "",
     "performance_preset": "auto",

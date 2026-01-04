@@ -4,6 +4,7 @@ Chappie Diagnostics & Health Check
 
 import importlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -19,6 +20,7 @@ from chappie_core.config import ChappieConfig
 from chappie_core.constraints import ConstraintKernel
 from chappie_core.lifecycle import LifecycleManager
 from chappie_core.system_probe import detect_gpu
+from chappie_core.settings_store import SETTINGS_PATH, load_settings
 
 
 PACKAGE_CHECKS = [
@@ -102,6 +104,31 @@ def _read_llm_provider() -> str | None:
     return None
 
 
+def _read_default_ocr_lang() -> str:
+    try:
+        settings = load_settings(SETTINGS_PATH)
+    except Exception:
+        return ""
+    defaults = settings.get("pipeline_defaults") or {}
+    value = str(defaults.get("transcribe_ocr_lang") or "").strip()
+    return value
+
+
+def _split_langs(raw: str) -> list[str]:
+    if not raw:
+        return []
+    parts = re.split(r"[+,\\s]+", raw)
+    return [part for part in (p.strip() for p in parts) if part]
+
+
+def _missing_tesseract_langs(default_lang: str, available: list[str]) -> list[str]:
+    if not default_lang or not available:
+        return []
+    wanted = [lang.lower() for lang in _split_langs(default_lang)]
+    available_set = {lang.lower() for lang in available}
+    return [lang for lang in wanted if lang not in available_set]
+
+
 def collect_diagnostics() -> dict:
     report = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -110,6 +137,7 @@ def collect_diagnostics() -> dict:
         "binaries": {},
         "gpu": {},
         "tesseract_languages": [],
+        "ocr_default_lang": "",
         "capabilities": {},
         "missing": [],
     }
@@ -138,6 +166,7 @@ def collect_diagnostics() -> dict:
         report["binaries"][name] = _check_binary(name)
 
     report["tesseract_languages"] = _list_tesseract_languages()
+    report["ocr_default_lang"] = _read_default_ocr_lang()
 
     provider = _read_llm_provider()
     use_torch = provider in (None, "", "transformers")
@@ -217,6 +246,12 @@ def render_diagnostics(report: dict) -> bool:
     langs = report.get("tesseract_languages") or []
     if langs:
         print("INFO Tesseract languages:", ", ".join(langs))
+    default_lang = report.get("ocr_default_lang") or ""
+    if default_lang:
+        print(f"INFO OCR default lang: {default_lang}")
+        missing = _missing_tesseract_langs(default_lang, langs)
+        if missing:
+            print("WARN OCR language data missing:", ", ".join(missing))
 
     print("STATUS: HEALTHY")
     return True

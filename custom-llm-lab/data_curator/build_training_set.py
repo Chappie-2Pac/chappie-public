@@ -6,7 +6,6 @@ Creates training candidates from classified_verified.jsonl
 """
 
 import json
-import re
 from pathlib import Path
 from collections import Counter
 
@@ -16,48 +15,9 @@ from collections import Counter
 
 IN_FILE = Path("classified_verified.jsonl")
 OUT_FILE = Path("train_candidates.jsonl")
-
-# strong = 1 hit is enough
-STRONG_KEYWORDS = [
-    r"\bllm\b",
-    r"large language model",
-    r"\bai\b",
-    r"\bki\b",
-    r"artificial intelligence",
-    r"machine learning",
-    r"deep learning",
-    r"neural network",
-    r"transformer",
-    r"chatgpt",
-    r"gpt[- ]?\d*",
-]
-
-# weak = need 2 hits
-WEAK_KEYWORDS = [
-    r"data analysis",
-    r"datenanalyse",
-    r"data science",
-    r"\bpython\b",
-    r"\brust\b",
-    r"c\+\+",
-    r"pandas",
-    r"numpy",
-    r"scikit[- ]?learn",
-    r"tensorflow",
-    r"pytorch",
-    r"statistics",
-    r"visualization",
-    r"nlp",
-]
+DATASET_KEYWORDS_FILE = Path("dataset_keywords.json")
 
 ALLOW_DECISION = "ALLOW"
-
-# =========================
-# COMPILE REGEX
-# =========================
-
-STRONG_RE = [re.compile(k, re.I) for k in STRONG_KEYWORDS]
-WEAK_RE = [re.compile(k, re.I) for k in WEAK_KEYWORDS]
 
 # =========================
 # HELPERS
@@ -71,15 +31,40 @@ def text_of(item: dict) -> str:
     ]
     return " ".join(parts)
 
-def is_relevant(text: str) -> bool:
-    strong_hits = sum(bool(r.search(text)) for r in STRONG_RE)
-    weak_hits = sum(bool(r.search(text)) for r in WEAK_RE)
+def _normalize_keywords(raw) -> list[str]:
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        parts = [p.strip() for p in raw.replace(";", ",").split(",")]
+        return [p for p in parts if p]
+    if isinstance(raw, list):
+        items = []
+        for item in raw:
+            text = str(item or "").strip()
+            if text:
+                items.append(text)
+        return items
+    return []
 
-    if strong_hits >= 1:
-        return True
-    if weak_hits >= 2:
-        return True
-    return False
+
+def _load_dataset_keywords() -> list[str]:
+    if not DATASET_KEYWORDS_FILE.exists():
+        return []
+    try:
+        payload = json.loads(DATASET_KEYWORDS_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    if isinstance(payload, dict):
+        payload = payload.get("keywords") or payload.get("terms") or []
+    return _normalize_keywords(payload)
+
+
+def match_keywords(text: str, keywords: list[str]) -> tuple[bool, list[str]]:
+    if not keywords:
+        return True, []
+    lowered = text.lower()
+    hits = [kw for kw in keywords if kw.lower() in lowered]
+    return bool(hits), hits
 
 # =========================
 # MAIN
@@ -91,6 +76,7 @@ def main():
     relevant = 0
 
     keyword_stats = Counter()
+    dataset_keywords = _load_dataset_keywords()
 
     with IN_FILE.open("r", encoding="utf-8") as inp, \
          OUT_FILE.open("w", encoding="utf-8") as out:
@@ -108,15 +94,17 @@ def main():
             allow += 1
             text = text_of(item)
 
-            if not is_relevant(text):
+            item_keywords = _normalize_keywords(item.get("keywords") or item.get("tags"))
+            keywords = item_keywords or dataset_keywords
+            matched, hits = match_keywords(text, keywords)
+            if not matched:
                 continue
 
             relevant += 1
 
             # collect stats
-            for r in STRONG_RE + WEAK_RE:
-                if r.search(text):
-                    keyword_stats[r.pattern] += 1
+            for hit in hits:
+                keyword_stats[hit] += 1
 
             item["training_candidate"] = True
             out.write(json.dumps(item, ensure_ascii=False) + "\n")
@@ -127,9 +115,14 @@ def main():
     print(f"Training candidates:    {relevant}")
     print(f"Retention from ALLOW:   {relevant / max(allow,1) * 100:.2f}%")
     print("-" * 80)
-    print("Top matched keywords:")
-    for k, v in keyword_stats.most_common(20):
-        print(f"{k:30} {v}")
+    if dataset_keywords:
+        print(f"Dataset keywords:       {len(dataset_keywords)}")
+    else:
+        print("Dataset keywords:       none (accept all ALLOW)")
+    if keyword_stats:
+        print("Top matched keywords:")
+        for k, v in keyword_stats.most_common(20):
+            print(f"{k:30} {v}")
 
 if __name__ == "__main__":
     main()

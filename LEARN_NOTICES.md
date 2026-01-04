@@ -286,6 +286,13 @@ tests (new/changed in chappie-work):
   - Interrupt/resume smoke run completed (resume_interrupt4) and manifest/summary present.
 - Network policy coverage:
   - Added pipeline search tests to ensure openweb/archie/ftp/gopher/veronica are blocked when policy disallows.
+- OCR defaults:
+  - Tesseract OCR default language is now deu+eng (pipeline defaults + local settings).
+  - Diagnostics now show OCR default language and highlight missing tesseract language packs.
+- Batch curation:
+  - Default OCR engine switched to tesseract to avoid easyocr dependency errors.
+- Training candidates:
+  - build_training_set now uses dataset/item keywords if provided; otherwise keeps all ALLOW entries.
 
 ## Known blockers from previous notes (verify on this host)
 - CUDA/NVML unstable on this machine (torch.cuda.is_available = false); GPU-first steps may fail.

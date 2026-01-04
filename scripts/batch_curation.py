@@ -198,9 +198,9 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--ocr-engine",
-        default="easyocr",
+        default="tesseract",
         choices=["tesseract", "easyocr"],
-        help="OCR engine for PDFs (default: easyocr)",
+        help="OCR engine for PDFs (default: tesseract)",
     )
     parser.add_argument(
         "--ocr-tessdata-prefix",
