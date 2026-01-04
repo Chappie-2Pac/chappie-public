@@ -47,9 +47,22 @@
   "ftp_timeout": 20,
   "ftp_max_results": 200,
   "ftp_seed_hosts": [
-    "ftp.gnu.org",
+    "ftp.agh.edu.pl",
+    "ftp.icm.edu.pl",
+    "ftp.jaist.ac.jp",
+    "ftp.kaist.ac.kr",
+    "ftp.linux.edu.lv",
+    "ftp.tku.edu.tw",
+    "ftp.uni-hannover.de",
+    "ftp.uni-kl.de",
+    "ftp.uni-mainz.de",
+    "ftp.uni-sofia.bg",
+    "ftp.uni-stuttgart.de",
+    "ftp.univ-pau.fr",
+    "ftp.yz.yamagata-u.ac.jp",
     "ftp.debian.org",
-    "ftp.fau.de"
+    "ftp.fau.de",
+    "ftp.gnu.org"
   ],
   "gopher_host": "",
   "gopher_port": 70,
@@ -57,7 +70,10 @@
   "gopher_timeout": 20,
   "gopher_max_results": 200,
   "gopher_seed_hosts": [
-    "gopher.floodgap.com"
+    "gopher.floodgap.com",
+    "gopher.quux.org",
+    "gopher.club",
+    "sdf.org"
   ],
   "veronica_host": "",
   "veronica_port": 70,
@@ -65,7 +81,10 @@
   "veronica_timeout": 20,
   "veronica_max_results": 200,
   "veronica_seed_hosts": [
-    "gopher.floodgap.com"
+    "gopher.floodgap.com",
+    "gopher.quux.org",
+    "gopher.club",
+    "sdf.org"
   ],
   "jetson_transport": "ssh",
   "jetson_host": "",

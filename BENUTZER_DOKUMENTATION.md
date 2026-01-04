@@ -333,6 +333,7 @@ Harvest Wizard (Internet-Suche + Download + Pipeline):
 - Archie: HTTP-Index, optionaler URL; ohne URL nutzt Chappie Web-Discovery + Seed-Hosts.
 - FTP-Links werden beim Download-Schritt automatisch geladen (wenn Downloads aktiv sind).
 - Optional: `ftp_seed_hosts` / `gopher_seed_hosts` in `storage/settings.json` setzen, wenn kein Host angegeben wird.
+- Seed-Listen (FTP/Gopher/HTTPS): `SEED_HOSTS.md`.
 Keyword-Filter als Vorstufe (Allowlist fuer Pipeline):
 ```
 python scripts/filter_by_keywords.py --source ~/Downloads \

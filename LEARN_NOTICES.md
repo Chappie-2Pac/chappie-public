@@ -249,6 +249,7 @@ tests (new/changed in chappie-work):
 - FTP/Gopher seed hosts:
   - settings.example.json now includes ftp_seed_hosts/gopher_seed_hosts.
   - run_chappie supports --ftp-seed-host / --gopher-seed-host.
+  - Added SEED_HOSTS.md with curated FTP/Gopher/HTTPS candidates.
 
 - Archie/Veronica providers:
   - Added search_provider=archie/veronica with settings + CLI args.
