@@ -1005,6 +1005,11 @@ def parse_args() -> argparse.Namespace:
         help="FTP host for ftp search (e.g. ftp.example.com)",
     )
     pipeline.add_argument(
+        "--ftp-seed-host",
+        action="append",
+        help="FTP seed host (repeatable, used when --ftp-host is empty)",
+    )
+    pipeline.add_argument(
         "--ftp-port",
         type=int,
         help="FTP port (default: 21)",
@@ -1039,6 +1044,11 @@ def parse_args() -> argparse.Namespace:
     pipeline.add_argument(
         "--gopher-host",
         help="Gopher host for gopher search (e.g. gopher.floodgap.com)",
+    )
+    pipeline.add_argument(
+        "--gopher-seed-host",
+        action="append",
+        help="Gopher seed host (repeatable, used when --gopher-host is empty)",
     )
     pipeline.add_argument(
         "--gopher-port",
@@ -3192,6 +3202,20 @@ def _run_llm_pipeline(
         max_results = settings.get("gopher_max_results")
         if isinstance(max_results, int):
             spec.gopher_max_results = max_results
+    if args.ftp_seed_host:
+        spec.ftp_seed_hosts = [str(item).strip() for item in args.ftp_seed_host if str(item).strip()]
+    else:
+        seeds = settings.get("ftp_seed_hosts")
+        if isinstance(seeds, list):
+            spec.ftp_seed_hosts = [str(item).strip() for item in seeds if str(item).strip()]
+    if args.gopher_seed_host:
+        spec.gopher_seed_hosts = [
+            str(item).strip() for item in args.gopher_seed_host if str(item).strip()
+        ]
+    else:
+        seeds = settings.get("gopher_seed_hosts")
+        if isinstance(seeds, list):
+            spec.gopher_seed_hosts = [str(item).strip() for item in seeds if str(item).strip()]
     spec.allow_torrents = args.pipeline_allow_torrents
     spec.download_enabled = args.pipeline_download
     spec.download_search_results = args.pipeline_download_search_results

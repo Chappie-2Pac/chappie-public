@@ -330,6 +330,7 @@ python scripts/run_chappie.py --mode llm-pipeline \
 Harvest Wizard (Internet-Suche + Download + Pipeline):
 - Im CLI: `R` oder `harvest`
 - Search-Provider: SearxNG, DuckDuckGo, qBittorrent, FTP, Gopher (FTP/Gopher brauchen Network-Policy-Freigabe).
+- Optional: `ftp_seed_hosts` / `gopher_seed_hosts` in `storage/settings.json` setzen, wenn kein Host angegeben wird.
 Keyword-Filter als Vorstufe (Allowlist fuer Pipeline):
 ```
 python scripts/filter_by_keywords.py --source ~/Downloads \

@@ -121,6 +121,7 @@ Pipeline Status/Resume:
 - Cache: Pipeline-Workspace + optional global Cache (kein Netzwerk ohne Access Guard).
 - Scaffold: `chappie_core/search_engine.py` (Provider-Registry + Policy-Filter).
 - Provider: `chappie_core/search_providers.py` (SearxNG Provider mit Policy-Gate; Pipeline nutzt ihn fuer SearxNG).
+- Seed-Hosts: FTP/Gopher koennen per `ftp_seed_hosts`/`gopher_seed_hosts` in settings vorkonfiguriert werden.
 
 Access Guard Recovery (kurz):
 - Rekey nach Code-Aenderungen: `CHAPPIE_ACCESS_REKEY=1` oder `access_guard_allow_rekey=true` (settings).

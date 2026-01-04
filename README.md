@@ -148,6 +148,10 @@ python scripts/run_chappie.py --mode llm-pipeline \
   --pipeline-auto-verify
 ```
 
+Seed hosts (optional, used when no host is provided):
+- `storage/settings.json`: `ftp_seed_hosts`, `gopher_seed_hosts`
+- CLI: `--ftp-seed-host`, `--gopher-seed-host` (repeatable)
+
 ```bash
 # Progressive overlap (default on, disable if needed)
 python scripts/run_chappie.py --mode llm-pipeline \

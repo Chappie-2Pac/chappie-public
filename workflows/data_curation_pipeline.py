@@ -137,11 +137,13 @@ class PipelineSpec:
     ftp_max_depth: int = 3
     ftp_timeout: int = 20
     ftp_max_results: int = 200
+    ftp_seed_hosts: List[str] = field(default_factory=list)
     gopher_host: Optional[str] = None
     gopher_port: int = 70
     gopher_selector: str = ""
     gopher_timeout: int = 20
     gopher_max_results: int = 200
+    gopher_seed_hosts: List[str] = field(default_factory=list)
     inbox_dir: Optional[Path] = None
     inbox_only: bool = False
     allow_torrents: bool = False
@@ -2474,10 +2476,13 @@ class DataCurationPipeline:
         return results
 
     def _search_ftp(self, terms: List[str]) -> List[Dict[str, Any]]:
-        host = str(self.spec.ftp_host or "").strip()
-        if not host:
+        hosts = self._resolve_seed_hosts(
+            primary=self.spec.ftp_host,
+            seeds=self.spec.ftp_seed_hosts,
+            default_port=int(self.spec.ftp_port or 21),
+        )
+        if not hosts:
             raise ValueError("Missing --ftp-host for search provider ftp.")
-        port = int(self.spec.ftp_port or 21)
         base_dir = str(self.spec.ftp_base_dir or "/") or "/"
         if not base_dir.startswith("/"):
             base_dir = "/" + base_dir
@@ -2487,13 +2492,6 @@ class DataCurationPipeline:
         cleaned_terms = [str(term).strip() for term in terms if str(term).strip()]
         if not cleaned_terms:
             return []
-
-        policy_url = f"ftp://{host}:{port}{base_dir}"
-        safe_url, reason = self.network_policy.check_url(
-            policy_url, context="search", action="network.search"
-        )
-        if not safe_url:
-            raise ValueError(f"Blocked by network policy: {reason}")
 
         terms_lower = [term.lower() for term in cleaned_terms]
         results: List[Dict[str, Any]] = []
@@ -2505,14 +2503,14 @@ class DataCurationPipeline:
                     return term
             return ""
 
-        def build_url(path: str) -> str:
+        def build_url(hostname: str, port_value: int, path: str) -> str:
             if not path.startswith("/"):
                 path = "/" + path
-            if port == 21:
-                return f"ftp://{host}{path}"
-            return f"ftp://{host}:{port}{path}"
+            if port_value == 21:
+                return f"ftp://{hostname}{path}"
+            return f"ftp://{hostname}:{port_value}{path}"
 
-        def list_dir(path: str) -> Tuple[List[Tuple[str, Dict[str, str]]], bool]:
+        def list_dir(ftp: ftplib.FTP, path: str) -> Tuple[List[Tuple[str, Dict[str, str]]], bool]:
             try:
                 entries = list(ftp.mlsd(path))
                 return entries, True
@@ -2524,7 +2522,7 @@ class DataCurationPipeline:
                 entries = [(name, {}) for name in names]
                 return entries, False
 
-        def is_dir(path: str) -> bool:
+        def is_dir(ftp: ftplib.FTP, path: str) -> bool:
             current = ftp.pwd()
             try:
                 ftp.cwd(path)
@@ -2533,89 +2531,100 @@ class DataCurationPipeline:
             except Exception:
                 return False
 
-        ftp = ftplib.FTP()
-        try:
-            ftp.encoding = "utf-8"
-            ftp.connect(host, port, timeout=timeout)
-            user = self.spec.ftp_user or "anonymous"
-            password = self.spec.ftp_password or "anonymous@"
-            ftp.login(user=user, passwd=password)
-
-            queue: List[Tuple[str, int]] = [(base_dir, 0)]
-            visited: set[str] = set()
-            while queue and len(results) < max_results:
-                path, depth = queue.pop(0)
-                if path in visited:
-                    continue
-                visited.add(path)
-                entries, typed = list_dir(path)
-                for name, facts in entries:
-                    if len(results) >= max_results:
-                        break
-                    if name in {".", ".."}:
-                        continue
-                    child_path = name
-                    if not child_path.startswith("/"):
-                        path_prefix = path.strip("/")
-                        if path_prefix and child_path.startswith(f"{path_prefix}/"):
-                            child_path = f"/{child_path}"
-                        elif path.endswith("/"):
-                            child_path = f"{path}{name}"
-                        else:
-                            child_path = f"{path}/{name}"
-                    entry_type = str(facts.get("type") or "").lower()
-                    is_dir_entry = entry_type in {"dir", "cdir", "pdir"}
-                    if not typed and not is_dir_entry:
-                        is_dir_entry = is_dir(child_path)
-                    if is_dir_entry and depth < max_depth:
-                        queue.append((child_path, depth + 1))
-                    matched = match_term(name) or match_term(child_path)
-                    if not matched:
-                        continue
-                    url = build_url(child_path)
-                    url, _ = self.network_policy.check_url(
-                        url, context="search", action="network.search"
-                    )
-                    if not url:
-                        continue
-                    results.append(
-                        {
-                            "query": matched,
-                            "title": name,
-                            "url": url,
-                            "content": "",
-                            "engine": "ftp",
-                            "score": None,
-                        }
-                    )
-        finally:
+        def search_host(hostname: str, port_value: int, remaining: int) -> List[Dict[str, Any]]:
+            policy_url = f"ftp://{hostname}:{port_value}{base_dir}"
+            safe_url, reason = self.network_policy.check_url(
+                policy_url, context="search", action="network.search"
+            )
+            if not safe_url:
+                return []
+            ftp = ftplib.FTP()
+            host_results: List[Dict[str, Any]] = []
             try:
-                ftp.quit()
-            except Exception:
+                ftp.encoding = "utf-8"
+                ftp.connect(hostname, port_value, timeout=timeout)
+                user = self.spec.ftp_user or "anonymous"
+                password = self.spec.ftp_password or "anonymous@"
+                ftp.login(user=user, passwd=password)
+
+                queue: List[Tuple[str, int]] = [(base_dir, 0)]
+                visited: set[str] = set()
+                while queue and len(host_results) < remaining:
+                    path, depth = queue.pop(0)
+                    if path in visited:
+                        continue
+                    visited.add(path)
+                    entries, typed = list_dir(ftp, path)
+                    for name, facts in entries:
+                        if len(host_results) >= remaining:
+                            break
+                        if name in {".", ".."}:
+                            continue
+                        child_path = name
+                        if not child_path.startswith("/"):
+                            path_prefix = path.strip("/")
+                            if path_prefix and child_path.startswith(f"{path_prefix}/"):
+                                child_path = f"/{child_path}"
+                            elif path.endswith("/"):
+                                child_path = f"{path}{name}"
+                            else:
+                                child_path = f"{path}/{name}"
+                        entry_type = str(facts.get("type") or "").lower()
+                        is_dir_entry = entry_type in {"dir", "cdir", "pdir"}
+                        if not typed and not is_dir_entry:
+                            is_dir_entry = is_dir(ftp, child_path)
+                        if is_dir_entry and depth < max_depth:
+                            queue.append((child_path, depth + 1))
+                        matched = match_term(name) or match_term(child_path)
+                        if not matched:
+                            continue
+                        url = build_url(hostname, port_value, child_path)
+                        url, _ = self.network_policy.check_url(
+                            url, context="search", action="network.search"
+                        )
+                        if not url:
+                            continue
+                        host_results.append(
+                            {
+                                "query": matched,
+                                "title": name,
+                                "url": url,
+                                "content": "",
+                                "engine": "ftp",
+                                "score": None,
+                            }
+                        )
+            finally:
                 try:
-                    ftp.close()
+                    ftp.quit()
                 except Exception:
-                    pass
+                    try:
+                        ftp.close()
+                    except Exception:
+                        pass
+            return host_results
+
+        for hostname, port_value in hosts:
+            if len(results) >= max_results:
+                break
+            remaining = max_results - len(results)
+            results.extend(search_host(hostname, port_value, remaining))
         return results
 
     def _search_gopher(self, terms: List[str]) -> List[Dict[str, Any]]:
-        host = str(self.spec.gopher_host or "").strip()
-        if not host:
+        hosts = self._resolve_seed_hosts(
+            primary=self.spec.gopher_host,
+            seeds=self.spec.gopher_seed_hosts,
+            default_port=int(self.spec.gopher_port or 70),
+        )
+        if not hosts:
             raise ValueError("Missing --gopher-host for search provider gopher.")
-        port = int(self.spec.gopher_port or 70)
         selector = str(self.spec.gopher_selector or "")
         timeout = max(1, int(self.spec.gopher_timeout or 20))
         max_results = max(1, int(self.spec.gopher_max_results or 1))
         cleaned_terms = [str(term).strip() for term in terms if str(term).strip()]
         if not cleaned_terms:
             return []
-
-        policy_url = f"gopher://{host}:{port}/"
-        safe_url, reason = self.network_policy.check_url(
-            policy_url, context="search", action="network.search"
-        )
-        if not safe_url:
-            raise ValueError(f"Blocked by network policy: {reason}")
 
         results: List[Dict[str, Any]] = []
 
@@ -2626,71 +2635,108 @@ class DataCurationPipeline:
                 return f"gopher://{item_host}{path}"
             return f"gopher://{item_host}:{item_port}{path}"
 
-        for term in cleaned_terms:
+        for host, port in hosts:
             if len(results) >= max_results:
                 break
-            request = selector
-            if term:
-                request = f"{selector}\t{term}" if selector else term
-            try:
-                with socket.create_connection((host, port), timeout=timeout) as sock:
-                    sock.settimeout(timeout)
-                    sock.sendall((request + "\r\n").encode("utf-8", errors="ignore"))
-                    chunks: List[bytes] = []
-                    total = 0
-                    while True:
-                        data = sock.recv(4096)
-                        if not data:
-                            break
-                        chunks.append(data)
-                        total += len(data)
-                        if total > 2 * 1024 * 1024:
-                            break
-                payload = b"".join(chunks).decode("utf-8", errors="ignore")
-            except (OSError, socket.timeout):
+            policy_url = f"gopher://{host}:{port}/"
+            safe_url, reason = self.network_policy.check_url(
+                policy_url, context="search", action="network.search"
+            )
+            if not safe_url:
                 continue
-            for raw_line in payload.splitlines():
-                line = raw_line.strip()
-                if not line:
-                    continue
-                if line == ".":
-                    break
-                item_type = line[0]
-                if item_type in {"i", "3"}:
-                    continue
-                parts = line[1:].split("\t")
-                if len(parts) < 3:
-                    continue
-                title = parts[0] or "gopher_item"
-                item_selector = parts[1]
-                item_host = parts[2]
-                if not item_host:
-                    continue
-                try:
-                    item_port = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else port
-                except ValueError:
-                    item_port = port
-                if term and term.lower() not in title.lower() and term.lower() not in item_selector.lower():
-                    continue
-                url = build_url(item_host, item_port, item_type, item_selector)
-                url, _ = self.network_policy.check_url(
-                    url, context="search", action="network.search"
-                )
-                if not url:
-                    continue
-                results.append(
-                    {
-                        "query": term,
-                        "title": title,
-                        "url": url,
-                        "content": "",
-                        "engine": "gopher",
-                        "score": None,
-                    }
-                )
+            for term in cleaned_terms:
                 if len(results) >= max_results:
                     break
+                request = selector
+                if term:
+                    request = f"{selector}\t{term}" if selector else term
+                try:
+                    with socket.create_connection((host, port), timeout=timeout) as sock:
+                        sock.settimeout(timeout)
+                        sock.sendall((request + "\r\n").encode("utf-8", errors="ignore"))
+                        chunks: List[bytes] = []
+                        total = 0
+                        while True:
+                            data = sock.recv(4096)
+                            if not data:
+                                break
+                            chunks.append(data)
+                            total += len(data)
+                            if total > 2 * 1024 * 1024:
+                                break
+                    payload = b"".join(chunks).decode("utf-8", errors="ignore")
+                except (OSError, socket.timeout):
+                    continue
+                for raw_line in payload.splitlines():
+                    line = raw_line.strip()
+                    if not line:
+                        continue
+                    if line == ".":
+                        break
+                    item_type = line[0]
+                    if item_type in {"i", "3"}:
+                        continue
+                    parts = line[1:].split("\t")
+                    if len(parts) < 3:
+                        continue
+                    title = parts[0] or "gopher_item"
+                    item_selector = parts[1]
+                    item_host = parts[2]
+                    if not item_host:
+                        continue
+                    try:
+                        item_port = (
+                            int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else port
+                        )
+                    except ValueError:
+                        item_port = port
+                    if term and term.lower() not in title.lower() and term.lower() not in item_selector.lower():
+                        continue
+                    url = build_url(item_host, item_port, item_type, item_selector)
+                    url, _ = self.network_policy.check_url(
+                        url, context="search", action="network.search"
+                    )
+                    if not url:
+                        continue
+                    results.append(
+                        {
+                            "query": term,
+                            "title": title,
+                            "url": url,
+                            "content": "",
+                            "engine": "gopher",
+                            "score": None,
+                        }
+                    )
+                    if len(results) >= max_results:
+                        break
         return results
+
+    @staticmethod
+    def _resolve_seed_hosts(
+        *,
+        primary: Optional[str],
+        seeds: List[str],
+        default_port: int,
+    ) -> List[Tuple[str, int]]:
+        raw_hosts: List[str] = []
+        if primary:
+            raw_hosts.append(primary)
+        raw_hosts.extend(seeds or [])
+        resolved: List[Tuple[str, int]] = []
+        for raw in raw_hosts:
+            text = str(raw or "").strip()
+            if not text:
+                continue
+            host = text
+            port = default_port
+            if ":" in text and not text.startswith("["):
+                candidate, suffix = text.rsplit(":", 1)
+                if candidate and suffix.isdigit():
+                    host = candidate
+                    port = int(suffix)
+            resolved.append((host, port))
+        return resolved
 
     @staticmethod
     def _strip_html(text: str) -> str:

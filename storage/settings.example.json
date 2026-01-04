@@ -43,11 +43,19 @@
   "ftp_max_depth": 3,
   "ftp_timeout": 20,
   "ftp_max_results": 200,
+  "ftp_seed_hosts": [
+    "ftp.gnu.org",
+    "ftp.debian.org",
+    "ftp.fau.de"
+  ],
   "gopher_host": "",
   "gopher_port": 70,
   "gopher_selector": "",
   "gopher_timeout": 20,
   "gopher_max_results": 200,
+  "gopher_seed_hosts": [
+    "gopher.floodgap.com"
+  ],
   "jetson_transport": "ssh",
   "jetson_host": "",
   "jetson_user": "",

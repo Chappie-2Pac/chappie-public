@@ -246,6 +246,10 @@ tests (new/changed in chappie-work):
   - CLI command skip_step writes pipeline_skip.json to skip the current step.
   - menu now renders the main menu with shortcut list.
 
+- FTP/Gopher seed hosts:
+  - settings.example.json now includes ftp_seed_hosts/gopher_seed_hosts.
+  - run_chappie supports --ftp-seed-host / --gopher-seed-host.
+
 ## Known blockers from previous notes (verify on this host)
 - CUDA/NVML unstable on this machine (torch.cuda.is_available = false); GPU-first steps may fail.
 - Hub server socket bind may be blocked by OS policy (localhost bind PermissionError).
