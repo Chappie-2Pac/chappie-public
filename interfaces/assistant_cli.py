@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional
@@ -17,8 +18,9 @@ from chappie_core.settings_store import (
     load_settings,
     parse_language_list,
 )
-from workflows.data_curation_pipeline import DataCurationPipeline, PipelineSpec
-from chappie_core.access_guard import ensure_access_guard
+
+ROOT = Path(__file__).resolve().parents[1]
+RUN_CHAPPIE = ROOT / "scripts" / "run_chappie.py"
 
 
 DEFAULT_ALLOW_PATTERNS = [
@@ -74,6 +76,216 @@ NO_STT_PHRASES = {
 DIAGNOSTICS_STATE_PATH = Path("storage") / "diagnostics_state.json"
 DIAGNOSTICS_FALLBACK_DIR = Path("storage") / "diagnostics"
 
+
+def _make_run_id() -> str:
+    timestamp = time.strftime("%Y%m%d_%H%M%S", time.gmtime())
+    return f"{timestamp}_{uuid.uuid4().hex[:8]}"
+
+
+def _pipeline_workspace_root() -> Path:
+    settings = load_settings(SETTINGS_PATH)
+    root = str(settings.get("pipeline_workspace_root") or "").strip()
+    if not root:
+        root = str(Path("storage") / "pipelines")
+    return Path(root)
+
+
+def _resolve_curator_root() -> Path:
+    local_root = ROOT / "custom-llm-lab" / "data_curator"
+    if local_root.exists():
+        return local_root
+    return Path.home() / "Downloads" / "custom-llm-lab" / "data_curator"
+
+
+def _resolve_lite_mode(use_full_pipeline: bool, label: str) -> bool:
+    if not use_full_pipeline:
+        return True
+    curator_root = _resolve_curator_root()
+    if curator_root.exists():
+        return False
+    print(f"{label} data_curator fehlt. Lite-Mode aktiv: {curator_root}")
+    return True
+
+
+def _run_chappie_command(args: List[str]) -> None:
+    cmd = [sys.executable, str(RUN_CHAPPIE)] + args
+    subprocess.run(cmd, cwd=ROOT, check=True)
+
+
+def _append_flag(args: List[str], flag: str, enabled: bool) -> None:
+    if enabled:
+        args.append(flag)
+
+
+def _append_optional(args: List[str], flag: str, value: Optional[object]) -> None:
+    if value is None:
+        return
+    text = str(value).strip()
+    if text:
+        args.extend([flag, text])
+
+
+def _append_int(args: List[str], flag: str, value: Optional[int]) -> None:
+    if value is None:
+        return
+    try:
+        args.extend([flag, str(int(value))])
+    except (TypeError, ValueError):
+        return
+
+
+def _append_repeat(args: List[str], flag: str, values: List[object]) -> None:
+    for value in values:
+        _append_optional(args, flag, value)
+
+
+def _base_pipeline_args(task: str, run_id: str, *, lite_mode: bool) -> List[str]:
+    args = [
+        "--mode",
+        "llm-pipeline",
+        "--pipeline-task",
+        task,
+        "--pipeline-run-id",
+        run_id,
+        "--no-run-settings",
+    ]
+    args.append("--pipeline-lite" if lite_mode else "--pipeline-full")
+    return args
+
+
+def _append_common_pipeline_flags(
+    args: List[str],
+    *,
+    allow_patterns: List[str],
+    deny_patterns: List[str],
+    auto_verify: bool,
+    transcribe_enabled: bool,
+    transcribe_engine: str,
+    transcribe_auto_language: bool,
+    transcribe_language_map: Optional[str],
+    transcribe_detect_model: Optional[str],
+    transcribe_detect_seconds: Optional[int],
+    transcribe_ocr: bool,
+    transcribe_ocr_lang: Optional[str],
+    transcribe_pdf_images: bool,
+    quality_enabled: bool,
+    quality_lang: Optional[str],
+    quality_keywords_from_dataset: bool,
+    quality_keyword_field: str,
+    quality_keyword_min_hits: int,
+    evaluation_enabled: bool,
+    performance_preset: str,
+    performance_large_run_threshold: int,
+    rkc_enabled: Optional[bool] = None,
+    training_script: Optional[Path] = None,
+    training_model_id: Optional[str] = None,
+) -> None:
+    _append_flag(args, "--pipeline-auto-verify", auto_verify)
+    _append_repeat(args, "--pipeline-allow", allow_patterns)
+    _append_repeat(args, "--pipeline-deny", deny_patterns)
+
+    if transcribe_enabled:
+        args.append("--pipeline-transcribe")
+        _append_optional(args, "--pipeline-transcribe-engine", transcribe_engine)
+        _append_flag(args, "--pipeline-transcribe-auto-language", transcribe_auto_language)
+        _append_optional(args, "--pipeline-transcribe-language-map", transcribe_language_map)
+        _append_optional(args, "--pipeline-transcribe-detect-model", transcribe_detect_model)
+        _append_int(args, "--pipeline-transcribe-detect-seconds", transcribe_detect_seconds)
+        if transcribe_ocr:
+            args.append("--pipeline-transcribe-ocr-pdf")
+            _append_optional(args, "--pipeline-transcribe-ocr-lang", transcribe_ocr_lang)
+        if transcribe_pdf_images:
+            args.append("--pipeline-transcribe-pdf-images")
+
+    if quality_enabled:
+        args.append("--pipeline-quality")
+        _append_optional(args, "--pipeline-quality-lang", quality_lang)
+        if quality_keywords_from_dataset:
+            args.append("--pipeline-quality-keywords-from-dataset")
+            _append_optional(args, "--pipeline-quality-keyword-field", quality_keyword_field)
+            _append_int(args, "--pipeline-quality-keyword-min-hits", quality_keyword_min_hits)
+
+    if evaluation_enabled:
+        args.append("--pipeline-evaluate")
+
+    _append_optional(args, "--pipeline-performance-preset", performance_preset)
+    _append_int(args, "--pipeline-performance-large-threshold", performance_large_run_threshold)
+
+    if rkc_enabled is True:
+        args.append("--pipeline-rkc")
+    elif rkc_enabled is False:
+        args.append("--pipeline-no-rkc")
+
+    if training_script:
+        _append_optional(args, "--pipeline-train-script", training_script)
+    if training_model_id:
+        _append_optional(args, "--pipeline-train-model-id", training_model_id)
+
+
+def _append_search_provider_flags(
+    args: List[str],
+    *,
+    provider: str,
+    search_terms: List[str],
+    searx_url: Optional[str],
+    qb_url: Optional[str],
+    qb_username: Optional[str],
+    qb_password: Optional[str],
+    qb_plugins: Optional[str] = None,
+    qb_category: Optional[str] = None,
+    archie_url: Optional[str],
+    ftp_host: Optional[str],
+    ftp_port: int,
+    ftp_user: Optional[str],
+    ftp_password: Optional[str],
+    ftp_base_dir: str,
+    ftp_max_depth: int,
+    ftp_timeout: int,
+    ftp_max_results: int,
+    gopher_host: Optional[str],
+    gopher_port: int,
+    gopher_selector: str,
+    gopher_timeout: int,
+    gopher_max_results: int,
+    veronica_host: Optional[str],
+    veronica_port: int,
+    veronica_selector: str,
+    veronica_timeout: int,
+    veronica_max_results: int,
+    allow_torrents: bool,
+) -> None:
+    provider_name = (provider or "none").strip()
+    if not provider_name:
+        provider_name = "none"
+    args.extend(["--pipeline-search-provider", provider_name])
+    _append_repeat(args, "--pipeline-search-term", search_terms)
+
+    _append_optional(args, "--searx-url", searx_url)
+    _append_optional(args, "--qb-url", qb_url)
+    _append_optional(args, "--qb-username", qb_username)
+    _append_optional(args, "--qb-password", qb_password)
+    _append_optional(args, "--qb-plugins", qb_plugins)
+    _append_optional(args, "--qb-category", qb_category)
+    _append_optional(args, "--archie-url", archie_url)
+    _append_optional(args, "--ftp-host", ftp_host)
+    _append_int(args, "--ftp-port", ftp_port)
+    _append_optional(args, "--ftp-user", ftp_user)
+    _append_optional(args, "--ftp-password", ftp_password)
+    _append_optional(args, "--ftp-base-dir", ftp_base_dir)
+    _append_int(args, "--ftp-max-depth", ftp_max_depth)
+    _append_int(args, "--ftp-timeout", ftp_timeout)
+    _append_int(args, "--ftp-max-results", ftp_max_results)
+    _append_optional(args, "--gopher-host", gopher_host)
+    _append_int(args, "--gopher-port", gopher_port)
+    _append_optional(args, "--gopher-selector", gopher_selector)
+    _append_int(args, "--gopher-timeout", gopher_timeout)
+    _append_int(args, "--gopher-max-results", gopher_max_results)
+    _append_optional(args, "--veronica-host", veronica_host)
+    _append_int(args, "--veronica-port", veronica_port)
+    _append_optional(args, "--veronica-selector", veronica_selector)
+    _append_int(args, "--veronica-timeout", veronica_timeout)
+    _append_int(args, "--veronica-max-results", veronica_max_results)
+    _append_flag(args, "--pipeline-allow-torrents", allow_torrents)
 
 def _default_languages() -> List[str]:
     settings = load_settings()
@@ -1297,72 +1509,80 @@ def print_harvest_plan(plan: HarvestPlan) -> None:
     print(f"  Auto-verify: {plan.auto_verify}")
 
 
-def run_harvest_pipeline(plan: HarvestPlan) -> Optional[dict]:
+def run_harvest_pipeline(plan: HarvestPlan, run_id: Optional[str] = None) -> Optional[dict]:
     if plan.search_provider in {"none", "", None}:
         print("[Harvest] Kein Search-Provider konfiguriert.")
         return None
-
-    spec = PipelineSpec(
-        task=plan.task,
+    run_id = run_id or _make_run_id()
+    lite_mode = _resolve_lite_mode(plan.use_full_pipeline, "[Harvest]")
+    args = _base_pipeline_args(plan.task, run_id, lite_mode=lite_mode)
+    _append_search_provider_flags(
+        args,
+        provider=plan.search_provider,
         search_terms=plan.search_terms,
-        sources=[],
+        searx_url=plan.searx_url,
+        qb_url=plan.qb_url,
+        qb_username=plan.qb_username,
+        qb_password=plan.qb_password,
+        qb_plugins=plan.qb_plugins,
+        qb_category=plan.qb_category,
+        archie_url=plan.archie_url,
+        ftp_host=plan.ftp_host,
+        ftp_port=plan.ftp_port,
+        ftp_user=plan.ftp_user,
+        ftp_password=plan.ftp_password,
+        ftp_base_dir=plan.ftp_base_dir,
+        ftp_max_depth=plan.ftp_max_depth,
+        ftp_timeout=plan.ftp_timeout,
+        ftp_max_results=plan.ftp_max_results,
+        gopher_host=plan.gopher_host,
+        gopher_port=plan.gopher_port,
+        gopher_selector=plan.gopher_selector,
+        gopher_timeout=plan.gopher_timeout,
+        gopher_max_results=plan.gopher_max_results,
+        veronica_host=plan.veronica_host,
+        veronica_port=plan.veronica_port,
+        veronica_selector=plan.veronica_selector,
+        veronica_timeout=plan.veronica_timeout,
+        veronica_max_results=plan.veronica_max_results,
+        allow_torrents=plan.allow_torrents,
     )
-    spec.lite_mode = not plan.use_full_pipeline
-    spec.search_provider = plan.search_provider
-    spec.searx_url = plan.searx_url
-    spec.qb_url = plan.qb_url
-    spec.qb_username = plan.qb_username
-    spec.qb_password = plan.qb_password
-    spec.qb_plugins = plan.qb_plugins
-    spec.qb_category = plan.qb_category
-    spec.archie_url = plan.archie_url
-    spec.ftp_host = plan.ftp_host
-    spec.ftp_port = plan.ftp_port
-    spec.ftp_user = plan.ftp_user
-    spec.ftp_password = plan.ftp_password
-    spec.ftp_base_dir = plan.ftp_base_dir
-    spec.ftp_max_depth = plan.ftp_max_depth
-    spec.ftp_timeout = plan.ftp_timeout
-    spec.ftp_max_results = plan.ftp_max_results
-    spec.gopher_host = plan.gopher_host
-    spec.gopher_port = plan.gopher_port
-    spec.gopher_selector = plan.gopher_selector
-    spec.gopher_timeout = plan.gopher_timeout
-    spec.gopher_max_results = plan.gopher_max_results
-    spec.veronica_host = plan.veronica_host
-    spec.veronica_port = plan.veronica_port
-    spec.veronica_selector = plan.veronica_selector
-    spec.veronica_timeout = plan.veronica_timeout
-    spec.veronica_max_results = plan.veronica_max_results
-    spec.allow_torrents = plan.allow_torrents
-    spec.download_enabled = True
-    spec.download_search_results = True
-    spec.download_max_bytes = plan.download_max_bytes
-    spec.auto_verify = plan.auto_verify
-    spec.allow_patterns = list(plan.allow_patterns)
-    spec.deny_patterns = list(plan.deny_patterns)
-    spec.transcribe_enabled = plan.transcribe_media or plan.transcribe_ocr
-    spec.transcribe_engine = plan.transcribe_engine
-    spec.transcribe_auto_language = plan.transcribe_auto_language
-    spec.transcribe_language_map = plan.transcribe_language_map
-    spec.transcribe_ocr_pdf = plan.transcribe_ocr
-    spec.transcribe_pdf_images = plan.transcribe_pdf_images
-    spec.performance_preset = plan.performance_preset
-    spec.performance_large_run_threshold = plan.performance_large_run_threshold
-    spec.quality_enabled = True
-    spec.quality_lang = plan.quality_lang
-    spec.quality_keywords_from_dataset = plan.quality_keywords_from_dataset
-    spec.quality_keyword_field = plan.quality_keyword_field
-    spec.quality_keyword_min_hits = plan.quality_keyword_min_hits
-    spec.evaluation_enabled = True
-    spec.rkc_enabled = plan.rkc_enabled
-    spec.rkc_require_human_review = plan.rkc_require_human_review
-    if spec.lite_mode and not spec.transcribe_enabled:
-        spec.quality_enabled = False
-        spec.evaluation_enabled = False
-
-    pipeline = DataCurationPipeline(spec)
-    return pipeline.run()
+    args.append("--pipeline-download")
+    args.append("--pipeline-download-search-results")
+    _append_int(args, "--pipeline-download-max-bytes", plan.download_max_bytes)
+    transcribe_enabled = plan.transcribe_media or plan.transcribe_ocr
+    quality_enabled = True
+    evaluation_enabled = True
+    if lite_mode and not transcribe_enabled:
+        quality_enabled = False
+        evaluation_enabled = False
+    _append_common_pipeline_flags(
+        args,
+        allow_patterns=list(plan.allow_patterns),
+        deny_patterns=list(plan.deny_patterns),
+        auto_verify=plan.auto_verify,
+        transcribe_enabled=transcribe_enabled,
+        transcribe_engine=plan.transcribe_engine,
+        transcribe_auto_language=plan.transcribe_auto_language,
+        transcribe_language_map=plan.transcribe_language_map,
+        transcribe_detect_model=None,
+        transcribe_detect_seconds=None,
+        transcribe_ocr=plan.transcribe_ocr,
+        transcribe_ocr_lang=None,
+        transcribe_pdf_images=plan.transcribe_pdf_images,
+        quality_enabled=quality_enabled,
+        quality_lang=plan.quality_lang,
+        quality_keywords_from_dataset=plan.quality_keywords_from_dataset,
+        quality_keyword_field=plan.quality_keyword_field,
+        quality_keyword_min_hits=plan.quality_keyword_min_hits,
+        evaluation_enabled=evaluation_enabled,
+        performance_preset=plan.performance_preset,
+        performance_large_run_threshold=plan.performance_large_run_threshold,
+        rkc_enabled=plan.rkc_enabled,
+    )
+    _run_chappie_command(args)
+    workspace = _pipeline_workspace_root() / run_id
+    return {"run_id": run_id, "workspace": str(workspace)}
 
 
 def run_harvest_wizard() -> None:
@@ -1371,8 +1591,6 @@ def run_harvest_wizard() -> None:
     if not confirm("Plan ausfuehren", True):
         print("Abgebrochen.")
         return
-    settings = load_settings(SETTINGS_PATH)
-    ensure_access_guard(settings=settings, internet_enabled=True)
     result = run_harvest_pipeline(plan)
     if result:
         print(f"[Harvest] Pipeline abgeschlossen: {result.get('workspace')}")
@@ -1465,119 +1683,124 @@ def cleanup_inbox(
     subprocess.run(cmd, check=True)
 
 
-def run_local_pipeline(plan: AssistantPlan, inbox_dir: Optional[Path]) -> dict:
-    spec = PipelineSpec(
-        task=plan.task,
-        search_terms=plan.topics,
-        sources=[str(p) for p in plan.sources],
-    )
-    spec.lite_mode = not plan.use_full_pipeline
-    if not spec.curator_root.exists():
-        spec.lite_mode = True
-        print(f"[Assistant] data_curator fehlt. Lite-Mode aktiv: {spec.curator_root}")
-    spec.auto_verify = plan.auto_verify
-    spec.allow_patterns = list(plan.allow_patterns)
-    spec.deny_patterns = list(plan.deny_patterns)
-    spec.transcribe_enabled = plan.transcribe_media or plan.transcribe_ocr
-    spec.transcribe_engine = plan.transcribe_engine
-    spec.transcribe_auto_language = plan.transcribe_auto_language
-    spec.transcribe_language_map = plan.transcribe_language_map
-    spec.transcribe_language_detect_model = "tiny"
-    spec.transcribe_language_detect_seconds = 30
-    spec.transcribe_ocr_pdf = plan.transcribe_ocr
-    spec.transcribe_ocr_lang = "deu"
-    spec.performance_preset = plan.performance_preset
-    spec.performance_large_run_threshold = plan.performance_large_run_threshold
-    spec.quality_enabled = True
-    spec.quality_lang = plan.quality_lang
-    spec.quality_keywords_from_dataset = plan.quality_keywords_from_dataset
-    spec.quality_keyword_field = plan.quality_keyword_field
-    spec.quality_keyword_min_hits = plan.quality_keyword_min_hits
-    spec.evaluation_enabled = True
-    if spec.lite_mode and not spec.transcribe_enabled:
-        spec.quality_enabled = False
-        spec.evaluation_enabled = False
-    if plan.training_script:
-        spec.training_script = plan.training_script
-    elif spec.lite_mode:
-        spec.training_script = Path("scripts") / "train_stub.py"
-    if plan.training_model_id:
-        spec.training_model_id = plan.training_model_id
-
+def run_local_pipeline(plan: AssistantPlan, inbox_dir: Optional[Path], run_id: str) -> dict:
+    lite_mode = _resolve_lite_mode(plan.use_full_pipeline, "[Assistant]")
+    args = _base_pipeline_args(plan.task, run_id, lite_mode=lite_mode)
+    args.extend(["--pipeline-search-provider", "none"])
+    _append_repeat(args, "--pipeline-source", [str(p) for p in plan.sources])
     if inbox_dir:
-        spec.inbox_dir = inbox_dir
-        spec.inbox_only = True
+        _append_optional(args, "--pipeline-inbox", inbox_dir)
+        args.append("--pipeline-inbox-only")
+    transcribe_enabled = plan.transcribe_media or plan.transcribe_ocr
+    quality_enabled = True
+    evaluation_enabled = True
+    if lite_mode and not transcribe_enabled:
+        quality_enabled = False
+        evaluation_enabled = False
+    _append_common_pipeline_flags(
+        args,
+        allow_patterns=list(plan.allow_patterns),
+        deny_patterns=list(plan.deny_patterns),
+        auto_verify=plan.auto_verify,
+        transcribe_enabled=transcribe_enabled,
+        transcribe_engine=plan.transcribe_engine,
+        transcribe_auto_language=plan.transcribe_auto_language,
+        transcribe_language_map=plan.transcribe_language_map,
+        transcribe_detect_model="tiny",
+        transcribe_detect_seconds=30,
+        transcribe_ocr=plan.transcribe_ocr,
+        transcribe_ocr_lang="deu",
+        transcribe_pdf_images=False,
+        quality_enabled=quality_enabled,
+        quality_lang=plan.quality_lang,
+        quality_keywords_from_dataset=plan.quality_keywords_from_dataset,
+        quality_keyword_field=plan.quality_keyword_field,
+        quality_keyword_min_hits=plan.quality_keyword_min_hits,
+        evaluation_enabled=evaluation_enabled,
+        performance_preset=plan.performance_preset,
+        performance_large_run_threshold=plan.performance_large_run_threshold,
+        training_script=plan.training_script,
+        training_model_id=plan.training_model_id,
+    )
+    _run_chappie_command(args)
+    workspace = _pipeline_workspace_root() / run_id
+    return {"run_id": run_id, "workspace": str(workspace)}
 
-    pipeline = DataCurationPipeline(spec)
-    return pipeline.run()
 
-
-def run_internet_pipeline(plan: AssistantPlan) -> Optional[dict]:
+def run_internet_pipeline(plan: AssistantPlan, run_id: str) -> Optional[dict]:
     if plan.search_provider in {"none", "", None}:
         return None
 
     search_terms = plan.topics if plan.topics else ([plan.request] if plan.request else [])
-    spec = PipelineSpec(
-        task=f"{plan.task} (internet)",
+    lite_mode = _resolve_lite_mode(plan.use_full_pipeline, "[Internet]")
+    args = _base_pipeline_args(f"{plan.task} (internet)", run_id, lite_mode=lite_mode)
+    _append_search_provider_flags(
+        args,
+        provider=plan.search_provider,
         search_terms=search_terms,
-        sources=[],
+        searx_url=plan.searx_url,
+        qb_url=plan.qb_url,
+        qb_username=plan.qb_username,
+        qb_password=plan.qb_password,
+        qb_plugins=None,
+        qb_category=None,
+        archie_url=plan.archie_url,
+        ftp_host=plan.ftp_host,
+        ftp_port=plan.ftp_port,
+        ftp_user=plan.ftp_user,
+        ftp_password=plan.ftp_password,
+        ftp_base_dir=plan.ftp_base_dir,
+        ftp_max_depth=plan.ftp_max_depth,
+        ftp_timeout=plan.ftp_timeout,
+        ftp_max_results=plan.ftp_max_results,
+        gopher_host=plan.gopher_host,
+        gopher_port=plan.gopher_port,
+        gopher_selector=plan.gopher_selector,
+        gopher_timeout=plan.gopher_timeout,
+        gopher_max_results=plan.gopher_max_results,
+        veronica_host=plan.veronica_host,
+        veronica_port=plan.veronica_port,
+        veronica_selector=plan.veronica_selector,
+        veronica_timeout=plan.veronica_timeout,
+        veronica_max_results=plan.veronica_max_results,
+        allow_torrents=plan.allow_torrents,
     )
-    spec.lite_mode = not plan.use_full_pipeline
-    spec.search_provider = plan.search_provider
-    spec.searx_url = plan.searx_url
-    spec.qb_url = plan.qb_url
-    spec.qb_username = plan.qb_username
-    spec.qb_password = plan.qb_password
-    spec.archie_url = plan.archie_url
-    spec.ftp_host = plan.ftp_host
-    spec.ftp_port = plan.ftp_port
-    spec.ftp_user = plan.ftp_user
-    spec.ftp_password = plan.ftp_password
-    spec.ftp_base_dir = plan.ftp_base_dir
-    spec.ftp_max_depth = plan.ftp_max_depth
-    spec.ftp_timeout = plan.ftp_timeout
-    spec.ftp_max_results = plan.ftp_max_results
-    spec.gopher_host = plan.gopher_host
-    spec.gopher_port = plan.gopher_port
-    spec.gopher_selector = plan.gopher_selector
-    spec.gopher_timeout = plan.gopher_timeout
-    spec.gopher_max_results = plan.gopher_max_results
-    spec.veronica_host = plan.veronica_host
-    spec.veronica_port = plan.veronica_port
-    spec.veronica_selector = plan.veronica_selector
-    spec.veronica_timeout = plan.veronica_timeout
-    spec.veronica_max_results = plan.veronica_max_results
-    spec.allow_torrents = plan.allow_torrents
-    spec.download_enabled = True
-    spec.download_search_results = True
-    spec.auto_verify = plan.auto_verify
-    spec.allow_patterns = list(plan.allow_patterns)
-    spec.deny_patterns = list(plan.deny_patterns)
-    spec.transcribe_enabled = plan.transcribe_media or plan.transcribe_ocr
-    spec.transcribe_engine = plan.transcribe_engine
-    spec.transcribe_auto_language = plan.transcribe_auto_language
-    spec.transcribe_language_map = plan.transcribe_language_map
-    spec.transcribe_ocr_pdf = plan.transcribe_ocr
-    spec.performance_preset = plan.performance_preset
-    spec.performance_large_run_threshold = plan.performance_large_run_threshold
-    spec.quality_enabled = True
-    spec.quality_lang = plan.quality_lang
-    spec.quality_keywords_from_dataset = plan.quality_keywords_from_dataset
-    spec.quality_keyword_field = plan.quality_keyword_field
-    spec.quality_keyword_min_hits = plan.quality_keyword_min_hits
-    spec.evaluation_enabled = True
-    if spec.lite_mode and not spec.transcribe_enabled:
-        spec.quality_enabled = False
-        spec.evaluation_enabled = False
-    if plan.training_script:
-        spec.training_script = plan.training_script
-    elif spec.lite_mode:
-        spec.training_script = Path("scripts") / "train_stub.py"
-    if plan.training_model_id:
-        spec.training_model_id = plan.training_model_id
-
-    pipeline = DataCurationPipeline(spec)
-    return pipeline.run()
+    args.append("--pipeline-download")
+    args.append("--pipeline-download-search-results")
+    transcribe_enabled = plan.transcribe_media or plan.transcribe_ocr
+    quality_enabled = True
+    evaluation_enabled = True
+    if lite_mode and not transcribe_enabled:
+        quality_enabled = False
+        evaluation_enabled = False
+    _append_common_pipeline_flags(
+        args,
+        allow_patterns=list(plan.allow_patterns),
+        deny_patterns=list(plan.deny_patterns),
+        auto_verify=plan.auto_verify,
+        transcribe_enabled=transcribe_enabled,
+        transcribe_engine=plan.transcribe_engine,
+        transcribe_auto_language=plan.transcribe_auto_language,
+        transcribe_language_map=plan.transcribe_language_map,
+        transcribe_detect_model=None,
+        transcribe_detect_seconds=None,
+        transcribe_ocr=plan.transcribe_ocr,
+        transcribe_ocr_lang=None,
+        transcribe_pdf_images=False,
+        quality_enabled=quality_enabled,
+        quality_lang=plan.quality_lang,
+        quality_keywords_from_dataset=plan.quality_keywords_from_dataset,
+        quality_keyword_field=plan.quality_keyword_field,
+        quality_keyword_min_hits=plan.quality_keyword_min_hits,
+        evaluation_enabled=evaluation_enabled,
+        performance_preset=plan.performance_preset,
+        performance_large_run_threshold=plan.performance_large_run_threshold,
+        training_script=plan.training_script,
+        training_model_id=plan.training_model_id,
+    )
+    _run_chappie_command(args)
+    workspace = _pipeline_workspace_root() / run_id
+    return {"run_id": run_id, "workspace": str(workspace)}
 
 
 def run_assistant(
@@ -1605,7 +1828,7 @@ def run_assistant(
             plan.allow_patterns = _remove_media_patterns(plan.allow_patterns)
             print("[Assistant] Kein Vosk-Modell gefunden. Audio/Video wird ignoriert.")
 
-    run_id = time.strftime("%Y%m%d_%H%M%S", time.gmtime())
+    run_id = _make_run_id()
     inbox_dir = Path("storage") / "inbox" / run_id if plan.use_inbox else None
     if inbox_dir:
         plan.inbox_dir = inbox_dir
@@ -1620,7 +1843,7 @@ def run_assistant(
     if inbox_dir:
         stage_inbox(plan, inbox_dir)
 
-    result = run_local_pipeline(plan, inbox_dir)
+    result = run_local_pipeline(plan, inbox_dir, run_id)
     print(f"[Assistant] Pipeline abgeschlossen: {result.get('workspace')}")
 
     manifest_path = None
@@ -1655,10 +1878,8 @@ def run_assistant(
                     )
 
     if plan.include_internet:
-        if plan.search_provider not in {"none", "", None}:
-            settings = load_settings(SETTINGS_PATH)
-            ensure_access_guard(settings=settings, internet_enabled=True)
-        internet_result = run_internet_pipeline(plan)
+        internet_run_id = _make_run_id()
+        internet_result = run_internet_pipeline(plan, internet_run_id)
         if internet_result:
             print(f"[Assistant] Internet-Pipeline abgeschlossen: {internet_result.get('workspace')}")
         else:

@@ -1164,6 +1164,10 @@ class DataCurationPipeline:
             return True
         return False
 
+    def _raise_if_skip_requested(self, step: str) -> None:
+        if self._consume_skip_request(step):
+            raise SkipStep(step)
+
     @staticmethod
     def _terminate_process(proc: subprocess.Popen, step: str) -> None:
         try:
@@ -1498,6 +1502,7 @@ class DataCurationPipeline:
         cache_hits = 0
         cache_writes = 0
         for item in download_items:
+            self._raise_if_skip_requested("download")
             source = item["source"]
             if self._is_http_url(source):
                 result = self._download_http(source, download_dir)
@@ -1653,29 +1658,34 @@ class DataCurationPipeline:
             tmp_outputs: List[Path] = []
             if scan_index.exists():
                 scan_output = self.workspace / "teaching_units_scan.jsonl"
-                cmd = [
-                    sys.executable,
-                    str(builder),
-                    "--output",
-                    str(scan_output),
-                    "--scan-index",
-                    str(scan_index),
-                ]
-                subprocess.run(cmd, cwd=self.workspace, check=True)
+                self._run_script(
+                    builder,
+                    extra_args=[
+                        "--output",
+                        str(scan_output),
+                        "--scan-index",
+                        str(scan_index),
+                    ],
+                    cwd=self.workspace,
+                    step_name="teach",
+                )
                 if scan_output.exists():
                     tmp_outputs.append(scan_output)
 
             for idx, input_jsonl in enumerate(input_jsonls, start=1):
+                self._raise_if_skip_requested("teach")
                 input_output = self.workspace / f"teaching_units_input_{idx}.jsonl"
-                cmd = [
-                    sys.executable,
-                    str(builder),
-                    "--output",
-                    str(input_output),
-                    "--input-jsonl",
-                    str(input_jsonl),
-                ]
-                subprocess.run(cmd, cwd=self.workspace, check=True)
+                self._run_script(
+                    builder,
+                    extra_args=[
+                        "--output",
+                        str(input_output),
+                        "--input-jsonl",
+                        str(input_jsonl),
+                    ],
+                    cwd=self.workspace,
+                    step_name="teach",
+                )
                 if input_output.exists():
                     tmp_outputs.append(input_output)
 
@@ -3681,6 +3691,7 @@ class DataCurationPipeline:
         count = 0
         with out_path.open("w", encoding="utf-8") as handle:
             for entry in self._scan_roots(roots):
+                self._raise_if_skip_requested("scan")
                 key = entry.get("path", "")
                 if not key or key in seen:
                     continue
@@ -3740,6 +3751,7 @@ class DataCurationPipeline:
         with out_path.open("w", encoding="utf-8") as out:
             with raw_path.open("r", encoding="utf-8", errors="ignore") as handle:
                 for line in handle:
+                    self._raise_if_skip_requested("scan")
                     line = line.strip()
                     if not line:
                         continue
@@ -3967,6 +3979,7 @@ class DataCurationPipeline:
 
         with path.open("r", encoding="utf-8", errors="ignore") as handle:
             for line in handle:
+                self._raise_if_skip_requested("evaluate")
                 if max_records and total >= max_records:
                     limited = True
                     break

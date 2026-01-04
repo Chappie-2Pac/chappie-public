@@ -59,8 +59,9 @@ Typical step flow (full):
 2) scan -> manifest
 3) classify -> verify -> build
 4) transcribe -> extract -> chunk -> dedup
-5) teach -> quality -> evaluate
-6) train (optional)
+5) teach -> init_db -> ingest_units -> export_ready
+6) quality -> evaluate -> wrap
+7) train (optional)
 
 Key outputs per run:
 - `pipeline_manifest.json` (checkpointed per step)

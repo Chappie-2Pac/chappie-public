@@ -262,6 +262,17 @@ tests (new/changed in chappie-work):
   - Added STATUS_AUDIT.md covering final_plan + user notes + CLI smoke check.
 - Resume manifest bootstrap:
   - Pipeline now creates a pending manifest before locks; resume proceeds even if manifest was missing.
+- Assistant wizard parity:
+  - Assistant/harvest/internet pipelines now execute via scripts/run_chappie.py for consistent CLI output.
+  - Wizard runs use timestamp+uuid run_id values; workspace roots derived from settings.
+- Pipeline skip improvements:
+  - skip_step is now checked during scan/download/teach/evaluate loops to exit the current step.
+  - Teaching unit builder now uses _run_script so skip requests terminate the subprocess.
+- Task log numbering:
+  - TaskManager re-syncs task_*.log counters before allocating a new task id.
+- Docs:
+  - CHAPPIE_LOGIC step flow now includes init_db/ingest_units/export_ready/wrap.
+  - Pipeline help mentions the skip_step runtime command.
 
 ## Known blockers from previous notes (verify on this host)
 - CUDA/NVML unstable on this machine (torch.cuda.is_available = false); GPU-first steps may fail.

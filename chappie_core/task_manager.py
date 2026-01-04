@@ -230,6 +230,7 @@ class TaskManager:
 
     def _next_task_id(self) -> str:
         with self._lock:
+            self._sync_counter_with_logs()
             while True:
                 self._counter += 1
                 task_id = f"task_{self._counter:03d}"

@@ -32,7 +32,7 @@ Scope:
 - Transcribe performance: partial (auto per-file output + max-performance preset exist; auto switch to max-performance for large runs not enforced).
 - Transcribed output split per PDF/dir: done (per-file output on large runs).
 - Full sequential file processing w/ re-checks: open (requires pipeline-level strategy and loop controls).
-- CLI output consistency (wizard vs args): open (needs parity pass).
+- CLI output consistency (wizard vs args): done (assistant/harvest now run via run_chappie).
 
 ## Menu / Shortcuts (End-to-End)
 - Static wiring check: all start menu actions are mapped; all help shortcuts are mapped.
@@ -40,8 +40,8 @@ Scope:
 - Heavy actions (pipeline/workflow/todo/etc) not executed in the smoke run.
 
 ## Deep Dive Plan (2.5h, 20-min blocks)
-1) Docs parity sweep (20m): README + BENUTZER_DOKUMENTATION + CHAPPIE_LOGIC accuracy vs code.
-2) CLI parity (20m): compare wizard vs args output; list divergences.
+1) Docs parity sweep (20m): done (CHAPPIE_LOGIC step order updated; README/Benutzer already matched).
+2) CLI parity (20m): done (assistant/harvest now run via run_chappie).
 3) Pipeline resume/manifest sanity (20m): run one lite pipeline with resume and verify manifest/status.
 4) Quality gate path (20m): run quality gate on sample data using dataset keywords.
 5) Task manager UX (20m): add ETA placeholders + foreground attach plan (design + stub).
