@@ -6,6 +6,7 @@ Transcribe audio/video files, OCR PDFs, and extract text/HTML into JSONL.
 from __future__ import annotations
 
 import argparse
+import inspect
 import fnmatch
 import hashlib
 import html as html_lib
@@ -266,6 +267,8 @@ def _load_denylist(path: Optional[Path]) -> Tuple[List[str], set[str]]:
 def _matches_denylist(path: Path, name: str, patterns: List[str]) -> bool:
     path_str = str(path)
     for pattern in patterns:
+        if pattern == path_str or pattern == name:
+            return True
         if fnmatch.fnmatch(path_str, pattern) or fnmatch.fnmatch(name, pattern):
             return True
     return False
@@ -495,6 +498,8 @@ class Transcriber:
         self.fw_vad_filter = fw_vad_filter
         self._model = None
         self._impl = None
+        self._fw_arg_warning_printed = False
+        self._resolved_fw_compute_type: Optional[str] = None
 
     def transcribe(self, audio_path: Path) -> str:
         self._ensure_model()
@@ -554,6 +559,7 @@ class Transcriber:
                 compute_type = "int8"
                 if device and device != "cpu":
                     compute_type = "float16"
+            self._resolved_fw_compute_type = compute_type
             kwargs = {}
             if self.fw_cpu_threads > 0:
                 kwargs["cpu_threads"] = self.fw_cpu_threads
@@ -581,6 +587,22 @@ class Transcriber:
             kwargs["beam_size"] = self.fw_beam_size
         if self.fw_vad_filter:
             kwargs["vad_filter"] = True
+        try:
+            signature = inspect.signature(self._model.transcribe)
+            params = signature.parameters
+            if not any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+                filtered = {key: value for key, value in kwargs.items() if key in params}
+                dropped = set(kwargs) - set(filtered)
+                if dropped and not self._fw_arg_warning_printed:
+                    dropped_list = ", ".join(sorted(dropped))
+                    print(
+                        f"[Transcribe] faster-whisper ignores unsupported args: {dropped_list}",
+                        file=sys.stderr,
+                    )
+                    self._fw_arg_warning_printed = True
+                kwargs = filtered
+        except (TypeError, ValueError):
+            pass
         segments, _ = self._model.transcribe(str(audio_path), **kwargs)
         parts = []
         for segment in segments:
@@ -1173,7 +1195,7 @@ def main() -> None:
             sample_seconds=args.language_detect_seconds,
         )
 
-    transcribers: Dict[Tuple[str, str, Optional[str], str], Transcriber] = {}
+    transcribers: Dict[Tuple[Any, ...], Transcriber] = {}
     pdf_images_root: Optional[Path] = None
     if args.pdf_images:
         if args.pdf_images_dir:
@@ -1181,7 +1203,18 @@ def main() -> None:
         else:
             pdf_images_root = output_path.parent / "pdf_images"
 
-    def get_transcriber(engine: str, model: str, language: Optional[str]) -> Transcriber:
+    def get_transcriber(
+        engine: str,
+        model: str,
+        language: Optional[str],
+        *,
+        fw_compute_type_override: Optional[str] = None,
+    ) -> Transcriber:
+        fw_compute_type = (
+            fw_compute_type_override
+            if fw_compute_type_override is not None
+            else args.faster_whisper_compute_type
+        )
         key = (
             engine,
             model,
@@ -1189,7 +1222,7 @@ def main() -> None:
             args.device,
             args.faster_whisper_batch_size,
             args.faster_whisper_beam_size,
-            args.faster_whisper_compute_type,
+            fw_compute_type,
             args.faster_whisper_cpu_threads,
             args.faster_whisper_vad_filter,
         )
@@ -1201,7 +1234,7 @@ def main() -> None:
                 device=args.device,
                 fw_batch_size=args.faster_whisper_batch_size,
                 fw_beam_size=args.faster_whisper_beam_size,
-                fw_compute_type=args.faster_whisper_compute_type,
+                fw_compute_type=fw_compute_type or "",
                 fw_cpu_threads=args.faster_whisper_cpu_threads,
                 fw_vad_filter=args.faster_whisper_vad_filter,
             )
@@ -1212,10 +1245,22 @@ def main() -> None:
         engine: str,
         model: str,
         language: Optional[str],
-    ) -> tuple[str, str, str]:
-        transcriber = get_transcriber(engine, model, language)
+        *,
+        fw_compute_type_override: Optional[str] = None,
+    ) -> tuple[str, str, str, Optional[str]]:
+        transcriber = get_transcriber(
+            engine,
+            model,
+            language,
+            fw_compute_type_override=fw_compute_type_override,
+        )
         text = transcriber.transcribe(audio_path)
-        return text, transcriber.engine, transcriber.model_name
+        return (
+            text,
+            transcriber.engine,
+            transcriber.model_name,
+            transcriber._resolved_fw_compute_type,
+        )
 
     def _transcribe_with_fallback(
         audio_path: Path,
@@ -1224,7 +1269,7 @@ def main() -> None:
         language: Optional[str],
         source: Path,
     ) -> tuple[Optional[str], str, str]:
-        text, used_engine, used_model = _transcribe_audio(
+        text, used_engine, used_model, used_compute_type = _transcribe_audio(
             audio_path,
             engine,
             model,
@@ -1232,6 +1277,28 @@ def main() -> None:
         )
         if not _looks_like_garbage_transcript(text):
             return text, used_engine, used_model
+        if used_engine == "faster-whisper":
+            compute_type = (used_compute_type or "").strip().lower()
+            if args.device != "cpu" and compute_type != "float32":
+                try:
+                    print(
+                        f"[Transcribe] Suspect output for {source}. Retrying with faster-whisper float32.",
+                        file=sys.stderr,
+                    )
+                    alt_text, alt_engine, alt_model, _ = _transcribe_audio(
+                        audio_path,
+                        used_engine,
+                        model,
+                        language,
+                        fw_compute_type_override="float32",
+                    )
+                    if not _looks_like_garbage_transcript(alt_text):
+                        return alt_text, alt_engine, alt_model
+                except Exception as exc:
+                    print(
+                        f"[Transcribe] Float32 retry failed for {source}: {exc}",
+                        file=sys.stderr,
+                    )
         fallback = None
         if used_engine == "faster-whisper":
             fallback = "whisper"
@@ -1243,7 +1310,7 @@ def main() -> None:
                     f"[Transcribe] Suspect output for {source}. Retrying with {fallback}.",
                     file=sys.stderr,
                 )
-                alt_text, alt_engine, alt_model = _transcribe_audio(
+                alt_text, alt_engine, alt_model, _ = _transcribe_audio(
                     audio_path,
                     fallback,
                     model,
@@ -1316,6 +1383,16 @@ def main() -> None:
                     )
                     if text is None:
                         skipped += 1
+                        if denylist_path:
+                            if _append_denylist(
+                                path,
+                                denylist_path,
+                                deny_patterns,
+                                deny_seen,
+                                "garbled transcript",
+                            ):
+                                denylist_added += 1
+                                denied += 1
                         continue
                     entry_type = "video"
                 elif ext in AUDIO_EXT:
@@ -1363,6 +1440,16 @@ def main() -> None:
                         )
                     if text is None:
                         skipped += 1
+                        if denylist_path:
+                            if _append_denylist(
+                                path,
+                                denylist_path,
+                                deny_patterns,
+                                deny_seen,
+                                "garbled transcript",
+                            ):
+                                denylist_added += 1
+                                denied += 1
                         continue
                     entry_type = "audio"
                 elif ext in PDF_EXT:
