@@ -102,6 +102,15 @@ def main() -> int:
         return 1
 
     spec = _deserialize_pipeline_spec(spec_data)
+    workspace = entry.get("workspace")
+    run_id = entry.get("run_id")
+    if workspace:
+        workspace_path = Path(str(workspace)).expanduser()
+        if not spec.run_id:
+            spec.run_id = workspace_path.name
+        spec.workspace_root = workspace_path.parent
+    elif run_id and not spec.run_id:
+        spec.run_id = str(run_id)
     if spec.transcribe_enabled:
         if spec.transcribe_device == "cpu":
             print("[Continue] Transcribe device is cpu. Aborting (GPU required).")

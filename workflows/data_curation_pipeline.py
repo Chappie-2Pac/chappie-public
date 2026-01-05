@@ -220,9 +220,9 @@ class PipelineSpec:
     transcribe_ocr_tessdata: Optional[str] = None
     transcribe_pdf_images: bool = False
     transcribe_pdf_images_dir: Optional[Path] = None
-    chunk_engine: str = "python"
+    chunk_engine: str = "rust"
     chunk_engine_bin: Optional[Path] = None
-    dedup_engine: str = "python"
+    dedup_engine: str = "rust"
     dedup_engine_bin: Optional[Path] = None
     parquet_mirror: bool = False
     parquet_mirror_dir: Optional[Path] = None

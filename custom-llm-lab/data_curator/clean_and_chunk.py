@@ -41,22 +41,21 @@ OVERLAP = 128
 MIN_TOKENS = 50   # allow short but meaningful docs
 
 # ---------------------------------------------------------------------
-# TOKENIZER (tokenizer-only)
-# ---------------------------------------------------------------------
-
-tokenizer = AutoTokenizer.from_pretrained(
-    TOKENIZER_NAME,
-    use_fast=True,
-)
-
-print(f"Tokenizer: {TOKENIZER_NAME}")
-print(f"Chunk size: {CHUNK_SIZE}")
-print(f"Overlap: {OVERLAP}")
-print("-" * 80)
-
-# ---------------------------------------------------------------------
 # HELPERS
 # ---------------------------------------------------------------------
+
+def _resolve_rust_chunk_bin(explicit: str) -> Optional[Path]:
+    if explicit:
+        return Path(explicit).expanduser()
+    env_path = os.environ.get("CHAPPIE_CHUNK_ENGINE_BIN", "").strip()
+    if env_path:
+        return Path(env_path).expanduser()
+    root = Path(__file__).resolve().parents[2]
+    candidate = root / "rust_tools" / "chappie_chunk_engine" / "target" / "release" / "chappie_chunk_engine"
+    if candidate.exists():
+        return candidate
+    return None
+
 
 def load_jsonl(path: Path) -> Iterator[dict]:
     with path.open("r", encoding="utf-8", errors="ignore") as f:
@@ -198,39 +197,58 @@ def main():
         output_dir.mkdir(parents=True, exist_ok=True)
 
     if args.engine == "rust":
-        bin_path = args.engine_bin or os.environ.get("CHAPPIE_CHUNK_ENGINE_BIN", "")
-        if not bin_path:
-            raise RuntimeError(
-                "Rust chunk engine requested, but no binary set. Use --engine-bin or CHAPPIE_CHUNK_ENGINE_BIN."
+        bin_path = _resolve_rust_chunk_bin(args.engine_bin)
+        if not bin_path or not bin_path.exists():
+            print("Rust chunk engine requested but binary not found; falling back to python.")
+        else:
+            tokenizer_arg = TOKENIZER_NAME
+            env_tokenizer = os.environ.get("CHAPPIE_TOKENIZER_JSON") or os.environ.get(
+                "CHAPPIE_TOKENIZER_PATH"
             )
-        tokenizer_arg = TOKENIZER_NAME
-        env_tokenizer = os.environ.get("CHAPPIE_TOKENIZER_JSON") or os.environ.get(
-            "CHAPPIE_TOKENIZER_PATH"
-        )
-        if env_tokenizer:
-            tokenizer_arg = env_tokenizer
-        cmd = [
-            str(Path(bin_path)),
-            "--input",
-            str(input_path),
-            "--output",
-            str(output_path),
-            "--output-mode",
-            output_mode,
-            "--chunk-size",
-            str(CHUNK_SIZE),
-            "--overlap",
-            str(OVERLAP),
-            "--min-tokens",
-            str(MIN_TOKENS),
-            "--tokenizer",
-            tokenizer_arg,
-        ]
-        if output_mode == "per-file" and output_dir:
-            cmd.extend(["--output-dir", str(output_dir)])
-        subprocess.run(cmd, check=True)
-        print("Done (rust engine).")
-        return
+            if env_tokenizer:
+                tokenizer_arg = env_tokenizer
+            tokenizer_path = Path(tokenizer_arg).expanduser()
+            if not tokenizer_path.exists():
+                print(
+                    "Rust chunk engine requested but tokenizer.json not found; falling back to python. "
+                    "Set CHAPPIE_TOKENIZER_JSON to a local tokenizer.json."
+                )
+            else:
+                print(f"Tokenizer: {tokenizer_path}")
+                print(f"Chunk size: {CHUNK_SIZE}")
+                print(f"Overlap: {OVERLAP}")
+                print("-" * 80)
+                cmd = [
+                    str(bin_path),
+                    "--input",
+                    str(input_path),
+                    "--output",
+                    str(output_path),
+                    "--output-mode",
+                    output_mode,
+                    "--chunk-size",
+                    str(CHUNK_SIZE),
+                    "--overlap",
+                    str(OVERLAP),
+                    "--min-tokens",
+                    str(MIN_TOKENS),
+                    "--tokenizer",
+                    str(tokenizer_path),
+                ]
+                if output_mode == "per-file" and output_dir:
+                    cmd.extend(["--output-dir", str(output_dir)])
+                subprocess.run(cmd, check=True)
+                print("Done (rust engine).")
+                return
+
+    tokenizer = AutoTokenizer.from_pretrained(
+        TOKENIZER_NAME,
+        use_fast=True,
+    )
+    print(f"Tokenizer: {TOKENIZER_NAME}")
+    print(f"Chunk size: {CHUNK_SIZE}")
+    print(f"Overlap: {OVERLAP}")
+    print("-" * 80)
 
     out_handle: Optional[TextIO] = None
     if output_mode == "single":

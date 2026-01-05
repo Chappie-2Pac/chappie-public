@@ -190,7 +190,7 @@ fn main() -> anyhow::Result<()> {
 
             for chunk_ids in chunks {
                 let chunk_text = tokenizer
-                    .decode(chunk_ids, true)
+                    .decode(&chunk_ids, true)
                     .map_err(|e| anyhow::anyhow!("decode failed: {e}"))?;
                 let payload = json!({
                     "text": chunk_text,

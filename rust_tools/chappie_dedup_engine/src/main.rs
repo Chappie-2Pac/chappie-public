@@ -156,13 +156,13 @@ fn main() -> anyhow::Result<()> {
                 Err(_) => continue,
             };
             let text = match value.get("text").and_then(|v| v.as_str()) {
-                Some(t) => t.trim(),
+                Some(t) => t.trim().to_string(),
                 None => continue,
             };
             if text.len() < args.min_chars {
                 continue;
             }
-            let norm = normalize(text);
+            let norm = normalize(&text);
             let hash = sha1_hex(&norm);
             if seen_hashes.contains(&hash) {
                 continue;
@@ -183,7 +183,7 @@ fn main() -> anyhow::Result<()> {
             shingle_sets.push(sh);
 
             if let Some(map) = value.as_object_mut() {
-                map.insert("text".to_string(), Value::String(text.to_string()));
+                map.insert("text".to_string(), Value::String(text.clone()));
             }
 
             if output_mode == "single" {

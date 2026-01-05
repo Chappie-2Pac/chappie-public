@@ -1343,7 +1343,7 @@ def parse_args() -> argparse.Namespace:
         "--pipeline-chunk-engine",
         choices=["python", "rust"],
         default="python",
-        help="Chunking engine (default: python)",
+        help="Chunking engine (default: settings; rust falls back to python if bin missing)",
     )
     pipeline.add_argument(
         "--pipeline-chunk-engine-bin",
@@ -1354,7 +1354,7 @@ def parse_args() -> argparse.Namespace:
         "--pipeline-dedup-engine",
         choices=["python", "rust"],
         default="python",
-        help="Dedup engine (default: python)",
+        help="Dedup engine (default: settings; rust falls back to python if bin missing)",
     )
     pipeline.add_argument(
         "--pipeline-dedup-engine-bin",

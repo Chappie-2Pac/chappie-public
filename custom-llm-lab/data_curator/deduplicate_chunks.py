@@ -92,6 +92,18 @@ def _iter_inputs(input_path: Path) -> Iterable[Path]:
         return sorted(input_path.glob("*.jsonl"))
     return [input_path]
 
+def _resolve_rust_dedup_bin(explicit: str) -> Optional[Path]:
+    if explicit:
+        return Path(explicit).expanduser()
+    env_path = os.environ.get("CHAPPIE_DEDUP_ENGINE_BIN", "").strip()
+    if env_path:
+        return Path(env_path).expanduser()
+    root = Path(__file__).resolve().parents[2]
+    candidate = root / "rust_tools" / "chappie_dedup_engine" / "target" / "release" / "chappie_dedup_engine"
+    if candidate.exists():
+        return candidate
+    return None
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Deduplicate training chunks")
@@ -142,31 +154,30 @@ def main():
         output_dir.mkdir(parents=True, exist_ok=True)
 
     if args.engine == "rust":
-        bin_path = args.engine_bin or os.environ.get("CHAPPIE_DEDUP_ENGINE_BIN", "")
-        if not bin_path:
-            raise RuntimeError(
-                "Rust dedup engine requested, but no binary set. Use --engine-bin or CHAPPIE_DEDUP_ENGINE_BIN."
-            )
-        cmd = [
-            str(Path(bin_path)),
-            "--input",
-            str(input_path),
-            "--output",
-            str(output_path),
-            "--output-mode",
-            output_mode,
-            "--min-chars",
-            str(MIN_CHARS),
-            "--shingle-size",
-            str(SHINGLE_SIZE),
-            "--jaccard-threshold",
-            str(JACCARD_THRESHOLD),
-        ]
-        if output_mode == "per-file" and output_dir:
-            cmd.extend(["--output-dir", str(output_dir)])
-        subprocess.run(cmd, check=True)
-        print("Done (rust engine).")
-        return
+        bin_path = _resolve_rust_dedup_bin(args.engine_bin)
+        if not bin_path or not bin_path.exists():
+            print("Rust dedup engine requested but binary not found; falling back to python.")
+        else:
+            cmd = [
+                str(bin_path),
+                "--input",
+                str(input_path),
+                "--output",
+                str(output_path),
+                "--output-mode",
+                output_mode,
+                "--min-chars",
+                str(MIN_CHARS),
+                "--shingle-size",
+                str(SHINGLE_SIZE),
+                "--jaccard-threshold",
+                str(JACCARD_THRESHOLD),
+            ]
+            if output_mode == "per-file" and output_dir:
+                cmd.extend(["--output-dir", str(output_dir)])
+            subprocess.run(cmd, check=True)
+            print("Done (rust engine).")
+            return
 
     seen_hashes = set()
     shingle_sets = []
