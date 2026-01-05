@@ -256,7 +256,7 @@ class PipelineSpec:
     teach_quality_min_instruction_chars: int = 10
     teach_quality_min_input_chars: int = 120
     teach_quality_min_output_chars: int = 60
-    teach_quality_max_output_chars: int = 1200
+    teach_quality_max_output_chars: int = 2400
     teach_quality_min_bullets: int = 2
     teach_quality_max_bullets: int = 10
     teach_quality_min_overlap: float = 0.35

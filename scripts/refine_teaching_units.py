@@ -48,7 +48,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--thinking-mode", default="fast", choices=["fast", "adaptive", "deep"])
     parser.add_argument("--max-units", type=int, default=0, help="Limit number of units")
     parser.add_argument("--languages", default="de,en", help="Comma-separated languages")
-    parser.add_argument("--max-output-chars", type=int, default=800)
+    parser.add_argument("--max-output-chars", type=int, default=2000)
     parser.add_argument(
         "--boost-mode",
         choices=["off", "safe", "full", "auto"],
@@ -198,11 +198,12 @@ def _language_label(language: str) -> str:
 def _build_prompt(language: str, instruction: str, source_text: str) -> str:
     label = _language_label(language)
     return (
-        "You are a strict technical summarizer.\n"
+        "You are a strict technical note taker.\n"
         "Rules:\n"
         "- Use ONLY facts present in the source text.\n"
+        "- Prefer exact terminology or short phrases from the source.\n"
         "- Do NOT add new information.\n"
-        "- Output bullet points only.\n\n"
+        "- Output bullet points with concrete facts, not vague summaries.\n\n"
         f"Language: {label}\n"
         f"Instruction: {instruction}\n"
         "Source text:\n"

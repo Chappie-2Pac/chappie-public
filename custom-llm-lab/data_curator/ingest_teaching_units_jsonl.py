@@ -20,6 +20,19 @@ except ImportError:
 DB_PATH = "data_curator.db"
 JSONL_PATH = Path("teaching_units.jsonl")
 BATCH_SIZE = 200
+MAX_EXCERPT_CHARS = 2000
+
+
+def _format_points(value) -> str:
+    if isinstance(value, list):
+        items = [str(item).strip() for item in value if str(item).strip()]
+    elif isinstance(value, str):
+        items = [line.strip("- ").strip() for line in value.splitlines() if line.strip()]
+    else:
+        items = []
+    if not items:
+        return ""
+    return "\n".join(f"- {item}" for item in items)
 
 
 def synthesize_text(obj: dict) -> str:
@@ -39,6 +52,20 @@ def synthesize_text(obj: dict) -> str:
 
     if obj.get("difficulty"):
         parts.append(f"Difficulty level: {obj['difficulty']}")
+
+    key_points = _format_points(obj.get("key_points"))
+    if key_points:
+        parts.append("Key points:\n" + key_points)
+
+    notes = str(obj.get("output") or "").strip()
+    if notes:
+        parts.append("Notes:\n" + notes)
+
+    excerpt = str(obj.get("source_excerpt") or "").strip()
+    if excerpt:
+        if len(excerpt) > MAX_EXCERPT_CHARS:
+            excerpt = excerpt[:MAX_EXCERPT_CHARS].rstrip()
+        parts.append("Source excerpt:\n" + excerpt)
 
     return "\n\n".join(parts)
 

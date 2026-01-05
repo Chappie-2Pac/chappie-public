@@ -1610,8 +1610,8 @@ def parse_args() -> argparse.Namespace:
     pipeline.add_argument(
         "--pipeline-teach-quality-max-output-chars",
         type=int,
-        default=1200,
-        help="Max output chars for teaching units (default: 1200)",
+        default=2400,
+        help="Max output chars for teaching units (default: 2400)",
     )
     pipeline.add_argument(
         "--pipeline-teach-quality-min-bullets",

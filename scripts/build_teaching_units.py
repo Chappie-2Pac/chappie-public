@@ -17,7 +17,10 @@ from typing import Dict, Iterable, List, Optional
 
 
 DEFAULT_ALLOWED_EXT = {".md", ".txt", ".rst", ".pdf"}
-DEFAULT_MAX_FILE_BYTES = 2 * 1024 * 1024
+DEFAULT_MAX_FILE_BYTES = 8 * 1024 * 1024
+DEFAULT_MAX_INPUT_CHARS = 8000
+DEFAULT_MAX_OUTPUT_CHARS = 2000
+DEFAULT_OVERLAP_CHARS = 200
 
 
 @dataclass
@@ -36,8 +39,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--allow-ext", action="append", help="Extra allowed extensions (e.g. .py)")
     parser.add_argument("--max-file-bytes", type=int, default=DEFAULT_MAX_FILE_BYTES)
     parser.add_argument("--min-chars", type=int, default=120)
-    parser.add_argument("--max-input-chars", type=int, default=2000)
-    parser.add_argument("--max-output-chars", type=int, default=600)
+    parser.add_argument("--max-input-chars", type=int, default=DEFAULT_MAX_INPUT_CHARS)
+    parser.add_argument("--max-output-chars", type=int, default=DEFAULT_MAX_OUTPUT_CHARS)
+    parser.add_argument("--overlap-chars", type=int, default=DEFAULT_OVERLAP_CHARS)
     parser.add_argument("--max-units", type=int, default=0)
     return parser.parse_args()
 
@@ -195,17 +199,39 @@ def _split_sentences(text: str) -> List[str]:
     return [p.strip() for p in parts if p.strip()]
 
 
-def _summarize(text: str, max_chars: int) -> str:
+def _extract_notes(text: str, max_chars: int) -> str:
     bullets = _extract_bullets(text)
     if bullets:
-        summary = "\n".join(f"- {item}" for item in bullets[:4])
-        return summary[:max_chars].strip()
+        lines = [f"- {item}" for item in bullets]
+    else:
+        sentences = _split_sentences(text)
+        if not sentences:
+            return ""
+        lines = [f"- {sent}" for sent in sentences]
+    notes = "\n".join(lines).strip()
+    if max_chars > 0 and len(notes) > max_chars:
+        notes = notes[:max_chars].rstrip()
+        cut = notes.rfind("\n")
+        if cut > 20:
+            notes = notes[:cut].rstrip()
+    return notes
 
-    sentences = _split_sentences(text)
-    if not sentences:
-        return ""
-    summary = "\n".join(f"- {sent}" for sent in sentences[:3])
-    return summary[:max_chars].strip()
+
+def _split_windows(text: str, max_chars: int, overlap_chars: int) -> List[str]:
+    if max_chars <= 0 or len(text) <= max_chars:
+        return [text.strip()]
+    windows: List[str] = []
+    start = 0
+    length = len(text)
+    overlap = max(0, overlap_chars)
+    step = max(1, max_chars - overlap)
+    while start < length:
+        end = min(start + max_chars, length)
+        window = text[start:end].strip()
+        if window:
+            windows.append(window)
+        start += step
+    return windows
 
 
 def _iter_sections(
@@ -247,6 +273,7 @@ def build_units(
     min_chars: int,
     max_input_chars: int,
     max_output_chars: int,
+    overlap_chars: int,
     max_units: int,
 ) -> List[Dict[str, str]]:
     units: List[Dict[str, str]] = []
@@ -254,21 +281,32 @@ def build_units(
         body = section.body.strip()
         if len(body) < min_chars:
             continue
-        summary = _summarize(body, max_output_chars)
-        if not summary:
-            continue
-        instruction = (
-            f"Summarize the section '{section.title}' in clear bullet points."
-        )
-        units.append(
-            {
+        windows = _split_windows(body, max_input_chars, overlap_chars)
+        chunk_total = len(windows)
+        for idx, window in enumerate(windows, start=1):
+            if len(window) < min_chars:
+                continue
+            notes = _extract_notes(window, max_output_chars)
+            if not notes:
+                continue
+            instruction = (
+                "Extract key facts from the source excerpt as bullet points. "
+                "Use exact terminology from the text and do not add new information."
+            )
+            record = {
                 "instruction": instruction,
-                "input": body[:max_input_chars].strip(),
-                "output": summary,
+                "input": window,
+                "output": notes,
                 "source": section.source,
                 "section": section.title,
+                "source_excerpt": window,
             }
-        )
+            if chunk_total > 1:
+                record["chunk_index"] = idx
+                record["chunk_total"] = chunk_total
+            units.append(record)
+            if max_units and len(units) >= max_units:
+                break
         if max_units and len(units) >= max_units:
             break
     return units
@@ -296,6 +334,7 @@ def main() -> None:
         min_chars=args.min_chars,
         max_input_chars=args.max_input_chars,
         max_output_chars=args.max_output_chars,
+        overlap_chars=args.overlap_chars,
         max_units=args.max_units,
     )
 

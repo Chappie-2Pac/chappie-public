@@ -14,7 +14,8 @@ MODEL_NAME = "mistral"
 INPUT_FILE = Path("extracted_text.jsonl")
 OUTPUT_FILE = Path("teaching_units.jsonl")
 
-MAX_CHARS = 4000
+MAX_CHARS = 12000
+SOURCE_EXCERPT_CHARS = 2000
 SLEEP_BETWEEN = 0.3
 RETRY_LIMIT = 3
 
@@ -40,6 +41,7 @@ Each teaching unit must contain:
 - core_idea
 - difficulty (beginner | intermediate | advanced)
 - why_it_matters
+- key_points (list of concrete facts from the text)
 - suggested_tools (list)
 - suggested_languages (list)
 - hardware_relevance (list)
@@ -147,11 +149,13 @@ def main():
                     "core_idea": unit.get("core_idea"),
                     "difficulty": unit.get("difficulty"),
                     "why_it_matters": unit.get("why_it_matters"),
+                    "key_points": unit.get("key_points", []),
                     "tools": unit.get("suggested_tools", []),
                     "languages": unit.get("suggested_languages", []),
                     "hardware_relevance": unit.get("hardware_relevance", []),
                     "source_file": item.get("name"),
                     "source_path": src_path,
+                    "source_excerpt": text[:SOURCE_EXCERPT_CHARS].strip(),
                     "confidence": 0.5,
                 }
 
