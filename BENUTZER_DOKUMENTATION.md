@@ -187,11 +187,14 @@ python scripts/run_chappie.py --mode llm-interface --llm-prompt "Status?"
 ```
 Optional: Knowledge-Base fuer bessere Antworten.
 ```
-python scripts/chappie_llm_train.py --input storage/pipelines/<run_id>/teaching_units.jsonl
+python scripts/kb_refresh.py --docs --code
 ```
 Aktivieren in `storage/settings.json`:
 - `llm_interface_use_kb=true`
 - `llm_interface_kb_path=storage/llm/knowledge_base.jsonl`
+Optional (Code-KB):
+- `llm_interface_kb_path_code=storage/llm/knowledge_base_code.jsonl`
+- `llm_interface_kb_profile=code` (oder `docs`)
 
 ### Todo Runner (max-performance)
 Fuehrt mehrere Pipeline-Tasks parallel aus (GPU bleibt standardmaessig seriell).

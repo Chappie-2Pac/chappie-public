@@ -295,9 +295,48 @@ tests (new/changed in chappie-work):
   - build_training_set now uses dataset/item keywords if provided; otherwise keeps all ALLOW entries.
 - Transcribe robustness:
   - transcribe_media now logs per-file failures and skips them instead of aborting the run.
+  - Garbage transcripts (e.g., punctuation-only) are detected and retried with a fallback engine.
 - Ingest resume fix:
   - ingest_units now writes an ingest_units.done marker and skips only when units already exist.
   - Avoids resume skipping ingestion just because data_curator.db exists.
+- KB refresh:
+  - Added scripts/kb_refresh.py to rebuild docs/code KBs using build_teaching_units + chappie_llm_train.
+  - CLI: `kb` command + start menu entry wired for background refresh.
+- CLI:
+  - `stop`/`cancel` now interrupts the latest background task (avoids auto-boost on stop).
+  - Mistral copilot receives a shortcut/command cheat sheet and suggests CMD lines.
+- Task logs:
+  - TaskManager now allocates logs with exclusive create to avoid overwriting existing task_*.log files.
+- Resume robustness:
+  - Pipeline interrupts now write manifest/status with state "stopped" and resume status "interrupted".
+  - run_chappie_continue restarts fresh if the manifest is missing instead of failing.
+- Quality gate defaults:
+  - pipeline_defaults.quality_keywords_from_dataset now defaults to true.
+- Pipeline cleanup:
+  - Added scripts/pipeline_cleanup.py (dry-run by default) + help/scripts/pipeline_cleanup.py.md.
+- Pipeline builder:
+  - New template: mistral-copilot-training (docs/courses + stub training args).
+- Tests:
+  - pytest tests/test_transcribe_media.py tests/test_pipeline_builder.py
+- JSONL outputs:
+  - extract/chunk/dedup now support per-file output (like transcribe) to avoid huge single JSONL lines.
+  - extract_content now splits long records (default 10k chars) with chunk_index/chunk_count.
+  - transcribed per-file outputs are appended into extracted per-file files during merge.
+  - extracted_text.jsonl is auto-merged from per-file outputs for backward compatibility.
+- Performance:
+  - extract_content streams input and writes per-file outputs per item (fewer open/close ops).
+  - clean_and_chunk + deduplicate_chunks use orjson when available for faster JSON.
+  - transcribe supports faster-whisper tuning (batch/beam/compute_type/vad_filter).
+  - chunk/dedup can use external rust engines via --pipeline-*-engine flags.
+  - optional Parquet mirror for extract/chunk/dedup via --pipeline-parquet-mirror.
+- PDF images:
+  - pdf_images now prefers per-page renders via pdftoppm to avoid thousands of line-images.
+- Transcribe:
+  - ffmpeg audio extraction logs error details and retries with tolerant flags on failure.
+  - ffprobe precheck skips media without audio streams (or invalid containers) early.
+  - invalid media is appended to a per-run denylist (transcribe_denylist.txt).
+- Performance tooling:
+  - Added scripts/pipeline_profiler.py to estimate step throughput from existing runs.
 
 ## Known blockers from previous notes (verify on this host)
 - CUDA/NVML unstable on this machine (torch.cuda.is_available = false); GPU-first steps may fail.

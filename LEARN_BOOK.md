@@ -995,3 +995,24 @@ Doc update note (2025-12-30):
 - Symbol-Index Output erzeugt: storage/artifacts/symbol_index.md.
 - Neuer Praxis-Kurs: kurs_chappie_projects/teil_01..teil_06 + INDEX + help/kurs_chappie_projects/*.
 - Praxis-Kurs erweitert: alle 6 Teile mit Beispiel-Output + Checkliste.
+
+Session handoff (2026-01-04):
+- Current long run: pipeline run_id 20260104_105109_7cdda8e5 (40GB from Downloads).
+- pdf_images fix: now prefers per-page renders via pdftoppm to avoid line-image explosion.
+  To apply to existing run, re-run transcribe:
+  python scripts/run_chappie.py --mode llm-pipeline --pipeline-run-id 20260104_105109_7cdda8e5 --pipeline-resume --pipeline-step transcribe
+- JSONL outputs: extract/chunk/dedup support per-file outputs; extract splits long records (default 10k chars).
+- merge: transcribed per-file outputs append into extracted per-file files.
+- New run: 20260104_111406_82eb2463 stopped at transcribe (keyboard_interrupt). Resume:
+  python scripts/run_chappie.py --mode llm-pipeline --pipeline-run-id 20260104_111406_82eb2463 --pipeline-resume --pipeline-step transcribe
+- ffmpeg exit 183 on some mp4s = corrupted file (moov atom missing). Check with:
+  ffprobe -v error -select_streams a:0 -show_streams -of json <file>
+- Remaining gaps tracked in final_plan.md (Kurz-ToDo 9-12).
+
+Performance brainstorm (2026-01-04):
+- Separate CPU/GPU stages with queues; overlap transcribe (GPU) with extract/chunk/dedup (CPU).
+- Prefer pdftotext for text PDFs; OCR only when needed. Per-page images only (pdftoppm).
+- Replace JSONL hot paths with Arrow/Parquet or mmap + orjson; reduce serialization overhead.
+- Use per-file outputs + merge-on-demand (done for transcribe/extract/chunk/dedup).
+- Cache + content hashes to skip unchanged sources; store lineage in dataset_version.
+- Consider Rust/C++ for heavy text chunk/dedup hashing (Shingles/Jaccard).

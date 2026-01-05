@@ -11,6 +11,8 @@ Wie benutzen:
 
 Wichtig:
 - PIPELINE_DEFAULTS enthaelt Standardwerte fuer die LLM-Pipeline, inkl. transcribe_device=cuda.
+- Optional: faster-whisper Tuning (batch/beam/compute_type) kann in pipeline_defaults gesetzt werden.
+- Quality-Defaults nutzen standardmaessig Keywords aus dem Datensatz (quality_keywords_from_dataset=true).
 
 
 Anhang:

@@ -83,8 +83,10 @@ page   num  type   width height color comp bpc  enc interp  object ID x-ppi y-pp
    2     1 image    800    600  rgb   3   8  jpeg   no         15  0   150   150  40k 0.2%
    2     2 image   1200    900  rgb   3   8  jpeg   no         18  0   150   150  60k 0.3%
 """
-    pages = module._parse_pdfimages_list(sample)
-    assert pages == [1, 2, 2]
+    entries = module._parse_pdfimages_list(sample)
+    assert [item["page"] for item in entries] == [1, 2, 2]
+    assert entries[0]["width"] == 1650
+    assert entries[0]["height"] == 2340
 
 
 def test_transcribe_media_per_file_output(tmp_path: Path) -> None:
@@ -128,3 +130,38 @@ def test_transcribe_media_per_file_output(tmp_path: Path) -> None:
     first = json.loads(lines[0])
     assert first["chunk_index"] == 1
     assert first["chunk_total"] == len(lines)
+
+
+def test_transcribe_media_denylist_skip(tmp_path: Path) -> None:
+    txt_path = tmp_path / "sample.txt"
+    txt_path.write_text("Hello denylist.", encoding="utf-8")
+
+    input_path = tmp_path / "input.jsonl"
+    output_path = tmp_path / "output.jsonl"
+    denylist_path = tmp_path / "denylist.txt"
+    _write_jsonl(
+        input_path,
+        [
+            {"path": str(txt_path), "name": txt_path.name},
+        ],
+    )
+    denylist_path.write_text(str(txt_path) + "\n", encoding="utf-8")
+
+    subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT_PATH),
+            "--input",
+            str(input_path),
+            "--output",
+            str(output_path),
+            "--denylist-path",
+            str(denylist_path),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    assert output_path.exists()
+    assert output_path.read_text(encoding="utf-8").strip() == ""

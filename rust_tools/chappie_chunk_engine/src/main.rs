@@ -1,0 +1,235 @@
+use std::collections::{HashMap, HashSet};
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::path::{Path, PathBuf};
+
+use clap::Parser;
+use serde_json::{json, Value};
+use sha1::{Digest, Sha1};
+use tokenizers::Tokenizer;
+
+#[derive(Parser, Debug)]
+#[command(name = "chappie_chunk_engine")]
+struct Args {
+    #[arg(long)]
+    input: String,
+    #[arg(long)]
+    output: String,
+    #[arg(long, default_value = "single")]
+    output_mode: String,
+    #[arg(long, default_value = "")]
+    output_dir: String,
+    #[arg(long, default_value_t = 1024)]
+    chunk_size: usize,
+    #[arg(long, default_value_t = 128)]
+    overlap: usize,
+    #[arg(long, default_value_t = 50)]
+    min_tokens: usize,
+    #[arg(long, default_value = "")]
+    tokenizer: String,
+}
+
+fn safe_output_name(value: &str) -> String {
+    let raw = if value.is_empty() { "source" } else { value };
+    let stem = Path::new(raw)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(raw);
+    let safe: String = stem
+        .chars()
+        .map(|ch| if ch.is_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' })
+        .collect();
+    let safe = safe.trim_matches('_');
+    let safe = if safe.is_empty() { "source" } else { safe };
+    let mut hasher = Sha1::new();
+    hasher.update(raw.as_bytes());
+    let digest = hex::encode(&hasher.finalize())[..12].to_string();
+    format!("{}_{}.jsonl", safe, digest)
+}
+
+fn clean_text(text: &str) -> String {
+    let mut out = text.replace('\0', "");
+    out = out.replace("\r\n", "\n");
+    out = out.replace('\r', "\n");
+    while out.contains("\n\n\n") {
+        out = out.replace("\n\n\n", "\n\n");
+    }
+    while out.contains("  ") || out.contains("\t\t") {
+        out = out.replace("  ", " ");
+        out = out.replace("\t\t", "\t");
+    }
+    out.trim().to_string()
+}
+
+fn chunk_tokens(tokens: &[u32], chunk_size: usize, overlap: usize, min_tokens: usize) -> Vec<Vec<u32>> {
+    let mut chunks = Vec::new();
+    let mut start = 0usize;
+    let n = tokens.len();
+    while start < n {
+        let end = std::cmp::min(start + chunk_size, n);
+        let chunk = tokens[start..end].to_vec();
+        if chunk.len() < min_tokens {
+            break;
+        }
+        chunks.push(chunk);
+        if chunk_size <= overlap {
+            break;
+        }
+        start += chunk_size - overlap;
+    }
+    chunks
+}
+
+fn extract_text(item: &Value) -> Option<String> {
+    if let Some(v) = item.get("extracted_text").and_then(|v| v.as_str()) {
+        return Some(v.to_string());
+    }
+    if let Some(v) = item.get("text").and_then(|v| v.as_str()) {
+        return Some(v.to_string());
+    }
+    None
+}
+
+fn extract_source(item: &Value, fallback: &str) -> String {
+    for key in ["source_path", "path", "source_name", "name"] {
+        if let Some(v) = item.get(key).and_then(|v| v.as_str()) {
+            if !v.trim().is_empty() {
+                return v.trim().to_string();
+            }
+        }
+    }
+    fallback.to_string()
+}
+
+fn iter_inputs(input_path: &Path) -> Vec<PathBuf> {
+    if input_path.is_dir() {
+        let mut items: Vec<PathBuf> = fs::read_dir(input_path)
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("jsonl"))
+            .collect();
+        items.sort();
+        return items;
+    }
+    vec![input_path.to_path_buf()]
+}
+
+fn main() -> anyhow::Result<()> {
+    let args = Args::parse();
+    let input_path = PathBuf::from(&args.input);
+    let output_path = PathBuf::from(&args.output);
+    if !input_path.exists() {
+        anyhow::bail!("Missing input: {}", input_path.display());
+    }
+
+    let tokenizer_path = PathBuf::from(&args.tokenizer);
+    if args.tokenizer.is_empty() || !tokenizer_path.exists() {
+        anyhow::bail!("Tokenizer path not found. Provide --tokenizer /path/to/tokenizer.json");
+    }
+    let tokenizer = Tokenizer::from_file(&tokenizer_path)
+        .map_err(|e| anyhow::anyhow!("Tokenizer load failed: {e}"))?;
+
+    let output_mode = args.output_mode.to_lowercase();
+    let mut output_dir: Option<PathBuf> = None;
+    if output_mode == "per-file" {
+        if !args.output_dir.is_empty() {
+            output_dir = Some(PathBuf::from(&args.output_dir));
+        } else {
+            output_dir = Some(
+                output_path
+                    .parent()
+                    .unwrap_or_else(|| Path::new("."))
+                    .join("train_chunks"),
+            );
+        }
+        if let Some(dir) = &output_dir {
+            fs::create_dir_all(dir)?;
+        }
+    } else {
+        if let Some(parent) = output_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+    }
+
+    let mut out_handle: Option<BufWriter<File>> = None;
+    if output_mode == "single" {
+        out_handle = Some(BufWriter::new(File::create(&output_path)?));
+    }
+
+    let mut handles: HashMap<String, BufWriter<File>> = HashMap::new();
+    let mut opened: HashSet<String> = HashSet::new();
+
+    for input_file in iter_inputs(&input_path) {
+        let reader = BufReader::new(File::open(&input_file)?);
+        for line in reader.lines() {
+            let line = line?;
+            if line.trim().is_empty() {
+                continue;
+            }
+            let value: Value = match serde_json::from_str(&line) {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            let raw_text = match extract_text(&value) {
+                Some(t) => t,
+                None => continue,
+            };
+            let text = clean_text(&raw_text);
+            if text.is_empty() {
+                continue;
+            }
+            let encoding = tokenizer
+                .encode(text.clone(), false)
+                .map_err(|e| anyhow::anyhow!("tokenize failed: {e}"))?;
+            let tokens = encoding.get_ids().to_vec();
+            if tokens.len() < args.min_tokens {
+                continue;
+            }
+            let chunks = chunk_tokens(&tokens, args.chunk_size, args.overlap, args.min_tokens);
+            let source_key = extract_source(&value, input_file.to_string_lossy().as_ref());
+
+            for chunk_ids in chunks {
+                let chunk_text = tokenizer
+                    .decode(chunk_ids, true)
+                    .map_err(|e| anyhow::anyhow!("decode failed: {e}"))?;
+                let payload = json!({
+                    "text": chunk_text,
+                    "source_path": source_key,
+                });
+
+                if output_mode == "single" {
+                    if let Some(handle) = out_handle.as_mut() {
+                        writeln!(handle, "{}", payload)?;
+                    }
+                } else if let Some(dir) = &output_dir {
+                    let name = safe_output_name(&source_key);
+                    if !handles.contains_key(&name) {
+                        let mode = if opened.contains(&name) { "a" } else { "w" };
+                        let file = if mode == "a" {
+                            fs::OpenOptions::new()
+                                .create(true)
+                                .append(true)
+                                .open(dir.join(&name))?
+                        } else {
+                            File::create(dir.join(&name))?
+                        };
+                        handles.insert(name.clone(), BufWriter::new(file));
+                        opened.insert(name.clone());
+                    }
+                    if let Some(handle) = handles.get_mut(&name) {
+                        writeln!(handle, "{}", payload)?;
+                    }
+                }
+            }
+        }
+    }
+
+    for (_k, mut handle) in handles {
+        handle.flush()?;
+    }
+    if let Some(mut handle) = out_handle {
+        handle.flush()?;
+    }
+
+    Ok(())
+}

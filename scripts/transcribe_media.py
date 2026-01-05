@@ -6,6 +6,7 @@ Transcribe audio/video files, OCR PDFs, and extract text/HTML into JSONL.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import hashlib
 import html as html_lib
 import json
@@ -168,6 +169,34 @@ def parse_args() -> argparse.Namespace:
         help="Device hint (auto, cpu, cuda)",
     )
     parser.add_argument(
+        "--faster-whisper-batch-size",
+        type=int,
+        default=0,
+        help="faster-whisper batch size (0 = default)",
+    )
+    parser.add_argument(
+        "--faster-whisper-beam-size",
+        type=int,
+        default=0,
+        help="faster-whisper beam size (0 = default)",
+    )
+    parser.add_argument(
+        "--faster-whisper-compute-type",
+        default="",
+        help="faster-whisper compute type (e.g. float16, int8_float16)",
+    )
+    parser.add_argument(
+        "--faster-whisper-cpu-threads",
+        type=int,
+        default=0,
+        help="faster-whisper CPU threads (0 = default)",
+    )
+    parser.add_argument(
+        "--faster-whisper-vad-filter",
+        action="store_true",
+        help="Enable VAD filtering for faster-whisper",
+    )
+    parser.add_argument(
         "--max-chars",
         type=int,
         default=200_000,
@@ -207,6 +236,10 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Skip files already present in output",
     )
+    parser.add_argument(
+        "--denylist-path",
+        help="Path to denylist (skip matches and append invalid media paths)",
+    )
     return parser.parse_args()
 
 
@@ -214,6 +247,49 @@ def _normalize_language(value: Optional[str]) -> Optional[str]:
     if not value:
         return None
     return value.strip().lower().split("-")[0].split("_")[0]
+
+
+def _load_denylist(path: Optional[Path]) -> Tuple[List[str], set[str]]:
+    if not path or not path.exists():
+        return [], set()
+    patterns: List[str] = []
+    seen: set[str] = set()
+    for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        entry = line.strip()
+        if not entry or entry.startswith("#"):
+            continue
+        patterns.append(entry)
+        seen.add(entry)
+    return patterns, seen
+
+
+def _matches_denylist(path: Path, name: str, patterns: List[str]) -> bool:
+    path_str = str(path)
+    for pattern in patterns:
+        if fnmatch.fnmatch(path_str, pattern) or fnmatch.fnmatch(name, pattern):
+            return True
+    return False
+
+
+def _append_denylist(
+    path: Path,
+    denylist_path: Path,
+    patterns: List[str],
+    seen: set[str],
+    reason: str,
+) -> bool:
+    entry = str(path)
+    if entry in seen:
+        return False
+    if _matches_denylist(path, path.name, patterns):
+        return False
+    denylist_path.parent.mkdir(parents=True, exist_ok=True)
+    with denylist_path.open("a", encoding="utf-8") as handle:
+        handle.write(entry + "\n")
+    seen.add(entry)
+    patterns.append(entry)
+    print(f"[Transcribe] Added to denylist: {path} ({reason})", file=sys.stderr)
+    return True
 
 
 def _load_language_map(raw: Optional[str]) -> Dict[str, Any]:
@@ -395,11 +471,28 @@ def extract_html_text(raw: str) -> str:
 
 
 class Transcriber:
-    def __init__(self, engine: str, model_name: str, language: Optional[str], device: str) -> None:
+    def __init__(
+        self,
+        engine: str,
+        model_name: str,
+        language: Optional[str],
+        device: str,
+        *,
+        fw_batch_size: int = 0,
+        fw_beam_size: int = 0,
+        fw_compute_type: str = "",
+        fw_cpu_threads: int = 0,
+        fw_vad_filter: bool = False,
+    ) -> None:
         self.engine = engine
         self.model_name = model_name
         self.language = language
         self.device = device
+        self.fw_batch_size = fw_batch_size
+        self.fw_beam_size = fw_beam_size
+        self.fw_compute_type = fw_compute_type
+        self.fw_cpu_threads = fw_cpu_threads
+        self.fw_vad_filter = fw_vad_filter
         self._model = None
         self._impl = None
 
@@ -456,10 +549,20 @@ class Transcriber:
             from faster_whisper import WhisperModel
 
             device = None if self.device == "auto" else self.device
-            compute_type = "int8"
-            if device and device != "cpu":
-                compute_type = "float16"
-            self._model = WhisperModel(self.model_name, device=device or "cpu", compute_type=compute_type)
+            compute_type = (self.fw_compute_type or "").strip()
+            if not compute_type:
+                compute_type = "int8"
+                if device and device != "cpu":
+                    compute_type = "float16"
+            kwargs = {}
+            if self.fw_cpu_threads > 0:
+                kwargs["cpu_threads"] = self.fw_cpu_threads
+            self._model = WhisperModel(
+                self.model_name,
+                device=device or "cpu",
+                compute_type=compute_type,
+                **kwargs,
+            )
         elif engine == "whisper":
             import whisper
 
@@ -471,7 +574,14 @@ class Transcriber:
             raise RuntimeError(f"Unsupported transcribe engine: {engine}")
 
     def _transcribe_faster_whisper(self, audio_path: Path) -> str:
-        segments, _ = self._model.transcribe(str(audio_path), language=self.language)
+        kwargs: Dict[str, Any] = {"language": self.language}
+        if self.fw_batch_size > 0:
+            kwargs["batch_size"] = self.fw_batch_size
+        if self.fw_beam_size > 0:
+            kwargs["beam_size"] = self.fw_beam_size
+        if self.fw_vad_filter:
+            kwargs["vad_filter"] = True
+        segments, _ = self._model.transcribe(str(audio_path), **kwargs)
         parts = []
         for segment in segments:
             text = segment.text.strip()
@@ -530,17 +640,71 @@ def ensure_ffmpeg() -> str:
     return ffmpeg
 
 
+def _probe_media_audio(path: Path) -> Tuple[bool, Optional[str]]:
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        return True, None
+    cmd = [
+        ffprobe,
+        "-v",
+        "error",
+        "-select_streams",
+        "a:0",
+        "-show_entries",
+        "stream=codec_type",
+        "-of",
+        "json",
+        str(path),
+    ]
+    result = subprocess.run(cmd, check=False, capture_output=True, text=True)
+    if result.returncode != 0:
+        stderr = (result.stderr or "").strip()
+        detail = stderr.splitlines()[-1] if stderr else "ffprobe failed"
+        return False, detail
+    try:
+        payload = json.loads(result.stdout or "{}")
+    except Exception:
+        payload = {}
+    streams = payload.get("streams") if isinstance(payload, dict) else None
+    if not streams:
+        return False, "no audio stream"
+    return True, None
+
+
+class MediaSkipError(RuntimeError):
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _run_ffmpeg(cmd: List[str]) -> None:
+    result = subprocess.run(
+        cmd,
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if result.returncode == 0:
+        return
+    stderr = (result.stderr or "").strip()
+    if stderr:
+        tail = stderr.splitlines()[-6:]
+        detail = "\n".join(tail)
+    else:
+        detail = f"ffmpeg exit status {result.returncode}"
+    raise RuntimeError(detail)
+
+
 def extract_audio(path: Path, *, duration: Optional[int]) -> Path:
+    ok, reason = _probe_media_audio(path)
+    if not ok:
+        raise MediaSkipError(reason or "ffprobe failed")
     ffmpeg = ensure_ffmpeg()
     temp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
     temp.close()
     output = Path(temp.name)
-    cmd = [
-        ffmpeg,
-        "-y",
-        "-i",
-        str(path),
-    ]
+    cmd = [ffmpeg, "-y", "-loglevel", "error", "-i", str(path)]
     if duration and duration > 0:
         cmd.extend(["-t", str(duration)])
     cmd.extend(
@@ -552,11 +716,44 @@ def extract_audio(path: Path, *, duration: Optional[int]) -> Path:
             str(output),
         ]
     )
-    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        _run_ffmpeg(cmd)
+    except Exception:
+        output.unlink(missing_ok=True)
+        fallback = [
+            ffmpeg,
+            "-y",
+            "-loglevel",
+            "error",
+            "-fflags",
+            "+genpts",
+            "-err_detect",
+            "ignore_err",
+            "-i",
+            str(path),
+            "-vn",
+            "-sn",
+            "-dn",
+        ]
+        if duration and duration > 0:
+            fallback.extend(["-t", str(duration)])
+        fallback.extend(
+            [
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+                str(output),
+            ]
+        )
+        try:
+            _run_ffmpeg(fallback)
+        except Exception as fallback_exc:
+            raise MediaSkipError(f"ffmpeg failed: {fallback_exc}") from fallback_exc
     return output
 
 
-def ocr_pdf_tesseract(path: Path, lang: str) -> Optional[str]:
+def ocr_pdf_tesseract(path: Path, lang: str, *, force_ocr: bool = False) -> Optional[str]:
     ocrmypdf = shutil.which("ocrmypdf")
     if not ocrmypdf:
         raise RuntimeError("ocrmypdf not found in PATH.")
@@ -566,7 +763,7 @@ def ocr_pdf_tesseract(path: Path, lang: str) -> Optional[str]:
         out_pdf = Path(tmpdir) / "ocr.pdf"
         cmd = [
             ocrmypdf,
-            "--skip-text",
+            "--force-ocr" if force_ocr else "--skip-text",
             "--sidecar",
             str(sidecar),
             "--language",
@@ -582,6 +779,36 @@ def ocr_pdf_tesseract(path: Path, lang: str) -> Optional[str]:
             return None
         text = sidecar.read_text(encoding="utf-8", errors="ignore").strip()
         return text or None
+
+
+def _looks_like_ocr_skipped(text: Optional[str]) -> bool:
+    if not text:
+        return False
+    lines = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        stripped = stripped.lstrip("\ufeff")
+        lines.append(stripped)
+    if not lines:
+        return False
+    return all("ocr skipped" in line.lower() for line in lines)
+
+
+def _looks_like_garbage_transcript(text: Optional[str]) -> bool:
+    if not text:
+        return False
+    stripped = "".join(ch for ch in text if not ch.isspace())
+    if len(stripped) < 40:
+        return False
+    unique = {ch for ch in stripped}
+    if len(unique) == 1:
+        return True
+    alnum = sum(1 for ch in stripped if ch.isalnum())
+    if alnum / max(1, len(stripped)) < 0.1:
+        return True
+    return False
 
 
 def _map_easyocr_langs(raw: str) -> list[str]:
@@ -673,8 +900,8 @@ def extract_pdf_text(path: Path) -> Optional[str]:
     return text or None
 
 
-def _parse_pdfimages_list(raw: str) -> List[int]:
-    pages: List[int] = []
+def _parse_pdfimages_list(raw: str) -> List[Dict[str, Optional[int]]]:
+    entries: List[Dict[str, Optional[int]]] = []
     for line in raw.splitlines():
         line = line.strip()
         if not line:
@@ -683,14 +910,23 @@ def _parse_pdfimages_list(raw: str) -> List[int]:
         if lower.startswith("page") or set(line) == {"-"}:
             continue
         parts = line.split()
-        if not parts:
+        if len(parts) < 2:
             continue
         try:
             page = int(parts[0])
         except ValueError:
             continue
-        pages.append(page)
-    return pages
+        width = None
+        height = None
+        if len(parts) >= 5:
+            try:
+                width = int(parts[3])
+                height = int(parts[4])
+            except ValueError:
+                width = None
+                height = None
+        entries.append({"page": page, "width": width, "height": height})
+    return entries
 
 
 def _safe_pdf_image_dir(root: Path, source: Path) -> Path:
@@ -702,7 +938,61 @@ def _safe_pdf_image_dir(root: Path, source: Path) -> Path:
     return root / f"{safe}_{digest}"
 
 
+def _page_number_from_name(name: str) -> Optional[int]:
+    stem = Path(name).stem
+    parts = stem.rsplit("-", 1)
+    if len(parts) != 2:
+        return None
+    try:
+        return int(parts[1])
+    except ValueError:
+        return None
+
+
+def _build_pdf_image_results(images: List[Path]) -> List[Dict[str, Any]]:
+    results: List[Dict[str, Any]] = []
+    for idx, image_path in enumerate(sorted(images), start=1):
+        page = _page_number_from_name(image_path.name) or idx
+        placeholder = f"[PDF_IMAGE page={page} file={image_path.name}]"
+        results.append(
+            {
+                "path": str(image_path),
+                "placeholder": placeholder,
+                "page": page,
+                "index": idx,
+            }
+        )
+    return results
+
+
+def _extract_pdf_page_images(path: Path, output_root: Path) -> List[Dict[str, Any]]:
+    pdftoppm = shutil.which("pdftoppm")
+    if not pdftoppm:
+        raise RuntimeError("pdftoppm not found in PATH.")
+    output_root.mkdir(parents=True, exist_ok=True)
+    image_dir = _safe_pdf_image_dir(output_root, path)
+    image_dir.mkdir(parents=True, exist_ok=True)
+    existing = sorted(image_dir.glob("page-*.png"))
+    if existing:
+        return _build_pdf_image_results(existing)
+    prefix = image_dir / "page"
+    try:
+        subprocess.run(
+            [pdftoppm, "-png", "-r", "150", str(path), str(prefix)],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except subprocess.CalledProcessError:
+        return []
+    images = sorted(image_dir.glob("page-*.png"))
+    return _build_pdf_image_results(images)
+
+
 def _extract_pdf_images(path: Path, output_root: Path) -> List[Dict[str, Any]]:
+    pdftoppm = shutil.which("pdftoppm")
+    if pdftoppm:
+        return _extract_pdf_page_images(path, output_root)
     pdfimages = shutil.which("pdfimages")
     if not pdfimages:
         raise RuntimeError("pdfimages not found in PATH.")
@@ -710,7 +1000,7 @@ def _extract_pdf_images(path: Path, output_root: Path) -> List[Dict[str, Any]]:
     image_dir = _safe_pdf_image_dir(output_root, path)
     image_dir.mkdir(parents=True, exist_ok=True)
     prefix = image_dir / "img"
-    pages: List[int] = []
+    entries: List[Dict[str, Optional[int]]] = []
     try:
         result = subprocess.run(
             [pdfimages, "-list", str(path)],
@@ -719,9 +1009,9 @@ def _extract_pdf_images(path: Path, output_root: Path) -> List[Dict[str, Any]]:
             text=True,
         )
         if result.stdout:
-            pages = _parse_pdfimages_list(result.stdout)
+            entries = _parse_pdfimages_list(result.stdout)
     except Exception:
-        pages = []
+        entries = []
     try:
         subprocess.run(
             [pdfimages, "-png", str(path), str(prefix)],
@@ -732,9 +1022,57 @@ def _extract_pdf_images(path: Path, output_root: Path) -> List[Dict[str, Any]]:
     except subprocess.CalledProcessError:
         return []
     images = sorted(image_dir.glob("img-*.png"))
-    results: List[Dict[str, Any]] = []
+    if not images:
+        return []
+    candidates: List[Dict[str, Any]] = []
     for idx, image_path in enumerate(images, start=1):
-        page = pages[idx - 1] if idx - 1 < len(pages) else None
+        meta = entries[idx - 1] if idx - 1 < len(entries) else {}
+        page = meta.get("page")
+        width = meta.get("width")
+        height = meta.get("height")
+        area = (width or 0) * (height or 0)
+        try:
+            size = image_path.stat().st_size
+        except OSError:
+            size = 0
+        score = area if area > 0 else size
+        candidates.append(
+            {
+                "path": image_path,
+                "page": page,
+                "score": score,
+            }
+        )
+
+    best_by_page: Dict[Optional[int], Dict[str, Any]] = {}
+    keep: List[Dict[str, Any]] = []
+    for item in candidates:
+        page = item["page"]
+        if page is None:
+            keep.append(item)
+            continue
+        current = best_by_page.get(page)
+        if not current or item["score"] > current["score"]:
+            best_by_page[page] = item
+    keep.extend(best_by_page.values())
+
+    keep_paths = {item["path"] for item in keep}
+    for item in candidates:
+        image_path = item["path"]
+        if image_path not in keep_paths:
+            image_path.unlink(missing_ok=True)
+
+    keep_sorted = sorted(
+        keep,
+        key=lambda item: (
+            item.get("page") if item.get("page") is not None else 1_000_000,
+            str(item["path"]),
+        ),
+    )
+    results: List[Dict[str, Any]] = []
+    for idx, item in enumerate(keep_sorted, start=1):
+        image_path = item["path"]
+        page = item.get("page")
         if page is None:
             placeholder = f"[PDF_IMAGE file={image_path.name}]"
         else:
@@ -819,6 +1157,12 @@ def main() -> None:
             if path:
                 processed_paths.add(path)
 
+    denylist_path = Path(args.denylist_path).expanduser() if args.denylist_path else None
+    deny_patterns: List[str] = []
+    deny_seen: set[str] = set()
+    if denylist_path:
+        deny_patterns, deny_seen = _load_denylist(denylist_path)
+
     language_map = _load_language_map(args.language_map)
     router = LanguageRouter(language_map, default_engine=args.engine, default_model=args.model)
     detector = None
@@ -838,18 +1182,87 @@ def main() -> None:
             pdf_images_root = output_path.parent / "pdf_images"
 
     def get_transcriber(engine: str, model: str, language: Optional[str]) -> Transcriber:
-        key = (engine, model, language, args.device)
+        key = (
+            engine,
+            model,
+            language,
+            args.device,
+            args.faster_whisper_batch_size,
+            args.faster_whisper_beam_size,
+            args.faster_whisper_compute_type,
+            args.faster_whisper_cpu_threads,
+            args.faster_whisper_vad_filter,
+        )
         if key not in transcribers:
             transcribers[key] = Transcriber(
                 engine=engine,
                 model_name=model,
                 language=language,
                 device=args.device,
+                fw_batch_size=args.faster_whisper_batch_size,
+                fw_beam_size=args.faster_whisper_beam_size,
+                fw_compute_type=args.faster_whisper_compute_type,
+                fw_cpu_threads=args.faster_whisper_cpu_threads,
+                fw_vad_filter=args.faster_whisper_vad_filter,
             )
         return transcribers[key]
 
+    def _transcribe_audio(
+        audio_path: Path,
+        engine: str,
+        model: str,
+        language: Optional[str],
+    ) -> tuple[str, str, str]:
+        transcriber = get_transcriber(engine, model, language)
+        text = transcriber.transcribe(audio_path)
+        return text, transcriber.engine, transcriber.model_name
+
+    def _transcribe_with_fallback(
+        audio_path: Path,
+        engine: str,
+        model: str,
+        language: Optional[str],
+        source: Path,
+    ) -> tuple[Optional[str], str, str]:
+        text, used_engine, used_model = _transcribe_audio(
+            audio_path,
+            engine,
+            model,
+            language,
+        )
+        if not _looks_like_garbage_transcript(text):
+            return text, used_engine, used_model
+        fallback = None
+        if used_engine == "faster-whisper":
+            fallback = "whisper"
+        elif used_engine == "whisper":
+            fallback = "faster-whisper"
+        if fallback:
+            try:
+                print(
+                    f"[Transcribe] Suspect output for {source}. Retrying with {fallback}.",
+                    file=sys.stderr,
+                )
+                alt_text, alt_engine, alt_model = _transcribe_audio(
+                    audio_path,
+                    fallback,
+                    model,
+                    language,
+                )
+                if not _looks_like_garbage_transcript(alt_text):
+                    return alt_text, alt_engine, alt_model
+            except Exception as exc:
+                print(
+                    f"[Transcribe] Fallback failed for {source}: {exc}",
+                    file=sys.stderr,
+                )
+        print(f"[Transcribe] Dropped garbled transcript for {source}.", file=sys.stderr)
+        return None, used_engine, used_model
+
     written = 0
     skipped = 0
+    denied = 0
+    denylist_added = 0
 
     mode = "a" if args.resume and output_mode == "single" and output_path.exists() else "w"
     output_handle = output_path.open(mode, encoding="utf-8") if output_mode == "single" else None
@@ -861,6 +1274,11 @@ def main() -> None:
                 skipped += 1
                 continue
             if str(path) in processed_paths:
+                continue
+            if deny_patterns and _matches_denylist(path, path.name, deny_patterns):
+                skipped += 1
+                denied += 1
+                print(f"[Transcribe] Skipping denylisted file: {path}", file=sys.stderr)
                 continue
 
             per_file_path: Optional[Path] = None
@@ -889,7 +1307,16 @@ def main() -> None:
                     model = route["model"] or args.model
                     language_hint = route["language"] or language_hint
                     tmp_audio = extract_audio(path, duration=None)
-                    text = get_transcriber(engine, model, language_hint).transcribe(tmp_audio)
+                    text, engine, model = _transcribe_with_fallback(
+                        tmp_audio,
+                        engine,
+                        model,
+                        language_hint,
+                        path,
+                    )
+                    if text is None:
+                        skipped += 1
+                        continue
                     entry_type = "video"
                 elif ext in AUDIO_EXT:
                     if detector and not language_hint:
@@ -901,23 +1328,65 @@ def main() -> None:
                     language_hint = route["language"] or language_hint
                     if engine == "vosk":
                         tmp_audio = extract_audio(path, duration=None)
-                        text = get_transcriber(engine, model, language_hint).transcribe(tmp_audio)
+                        text, engine, model = _transcribe_with_fallback(
+                            tmp_audio,
+                            engine,
+                            model,
+                            language_hint,
+                            path,
+                        )
                     else:
-                        text = get_transcriber(engine, model, language_hint).transcribe(path)
+                        ok, reason = _probe_media_audio(path)
+                        if not ok:
+                            if denylist_path:
+                                if _append_denylist(
+                                    path,
+                                    denylist_path,
+                                    deny_patterns,
+                                    deny_seen,
+                                    reason or "ffprobe failed",
+                                ):
+                                    denylist_added += 1
+                            skipped += 1
+                            denied += 1
+                            print(
+                                f"[Transcribe] Skipping invalid audio file: {path}",
+                                file=sys.stderr,
+                            )
+                            continue
+                        text, engine, model = _transcribe_with_fallback(
+                            path,
+                            engine,
+                            model,
+                            language_hint,
+                            path,
+                        )
+                    if text is None:
+                        skipped += 1
+                        continue
                     entry_type = "audio"
                 elif ext in PDF_EXT:
+                    ocr_skipped = False
                     if args.ocr_pdf:
                         if args.ocr_engine == "easyocr":
                             text = ocr_pdf_easyocr(
                                 path, args.ocr_lang, use_gpu=args.device != "cpu"
                             )
                             entry_type = "ocr_pdf_easyocr"
+                            engine = "easyocr"
                         else:
                             text = ocr_pdf_tesseract(path, args.ocr_lang)
                             entry_type = "ocr_pdf"
+                            engine = "tesseract"
+                            if _looks_like_ocr_skipped(text):
+                                text = None
+                                ocr_skipped = True
                     if text is None:
                         text = extract_pdf_text(path)
                         entry_type = "pdf_text" if text else entry_type
+                    if text is None and ocr_skipped and args.ocr_engine != "easyocr":
+                        text = ocr_pdf_tesseract(path, args.ocr_lang, force_ocr=True)
+                        entry_type = "ocr_pdf_force" if text else entry_type
                     if args.pdf_images and pdf_images_root:
                         try:
                             images = _extract_pdf_images(path, pdf_images_root)
@@ -945,6 +1414,16 @@ def main() -> None:
                         language_hint = detected_language or args.language
             except Exception as exc:
                 skipped += 1
+                if isinstance(exc, MediaSkipError) and denylist_path:
+                    if _append_denylist(
+                        path,
+                        denylist_path,
+                        deny_patterns,
+                        deny_seen,
+                        str(exc),
+                    ):
+                        denylist_added += 1
+                        denied += 1
                 print(f"[Transcribe] Failed for {path}: {exc}", file=sys.stderr)
                 continue
             finally:
@@ -1000,6 +1479,9 @@ def main() -> None:
 
     print(f"Transcriptions written: {written}")
     print(f"Skipped items: {skipped}")
+    if denylist_path:
+        print(f"Denylist added: {denylist_added}")
+        print(f"Denylist skipped: {denied}")
     if output_mode == "per-file" and output_dir:
         print(f"Output dir: {output_dir.resolve()}")
     else:

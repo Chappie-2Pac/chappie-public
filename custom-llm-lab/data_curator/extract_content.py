@@ -2,28 +2,38 @@
 """
 extract_contents.py
 
-Extracts text from training candidate files
+Extracts text from training candidate files.
 """
 
+import argparse
+import hashlib
 import json
 import re
-from pathlib import Path
 from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
 from typing import Optional
-
-# =========================
-# CONFIG
-# =========================
-
-IN_FILE = Path("train_candidates.jsonl")
-OUT_FILE = Path("extracted_text.jsonl")
-
-MAX_CHARS = 200_000
-WORKERS = 4
 
 # =========================
 # EXTRACTORS
 # =========================
+
+try:
+    import orjson
+except Exception:
+    orjson = None
+
+
+def _json_loads(raw: str) -> dict:
+    if orjson:
+        return orjson.loads(raw)
+    return json.loads(raw)
+
+
+def _json_dumps(payload: dict) -> str:
+    if orjson:
+        return orjson.dumps(payload).decode("utf-8")
+    return json.dumps(payload, ensure_ascii=False)
+
 
 def extract_pdf(path: Path) -> Optional[str]:
     from pdfminer.high_level import extract_text
@@ -76,7 +86,7 @@ def extract_srt(path: Path) -> Optional[str]:
 # DISPATCH
 # =========================
 
-def extract_one(item: dict) -> Optional[dict]:
+def extract_one(item: dict, max_chars: int) -> Optional[dict]:
     path = Path(item.get("path", ""))
     if not path.exists():
         return None
@@ -112,8 +122,6 @@ def extract_one(item: dict) -> Optional[dict]:
             return None
 
         text = text.strip()
-        if len(text) > MAX_CHARS:
-            text = text[:MAX_CHARS]
 
         return {
             "name": item.get("name"),
@@ -125,22 +133,153 @@ def extract_one(item: dict) -> Optional[dict]:
     except Exception:
         return None
 
+
+def _extract_worker(payload: tuple[dict, int]) -> Optional[dict]:
+    item, max_chars = payload
+    return extract_one(item, max_chars)
+
 # =========================
 # MAIN
 # =========================
 
-def main():
-    items = [json.loads(l) for l in IN_FILE.read_text().splitlines()]
-    print(f"Items to extract: {len(items)}")
+def _safe_output_name(value: str) -> str:
+    raw = value or "source"
+    stem = Path(raw).stem or raw
+    safe = "".join(ch if (ch.isalnum() or ch in {"-", "_"}) else "_" for ch in stem).strip("_")
+    if not safe:
+        safe = "source"
+    digest = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
+    return f"{safe}_{digest}.jsonl"
 
-    with OUT_FILE.open("w", encoding="utf-8") as out, \
-         ProcessPoolExecutor(max_workers=WORKERS) as pool:
 
-        for result in pool.map(extract_one, items):
+def _split_text(text: str, max_chars: int) -> list[str]:
+    if max_chars <= 0 or len(text) <= max_chars:
+        return [text]
+    chunks: list[str] = []
+    cursor = 0
+    length = len(text)
+    while cursor < length:
+        end = min(cursor + max_chars, length)
+        if end < length:
+            window_start = max(cursor, end - 200)
+            cut = text.rfind("\n", window_start, end)
+            if cut == -1:
+                cut = text.rfind(" ", window_start, end)
+            if cut > cursor:
+                end = cut
+        chunk = text[cursor:end].strip()
+        if chunk:
+            chunks.append(chunk)
+        cursor = end
+        while cursor < length and text[cursor].isspace():
+            cursor += 1
+    return chunks or [text]
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Extract text from training candidates")
+    parser.add_argument("--input", default="train_candidates.jsonl", help="Input JSONL file")
+    parser.add_argument("--output", default="extracted_text.jsonl", help="Output JSONL file")
+    parser.add_argument(
+        "--output-mode",
+        choices=["single", "per-file"],
+        default="single",
+        help="Output mode: single JSONL or per-file JSONL",
+    )
+    parser.add_argument(
+        "--output-dir",
+        default="",
+        help="Directory for per-file output (default: <output>/extracted_text)",
+    )
+    parser.add_argument("--max-chars", type=int, default=10_000, help="Max chars per record")
+    parser.add_argument("--workers", type=int, default=4, help="Process workers")
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    input_path = Path(args.input)
+    output_path = Path(args.output)
+    if not input_path.exists():
+        raise FileNotFoundError(input_path)
+
+    output_mode = args.output_mode
+    output_dir: Optional[Path] = None
+    if output_mode == "per-file":
+        if args.output_dir:
+            output_dir = Path(args.output_dir).expanduser()
+        else:
+            output_dir = output_path.parent / "extracted_text"
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+    def _iter_items() -> list[dict]:
+        with input_path.open("r", encoding="utf-8", errors="ignore") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    yield _json_loads(line)
+                except Exception:
+                    continue
+
+    print("Items to extract: streaming")
+
+    out_handle = None
+    if output_mode == "single":
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        out_handle = output_path.open("w", encoding="utf-8")
+
+    submitted = [0]
+
+    def _payloads():
+        for item in _iter_items():
+            submitted[0] += 1
+            yield (item, args.max_chars)
+
+    chunksize = 20
+    workers = max(1, args.workers)
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        for result in pool.map(_extract_worker, _payloads(), chunksize=chunksize):
             if not result:
                 continue
-            out.write(json.dumps(result, ensure_ascii=False) + "\n")
+            text = result.get("text") or ""
+            if not isinstance(text, str) or not text.strip():
+                continue
+            chunks = _split_text(text, args.max_chars)
+            total_chunks = len(chunks)
+            source_key = result.get("path") or result.get("name") or "source"
+            out_path = None
+            if output_mode == "per-file" and output_dir:
+                out_path = output_dir / _safe_output_name(str(source_key))
+            if output_mode == "per-file" and out_path:
+                mode = "a" if out_path.exists() else "w"
+                with out_path.open(mode, encoding="utf-8") as handle:
+                    for index, chunk in enumerate(chunks, start=1):
+                        payload = dict(result)
+                        payload["text"] = chunk
+                        payload["chunk_index"] = index
+                        payload["chunk_count"] = total_chunks
+                        payload["source_path"] = str(source_key)
+                        line = _json_dumps(payload)
+                        handle.write(line + "\n")
+            else:
+                for index, chunk in enumerate(chunks, start=1):
+                    payload = dict(result)
+                    payload["text"] = chunk
+                    payload["chunk_index"] = index
+                    payload["chunk_count"] = total_chunks
+                    payload["source_path"] = str(source_key)
+                    line = _json_dumps(payload)
+                    out_handle.write(line + "\n")
 
+    if out_handle:
+        out_handle.close()
+    if output_mode == "per-file" and output_dir:
+        print(f"Output dir: {output_dir.resolve()}")
+    else:
+        print(f"Output file: {output_path.resolve()}")
+    print(f"Items processed: {submitted[0]}")
     print("Extraction done.")
 
 if __name__ == "__main__":

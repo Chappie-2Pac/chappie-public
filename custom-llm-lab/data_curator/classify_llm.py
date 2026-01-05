@@ -12,6 +12,7 @@ classify_llm.py – v5.1 (RULES ONLY, FAST, DATASET-CLEAN)
 import json
 import time
 import sqlite3
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Iterable, Optional
 
@@ -81,29 +82,42 @@ REVIEW_KEYWORDS = {
 # CACHE
 # =========================
 
-def init_cache():
-    with sqlite3.connect(CACHE_DB) as db:
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS cache (
-                name TEXT PRIMARY KEY,
-                decision TEXT
-            )
-        """)
+@dataclass
+class CacheState:
+    cache: Dict[str, str]
+    pending: list[tuple[str, str]]
 
-def cache_get(name: str) -> Optional[str]:
-    with sqlite3.connect(CACHE_DB) as db:
-        row = db.execute(
-            "SELECT decision FROM cache WHERE name=?",
-            (name,)
-        ).fetchone()
-        return row[0] if row else None
 
-def cache_set(name: str, decision: str):
-    with sqlite3.connect(CACHE_DB) as db:
-        db.execute(
-            "INSERT OR REPLACE INTO cache (name, decision) VALUES (?, ?)",
-            (name, decision)
+def init_cache(db: sqlite3.Connection) -> None:
+    db.execute(
+        """
+        CREATE TABLE IF NOT EXISTS cache (
+            name TEXT PRIMARY KEY,
+            decision TEXT
         )
+        """
+    )
+    db.commit()
+
+
+def load_cache(db: sqlite3.Connection) -> CacheState:
+    cache: Dict[str, str] = {}
+    try:
+        for name, decision in db.execute("SELECT name, decision FROM cache"):
+            cache[str(name)] = str(decision)
+    except sqlite3.Error:
+        cache = {}
+    return CacheState(cache=cache, pending=[])
+
+
+def flush_cache(db: sqlite3.Connection, pending: list[tuple[str, str]]) -> None:
+    if not pending:
+        return
+    db.executemany(
+        "INSERT OR REPLACE INTO cache (name, decision) VALUES (?, ?)",
+        pending,
+    )
+    db.commit()
 
 # =========================
 # RULE CLASSIFIER
@@ -172,7 +186,9 @@ def load_done() -> set:
 # =========================
 
 def main():
-    init_cache()
+    db = sqlite3.connect(CACHE_DB)
+    init_cache(db)
+    state = load_cache(db)
 
     done = load_done()
     items = list(load_jsonl(DATA_FILE))
@@ -187,16 +203,21 @@ def main():
     start = time.time()
     processed = 0
 
+    log_every = 200
     with OUT_FILE.open("a", encoding="utf-8") as out:
         for item in items:
             name = item.get("name", "")
             if not name or name in done:
                 continue
 
-            cached = cache_get(name)
+            cached = state.cache.get(name)
             decision = cached if cached else rule_classify(name)
             if not cached:
-                cache_set(name, decision)
+                state.cache[name] = decision
+                state.pending.append((name, decision))
+                if len(state.pending) >= 500:
+                    flush_cache(db, state.pending)
+                    state.pending = []
 
             item["decision"] = decision
             out.write(json.dumps(item, ensure_ascii=False) + "\n")
@@ -206,12 +227,15 @@ def main():
             rate = processed / elapsed if elapsed else 0
             eta = (remaining - processed) / rate / 60 if rate else 0
 
-            print(
-                f"[{processed:6}/{remaining}] "
-                f"{decision:15} "
-                f"{name[:55]:55} "
-                f"ETA {eta:6.1f}m"
-            )
+            if processed == 1 or processed % log_every == 0:
+                print(
+                    f"[{processed:6}/{remaining}] "
+                    f"{decision:15} "
+                    f"{name[:55]:55} "
+                    f"ETA {eta:6.1f}m"
+                )
+        flush_cache(db, state.pending)
+    db.close()
 
 if __name__ == "__main__":
     main()

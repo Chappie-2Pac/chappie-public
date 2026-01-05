@@ -1312,6 +1312,66 @@ def parse_args() -> argparse.Namespace:
         help="Transcription device hint (auto, cpu, cuda)",
     )
     pipeline.add_argument(
+        "--pipeline-transcribe-faster-whisper-batch-size",
+        type=int,
+        default=0,
+        help="faster-whisper batch size (0 = default)",
+    )
+    pipeline.add_argument(
+        "--pipeline-transcribe-faster-whisper-beam-size",
+        type=int,
+        default=0,
+        help="faster-whisper beam size (0 = default)",
+    )
+    pipeline.add_argument(
+        "--pipeline-transcribe-faster-whisper-compute-type",
+        default="",
+        help="faster-whisper compute type (e.g. float16, int8_float16)",
+    )
+    pipeline.add_argument(
+        "--pipeline-transcribe-faster-whisper-cpu-threads",
+        type=int,
+        default=0,
+        help="faster-whisper CPU threads (0 = default)",
+    )
+    pipeline.add_argument(
+        "--pipeline-transcribe-faster-whisper-vad-filter",
+        action="store_true",
+        help="Enable VAD filtering for faster-whisper",
+    )
+    pipeline.add_argument(
+        "--pipeline-chunk-engine",
+        choices=["python", "rust"],
+        default="python",
+        help="Chunking engine (default: python)",
+    )
+    pipeline.add_argument(
+        "--pipeline-chunk-engine-bin",
+        default="",
+        help="External chunk engine binary path",
+    )
+    pipeline.add_argument(
+        "--pipeline-dedup-engine",
+        choices=["python", "rust"],
+        default="python",
+        help="Dedup engine (default: python)",
+    )
+    pipeline.add_argument(
+        "--pipeline-dedup-engine-bin",
+        default="",
+        help="External dedup engine binary path",
+    )
+    pipeline.add_argument(
+        "--pipeline-parquet-mirror",
+        action="store_true",
+        help="Mirror JSONL outputs to Parquet when possible",
+    )
+    pipeline.add_argument(
+        "--pipeline-parquet-dir",
+        default="",
+        help="Output directory for Parquet mirrors",
+    )
+    pipeline.add_argument(
         "--pipeline-transcribe-max-chars",
         type=int,
         default=200_000,
@@ -2320,6 +2380,27 @@ def _apply_pipeline_defaults(
         device = str(defaults.get("transcribe_device", "") or "").strip().lower()
         if device in {"auto", "cpu", "cuda"}:
             args.pipeline_transcribe_device = device
+    if force or args.pipeline_transcribe_faster_whisper_batch_size == 0:
+        batch_size = defaults.get("transcribe_faster_whisper_batch_size")
+        if isinstance(batch_size, int) and batch_size > 0:
+            args.pipeline_transcribe_faster_whisper_batch_size = batch_size
+    if force or args.pipeline_transcribe_faster_whisper_beam_size == 0:
+        beam_size = defaults.get("transcribe_faster_whisper_beam_size")
+        if isinstance(beam_size, int) and beam_size > 0:
+            args.pipeline_transcribe_faster_whisper_beam_size = beam_size
+    if force or not args.pipeline_transcribe_faster_whisper_compute_type:
+        compute_type = str(defaults.get("transcribe_faster_whisper_compute_type", "") or "").strip()
+        if compute_type:
+            args.pipeline_transcribe_faster_whisper_compute_type = compute_type
+    if force or args.pipeline_transcribe_faster_whisper_cpu_threads == 0:
+        cpu_threads = defaults.get("transcribe_faster_whisper_cpu_threads")
+        if isinstance(cpu_threads, int) and cpu_threads > 0:
+            args.pipeline_transcribe_faster_whisper_cpu_threads = cpu_threads
+    if force and defaults.get("transcribe_faster_whisper_vad_filter", False):
+        args.pipeline_transcribe_faster_whisper_vad_filter = True
+    elif not args.pipeline_transcribe_faster_whisper_vad_filter:
+        if defaults.get("transcribe_faster_whisper_vad_filter", False):
+            args.pipeline_transcribe_faster_whisper_vad_filter = True
     if force:
         args.pipeline_transcribe_auto_language = bool(defaults.get("transcribe_auto_language", False))
     elif not args.pipeline_transcribe_auto_language:
@@ -2354,6 +2435,31 @@ def _apply_pipeline_defaults(
         pdf_dir = str(defaults.get("transcribe_pdf_images_dir", "") or "").strip()
         if force or pdf_dir:
             args.pipeline_transcribe_pdf_images_dir = pdf_dir
+    if force or args.pipeline_chunk_engine == "python":
+        chunk_engine = str(defaults.get("chunk_engine", "") or "").strip().lower()
+        if chunk_engine in {"python", "rust"}:
+            args.pipeline_chunk_engine = chunk_engine
+    if force or not args.pipeline_chunk_engine_bin:
+        chunk_bin = str(defaults.get("chunk_engine_bin", "") or "").strip()
+        if chunk_bin:
+            args.pipeline_chunk_engine_bin = chunk_bin
+    if force or args.pipeline_dedup_engine == "python":
+        dedup_engine = str(defaults.get("dedup_engine", "") or "").strip().lower()
+        if dedup_engine in {"python", "rust"}:
+            args.pipeline_dedup_engine = dedup_engine
+    if force or not args.pipeline_dedup_engine_bin:
+        dedup_bin = str(defaults.get("dedup_engine_bin", "") or "").strip()
+        if dedup_bin:
+            args.pipeline_dedup_engine_bin = dedup_bin
+    if force:
+        args.pipeline_parquet_mirror = bool(defaults.get("parquet_mirror", False))
+    elif not args.pipeline_parquet_mirror:
+        if defaults.get("parquet_mirror", False):
+            args.pipeline_parquet_mirror = True
+    if force or not args.pipeline_parquet_dir:
+        parquet_dir = str(defaults.get("parquet_mirror_dir", "") or "").strip()
+        if parquet_dir:
+            args.pipeline_parquet_dir = parquet_dir
     if force or args.pipeline_performance_preset == "auto":
         preset = str(defaults.get("performance_preset", "") or "").strip().lower()
         if preset in {"balanced", "max-performance", "auto"}:
@@ -3471,6 +3577,13 @@ def _run_llm_pipeline(
     spec.transcribe_language_detect_seconds = args.pipeline_transcribe_detect_seconds
     spec.transcribe_device = args.pipeline_transcribe_device
     spec.transcribe_max_chars = args.pipeline_transcribe_max_chars
+    spec.transcribe_faster_whisper_batch_size = args.pipeline_transcribe_faster_whisper_batch_size
+    spec.transcribe_faster_whisper_beam_size = args.pipeline_transcribe_faster_whisper_beam_size
+    spec.transcribe_faster_whisper_compute_type = (
+        args.pipeline_transcribe_faster_whisper_compute_type or ""
+    )
+    spec.transcribe_faster_whisper_cpu_threads = args.pipeline_transcribe_faster_whisper_cpu_threads
+    spec.transcribe_faster_whisper_vad_filter = args.pipeline_transcribe_faster_whisper_vad_filter
     spec.transcribe_ocr_pdf = args.pipeline_transcribe_ocr_pdf
     spec.transcribe_ocr_engine = args.pipeline_transcribe_ocr_engine
     spec.transcribe_ocr_lang = args.pipeline_transcribe_ocr_lang
@@ -3478,6 +3591,15 @@ def _run_llm_pipeline(
     spec.transcribe_pdf_images = args.pipeline_transcribe_pdf_images
     if args.pipeline_transcribe_pdf_images_dir:
         spec.transcribe_pdf_images_dir = Path(args.pipeline_transcribe_pdf_images_dir).expanduser()
+    spec.chunk_engine = args.pipeline_chunk_engine
+    if args.pipeline_chunk_engine_bin:
+        spec.chunk_engine_bin = Path(args.pipeline_chunk_engine_bin).expanduser()
+    spec.dedup_engine = args.pipeline_dedup_engine
+    if args.pipeline_dedup_engine_bin:
+        spec.dedup_engine_bin = Path(args.pipeline_dedup_engine_bin).expanduser()
+    spec.parquet_mirror = args.pipeline_parquet_mirror
+    if args.pipeline_parquet_dir:
+        spec.parquet_mirror_dir = Path(args.pipeline_parquet_dir).expanduser()
     spec.performance_preset = args.pipeline_performance_preset
     if args.pipeline_performance_large_threshold is not None:
         spec.performance_large_run_threshold = max(0, int(args.pipeline_performance_large_threshold))
@@ -3690,6 +3812,9 @@ def _run_llm_pipeline(
         monitor.start()
     try:
         result = pipeline.run()
+    except KeyboardInterrupt:
+        update_resume_status(pending=True, status="interrupted")
+        raise
     except Exception:
         update_resume_status(pending=True, status="failed")
         raise

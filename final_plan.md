@@ -147,6 +147,12 @@ Erledigt:
 - Assistant/Harvest Wizard laeuft ueber run_chappie (konsistente CLI-Ausgabe).
 - Task-Manager: task info/attach (log follow + input send), ETA-Schaetzung, Task-Log-IDs stabilisiert.
 - Pipeline: skip_step greift auch in langen Loops; auto max-performance bei grossen Transcribe-Runs.
+- KB refresh Script fuer Docs/Code (scripts/kb_refresh.py) + Outputs in storage/llm.
+- Resume/Interrupt: Pipeline schreibt bei Abbruch manifest/status (state=stopped) + Resume-Status "interrupted".
+- Quality Gate: Defaults nutzen Datensatz-Keywords (quality_keywords_from_dataset=true).
+- Pipeline Cleanup: scripts/pipeline_cleanup.py (dry-run by default, loescht nur completed Runs).
+- Pipeline Builder: Template "mistral-copilot-training" (Docs/Kurse + Stub-Training).
+- Performance: faster-whisper Tuning-Flags + Rust-Engine Hooks (Chunk/Dedup) + optional Parquet-Mirror.
 
 Offen (naechste Schritte):
 1) A1 Pipeline Reliability (Real-World Runs + Validierung).
@@ -157,6 +163,13 @@ Offen (naechste Schritte):
 6) A7 UI/UX (Startmenue + Sidebar + Input-Router).
 7) Session handoff packen (Restart-Prompt + aktuelle Blocker) in LEARN_BOOK.
 8) USB Deploy: chappie-work -> chappie sync, USB mount, local transport deploy.
+
+Aktuelle Kurz-ToDo (neu, Weekly Limit):
+9) Pro-Quelle Teaching-Units: pro Datei eigene Teaching-Units-Datei, inkl. Zitat/Original-Auszug
+   + Vollstaendigkeits-Report (top-to-bottom, keine Luecken).
+10) Code-/Script-Analyse erweitern (weitere Sprachen, kontextbewahrendes Chunking).
+11) Pipeline-Qualitaetsreport: Coverage + fehlende/geskipte Quellen klar listen.
+12) Transcribe-Qualitaet fuer Video bestaetigen (garbled retry + Resume-Run).
 
 ## Minimaler Ausfuehrungsplan (Reihenfolge)
 1) A1 Pipeline Reliability + A3 Observability (Stabilitaet zuerst).

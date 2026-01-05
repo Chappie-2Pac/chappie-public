@@ -178,6 +178,15 @@ def build_start_menu() -> StartMenuItem:
                         action="docs",
                     ),
                     StartMenuItem(
+                        key="N",
+                        title={"de": "KB Refresh", "en": "KB Refresh"},
+                        description={
+                            "de": "Docs + Code Knowledge Base neu bauen.",
+                            "en": "Rebuild docs + code knowledge bases.",
+                        },
+                        action="kb_refresh",
+                    ),
+                    StartMenuItem(
                         key="W",
                         title={"de": "Workflow Registry", "en": "Workflow Registry"},
                         description={

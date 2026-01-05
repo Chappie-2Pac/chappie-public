@@ -37,6 +37,7 @@ class PipelineTemplate:
     default_sources: List[str] = field(default_factory=list)
     feature_overrides: Dict[str, bool] = field(default_factory=dict)
     step_overrides: List[str] = field(default_factory=list)
+    extra_args: List[str] = field(default_factory=list)
 
 
 PIPELINE_TEMPLATES: List[PipelineTemplate] = [
@@ -61,6 +62,40 @@ PIPELINE_TEMPLATES: List[PipelineTemplate] = [
             "teach": True,
             "quality": True,
         },
+    ),
+    PipelineTemplate(
+        key="mistral-copilot-training",
+        title="Mistral copilot training prep",
+        description="Prepare Chappie docs/courses for Mistral instruction tuning (stub train).",
+        default_request="Prepare Chappie documentation for Mistral copilot training.",
+        default_mode="full",
+        default_sources=[
+            "README.md",
+            "BENUTZER_DOKUMENTATION.md",
+            "ENTWICKLER_DOKUMENTATION.md",
+            "CHAPPIE_LOGIC.md",
+            "CHAPPIE_PROJEKT_DOKUMENTATION.md",
+            "CHAPPIE_EXECUTION_CONTRACT.md",
+            "CURATION_PLAYBOOK.md",
+            "MISTRAL_COPILOT_DRAFT.md",
+            "help",
+            "kurs_chappie",
+            "kurs_chappie_advanced",
+            "kurs_chappie_complete",
+            "kurs_chappie_projects",
+        ],
+        feature_overrides={
+            "transcribe": True,
+            "ocr_pdf": True,
+            "teach": True,
+            "quality": True,
+            "evaluate": False,
+        },
+        extra_args=[
+            "--pipeline-train-stub",
+            "--pipeline-train-model-id",
+            "mistral-copilot",
+        ],
     ),
     PipelineTemplate(
         key="jetson-deploy-preflight",
@@ -158,6 +193,7 @@ class PipelineBuilder:
             search_terms=terms_list,
             provider=provider,
             step_overrides=template_obj.step_overrides if template_obj else None,
+            extra_args=template_obj.extra_args if template_obj else None,
         )
 
         alternatives = []
@@ -172,6 +208,7 @@ class PipelineBuilder:
                 search_terms=terms_list,
                 provider=provider,
                 step_overrides=template_obj.step_overrides if template_obj else None,
+                extra_args=template_obj.extra_args if template_obj else None,
             )
         )
 
@@ -327,6 +364,7 @@ class PipelineBuilder:
         search_terms: List[str],
         provider: str,
         step_overrides: Optional[Sequence[str]] = None,
+        extra_args: Optional[Sequence[str]] = None,
     ) -> PipelinePlan:
         args: List[str] = ["--mode", "llm-pipeline", "--no-run-settings"]
         reasons: List[str] = []
@@ -444,6 +482,12 @@ class PipelineBuilder:
         if features["evaluate"]:
             args.append("--pipeline-evaluate")
             reasons.append("Evaluation enabled.")
+
+        if extra_args:
+            for arg in extra_args:
+                token = str(arg).strip()
+                if token:
+                    args.append(token)
 
         if not sources and not features["search"]:
             warnings.append("No sources provided and search is disabled.")

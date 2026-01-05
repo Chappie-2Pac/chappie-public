@@ -236,6 +236,14 @@ class ChappieCLI:
             if self._request_shutdown():
                 return "shutdown"
             return True
+        if lowered in {"stop", "cancel", "halt"}:
+            if self._handle_interrupt():
+                return True
+            if self._ui_language() == "de":
+                print("Kein laufender Task zum Stoppen gefunden.")
+            else:
+                print("No running task found to stop.")
+            return True
         if lowered in {"quit_llm", "quit-llm", "exit_llm"}:
             self._show_main_menu()
             return True
@@ -278,6 +286,9 @@ class ChappieCLI:
             return True
         if lowered in {"pipe-verify", "pipeverify", "pipeline-verify"}:
             self._run_pipebuilder_verifier()
+            return True
+        if lowered in {"kb", "kb-refresh", "kb_refresh", "kbrefresh", "knowledge", "knowledge-base"}:
+            self._run_kb_refresh()
             return True
         if lowered in {"tasks", "task"} or lowered.startswith("task "):
             self._handle_task_command(normalized)
@@ -490,6 +501,7 @@ class ChappieCLI:
             "mistral": self._run_mistral_assist,
             "settings": self._run_settings_menu,
             "docs": self._run_docs_shortcut,
+            "kb_refresh": self._run_kb_refresh,
             "memory": self._run_memory_shortcut,
             "todo": self._run_todo,
             "artifacts": self._run_artifacts_shortcut,
@@ -559,6 +571,7 @@ class ChappieCLI:
             "K": self._run_boost_shortcut,
             "L": self._run_llm_front,
             "M": self._run_mistral_assist,
+            "N": self._run_kb_refresh,
             "P": self._run_preset_shortcut,
             "R": self._run_harvest_wizard,
             "T": self._run_todo,
@@ -1154,6 +1167,12 @@ class ChappieCLI:
             print("Docs:")
         for doc in docs:
             print(f"- {doc}")
+
+    def _run_kb_refresh(self) -> None:
+        self._print_status_bar("kb_refresh")
+        script = Path(__file__).resolve().parents[1] / "scripts" / "kb_refresh.py"
+        cmd = [sys.executable, str(script), "--docs", "--code"]
+        self._run_background_task(cmd, "kb_refresh")
 
     def _run_onboarding(self) -> None:
         self._print_status_bar("onboarding")
@@ -2398,14 +2417,41 @@ class ChappieCLI:
                 if self._request_shutdown():
                     return True
                 continue
+            command_hint = self._mistral_command_hints()
             system_hint = (
                 "You are a copilot for Chappie. Explain clearly, propose commands, "
-                "but do not execute actions. Keep output short and structured."
+                "but do not execute actions. Keep output short and structured.\n\n"
+                f"{command_hint}"
             )
             instruction = f"{system_hint}\n\nUser:\n{prompt}"
             response = runner.run(instruction, use_tools=False)
             print(response)
         return False
+
+    def _mistral_command_hints(self) -> str:
+        if self._ui_language() == "de":
+            return "\n".join(
+                [
+                    "Kurzbefehle: A=Analyse, B=Workflow, C=Pipeline, D=Memory,",
+                    "E=Artefakte, F=Assistant, R=Harvest, G=Builder, H=Settings,",
+                    "J=Docs, N=KB Refresh, P=Preset, T=Todo.",
+                    "Commands: pipeline-builder, todo, tasks, task attach <id>,",
+                    "task stop <id>, skip_step, continue, kb.",
+                    "Wenn du eine Aktion vorschlaegst: schreibe eine Zeile",
+                    "mit CMD: <befehl>.",
+                ]
+            )
+        return "\n".join(
+            [
+                "Shortcuts: A=Analyze, B=Workflow, C=Pipeline, D=Memory,",
+                "E=Artifacts, F=Assistant, R=Harvest, G=Builder, H=Settings,",
+                "J=Docs, N=KB Refresh, P=Preset, T=Todo.",
+                "Commands: pipeline-builder, todo, tasks, task attach <id>,",
+                "task stop <id>, skip_step, continue, kb.",
+                "When proposing an action, add a line:",
+                "CMD: <command>.",
+            ]
+        )
 
     def _request_shutdown(self) -> bool:
         if self._shutdown_requested:

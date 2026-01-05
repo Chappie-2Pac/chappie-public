@@ -1,10 +1,31 @@
 #!/usr/bin/env python3
+import argparse
+import hashlib
 import json
 import re
+import os
+import subprocess
 from pathlib import Path
-from typing import Iterator, List, Optional
+from typing import Dict, Iterator, List, Optional, TextIO
 
 from transformers import AutoTokenizer
+
+try:
+    import orjson
+except Exception:
+    orjson = None
+
+
+def _json_loads(raw: str) -> dict:
+    if orjson:
+        return orjson.loads(raw)
+    return json.loads(raw)
+
+
+def _json_dumps(payload: dict) -> str:
+    if orjson:
+        return orjson.dumps(payload).decode("utf-8")
+    return json.dumps(payload, ensure_ascii=False)
 
 # ---------------------------------------------------------------------
 # CONFIG
@@ -44,7 +65,7 @@ def load_jsonl(path: Path) -> Iterator[dict]:
             if not line:
                 continue
             try:
-                yield json.loads(line)
+                yield _json_loads(line)
             except Exception:
                 continue
 
@@ -58,6 +79,14 @@ def extract_text(item: dict) -> Optional[str]:
     if "text" in item and isinstance(item["text"], str):
         return item["text"]
     return None
+
+
+def extract_source(item: dict, fallback: str) -> str:
+    for key in ("source_path", "path", "source_name", "name"):
+        value = item.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return fallback
 
 
 def clean_text(text: str) -> str:
@@ -86,19 +115,135 @@ def chunk_tokens(tokens: List[int]) -> List[List[int]]:
     return chunks
 
 
+def _safe_output_name(value: str) -> str:
+    raw = value or "source"
+    stem = Path(raw).stem or raw
+    safe = "".join(ch if (ch.isalnum() or ch in {"-", "_"}) else "_" for ch in stem).strip("_")
+    if not safe:
+        safe = "source"
+    digest = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
+    return f"{safe}_{digest}.jsonl"
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Clean and chunk extracted text")
+    parser.add_argument("--input", default=str(INPUT_FILE), help="Input JSONL or directory")
+    parser.add_argument("--output", default=str(OUTPUT_FILE), help="Output JSONL file")
+    parser.add_argument(
+        "--output-mode",
+        choices=["single", "per-file"],
+        default="single",
+        help="Output mode: single JSONL or per-file JSONL",
+    )
+    parser.add_argument(
+        "--output-dir",
+        default="",
+        help="Directory for per-file output (default: <output>/train_chunks)",
+    )
+    parser.add_argument(
+        "--engine",
+        choices=["python", "rust"],
+        default="python",
+        help="Chunking engine (default: python)",
+    )
+    parser.add_argument(
+        "--engine-bin",
+        default="",
+        help="Path to external chunk engine binary",
+    )
+    return parser.parse_args()
+
+
 # ---------------------------------------------------------------------
 # MAIN
 # ---------------------------------------------------------------------
 
+def _iter_inputs(input_path: Path) -> List[Path]:
+    if input_path.is_dir():
+        return sorted(input_path.glob("*.jsonl"))
+    return [input_path]
+
+
+def _get_handle(
+    handles: Dict[str, TextIO],
+    opened: set[str],
+    output_dir: Path,
+    key: str,
+) -> TextIO:
+    path = output_dir / _safe_output_name(key)
+    if key not in handles:
+        mode = "w" if key not in opened else "a"
+        handles[key] = path.open(mode, encoding="utf-8")
+        opened.add(key)
+    return handles[key]
+
+
 def main():
-    if not INPUT_FILE.exists():
-        raise FileNotFoundError(INPUT_FILE)
+    args = parse_args()
+    input_path = Path(args.input)
+    output_path = Path(args.output)
+    if not input_path.exists():
+        raise FileNotFoundError(input_path)
 
     total_docs = 0
     written_chunks = 0
 
-    with OUTPUT_FILE.open("w", encoding="utf-8") as out:
-        for idx, item in enumerate(load_jsonl(INPUT_FILE)):
+    output_mode = args.output_mode
+    output_dir: Optional[Path] = None
+    if output_mode == "per-file":
+        if args.output_dir:
+            output_dir = Path(args.output_dir).expanduser()
+        else:
+            output_dir = output_path.parent / "train_chunks"
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+    if args.engine == "rust":
+        bin_path = args.engine_bin or os.environ.get("CHAPPIE_CHUNK_ENGINE_BIN", "")
+        if not bin_path:
+            raise RuntimeError(
+                "Rust chunk engine requested, but no binary set. Use --engine-bin or CHAPPIE_CHUNK_ENGINE_BIN."
+            )
+        tokenizer_arg = TOKENIZER_NAME
+        env_tokenizer = os.environ.get("CHAPPIE_TOKENIZER_JSON") or os.environ.get(
+            "CHAPPIE_TOKENIZER_PATH"
+        )
+        if env_tokenizer:
+            tokenizer_arg = env_tokenizer
+        cmd = [
+            str(Path(bin_path)),
+            "--input",
+            str(input_path),
+            "--output",
+            str(output_path),
+            "--output-mode",
+            output_mode,
+            "--chunk-size",
+            str(CHUNK_SIZE),
+            "--overlap",
+            str(OVERLAP),
+            "--min-tokens",
+            str(MIN_TOKENS),
+            "--tokenizer",
+            tokenizer_arg,
+        ]
+        if output_mode == "per-file" and output_dir:
+            cmd.extend(["--output-dir", str(output_dir)])
+        subprocess.run(cmd, check=True)
+        print("Done (rust engine).")
+        return
+
+    out_handle: Optional[TextIO] = None
+    if output_mode == "single":
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        out_handle = output_path.open("w", encoding="utf-8")
+
+    handles: Dict[str, TextIO] = {}
+    opened: set[str] = set()
+
+    input_files = _iter_inputs(input_path)
+    doc_index = 0
+    for input_file in input_files:
+        for item in load_jsonl(input_file):
             raw_text = extract_text(item)
             if not raw_text:
                 continue
@@ -113,9 +258,9 @@ def main():
 
             tokens = tokenizer.encode(text, add_special_tokens=False)
 
-            if idx < 5:
+            if doc_index < 5:
                 print(
-                    f"[DEBUG] doc={idx} "
+                    f"[DEBUG] doc={doc_index} "
                     f"chars={len(text)} tokens={len(tokens)} "
                     f"name={item.get('name', 'N/A')}"
                 )
@@ -124,29 +269,39 @@ def main():
                 continue
 
             chunks = chunk_tokens(tokens)
+            source_key = extract_source(item, str(input_file))
 
             for chunk_ids in chunks:
                 chunk_text = tokenizer.decode(
                     chunk_ids, skip_special_tokens=True
                 )
 
-                out.write(
-                    json.dumps(
-                        {
-                            "text": chunk_text,
-                        },
-                        ensure_ascii=False,
-                    )
-                    + "\n"
-                )
+                payload = {
+                    "text": chunk_text,
+                    "source_path": source_key,
+                }
+                if output_mode == "single" and out_handle:
+                    out_handle.write(_json_dumps(payload) + "\n")
+                elif output_mode == "per-file" and output_dir:
+                    handle = _get_handle(handles, opened, output_dir, source_key)
+                    handle.write(_json_dumps(payload) + "\n")
                 written_chunks += 1
 
             total_docs += 1
+            doc_index += 1
+
+    for handle in handles.values():
+        handle.close()
+    if out_handle:
+        out_handle.close()
 
     print("-" * 80)
     print(f"Documents processed: {total_docs}")
     print(f"Chunks written:      {written_chunks}")
-    print(f"Output file:         {OUTPUT_FILE}")
+    if output_mode == "per-file" and output_dir:
+        print(f"Output dir:          {output_dir}")
+    else:
+        print(f"Output file:         {output_path}")
     print("Done.")
 
 

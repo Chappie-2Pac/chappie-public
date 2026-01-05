@@ -209,12 +209,23 @@ class PipelineSpec:
     transcribe_language_detect_seconds: int = 30
     transcribe_device: str = "auto"
     transcribe_max_chars: int = 200_000
+    transcribe_faster_whisper_batch_size: int = 0
+    transcribe_faster_whisper_beam_size: int = 0
+    transcribe_faster_whisper_compute_type: str = ""
+    transcribe_faster_whisper_cpu_threads: int = 0
+    transcribe_faster_whisper_vad_filter: bool = False
     transcribe_ocr_pdf: bool = False
     transcribe_ocr_engine: str = "tesseract"
     transcribe_ocr_lang: str = "eng"
     transcribe_ocr_tessdata: Optional[str] = None
     transcribe_pdf_images: bool = False
     transcribe_pdf_images_dir: Optional[Path] = None
+    chunk_engine: str = "python"
+    chunk_engine_bin: Optional[Path] = None
+    dedup_engine: str = "python"
+    dedup_engine_bin: Optional[Path] = None
+    parquet_mirror: bool = False
+    parquet_mirror_dir: Optional[Path] = None
     performance_preset: str = "auto"
     performance_large_run_threshold: int = 200
     progressive_enabled: bool = True
@@ -591,6 +602,48 @@ class DataCurationPipeline:
                         self._merge_transcriptions()
                         self._transcribe_merge_pending = False
                 self._checkpoint_manifest(state="running")
+            except KeyboardInterrupt:
+                error_detail = "keyboard_interrupt"
+                if current_step:
+                    self._record_step_status(
+                        current_step,
+                        current_index or 0,
+                        status="interrupted",
+                        detail=error_detail,
+                        ended_at=_now_iso(),
+                    )
+                self._write_pipeline_status(
+                    state="stopped",
+                    current_step=current_step,
+                    current_index=current_index,
+                    status="interrupted",
+                    error=error_detail,
+                )
+                self._append_event(
+                    {
+                        "event": "pipeline_interrupt",
+                        "step": current_step,
+                        "step_index": current_index,
+                        "error": error_detail,
+                    }
+                )
+                self._write_manifest(
+                    state="stopped",
+                    steps_requested=steps,
+                    error=error_detail,
+                    error_detail=error_detail,
+                )
+                try:
+                    self._write_pipeline_summary(
+                        state="stopped",
+                        error=error_detail,
+                        error_detail=error_detail,
+                        failed_step=current_step,
+                        failed_index=current_index,
+                    )
+                except Exception as summary_exc:
+                    self.stats.setdefault("summary_errors", []).append(str(summary_exc))
+                raise
             except Exception as exc:
                 error_id = None
                 error_detail = str(exc)
@@ -1623,20 +1676,83 @@ class DataCurationPipeline:
         self.outputs["train_candidates"] = str(self.workspace / "train_candidates.jsonl")
 
     def step_extract(self) -> None:
-        self._run_script(self._script_path("extract_content.py"), step_name="extract")
-        self.outputs["extracted_text"] = str(self.workspace / "extracted_text.jsonl")
+        script = self._script_path("extract_content.py")
+        input_path = self.workspace / "train_candidates.jsonl"
+        output_path = self._extracted_output_file()
+        output_mode = self._resolve_jsonl_output_mode(input_path)
+        args = ["--input", str(input_path), "--output", str(output_path)]
+        if output_mode == "per-file":
+            output_dir = self._extracted_output_dir()
+            args.extend(["--output-mode", "per-file", "--output-dir", str(output_dir)])
+            self.outputs["extracted_text"] = str(output_dir)
+        else:
+            self.outputs["extracted_text"] = str(output_path)
+        self._run_script(script, extra_args=args, step_name="extract")
+        if output_mode == "per-file":
+            self._merge_jsonl_dir(self._extracted_output_dir(), "extracted_text.jsonl")
+        mirror_source = (
+            self._extracted_output_dir() if output_mode == "per-file" else self._extracted_output_file()
+        )
+        if mirror_source.exists():
+            self._mirror_parquet(mirror_source, "extracted_text")
         if "transcribe" in self._async_steps:
             self._transcribe_merge_pending = True
         else:
             self._merge_transcriptions()
 
     def step_chunk(self) -> None:
-        self._run_script(self._script_path("clean_and_chunk.py"), step_name="chunk")
-        self.outputs["train_chunks"] = str(self.workspace / "train_chunks.jsonl")
+        script = self._script_path("clean_and_chunk.py")
+        candidate = self.outputs.get("extracted_text")
+        if candidate:
+            input_path = Path(candidate)
+        else:
+            input_path = self._extracted_output_file()
+        output_path = self._train_chunks_output_file()
+        output_mode = self._resolve_jsonl_output_mode(input_path)
+        args = ["--input", str(input_path), "--output", str(output_path)]
+        if output_mode == "per-file":
+            output_dir = self._train_chunks_output_dir()
+            args.extend(["--output-mode", "per-file", "--output-dir", str(output_dir)])
+            self.outputs["train_chunks"] = str(output_dir)
+        else:
+            self.outputs["train_chunks"] = str(output_path)
+        if self.spec.chunk_engine:
+            args.extend(["--engine", self.spec.chunk_engine])
+        if self.spec.chunk_engine_bin:
+            args.extend(["--engine-bin", str(self.spec.chunk_engine_bin)])
+        self._run_script(script, extra_args=args, step_name="chunk")
+        mirror_source = (
+            self._train_chunks_output_dir() if output_mode == "per-file" else self._train_chunks_output_file()
+        )
+        if mirror_source.exists():
+            self._mirror_parquet(mirror_source, "train_chunks")
 
     def step_dedup(self) -> None:
-        self._run_script(self._script_path("deduplicate_chunks.py"), step_name="dedup")
-        self.outputs["train_chunks_dedup"] = str(self.workspace / "train_chunks_dedup.jsonl")
+        script = self._script_path("deduplicate_chunks.py")
+        chunks_path = Path(self.outputs.get("train_chunks", str(self._train_chunks_output_file())))
+        if not chunks_path.exists():
+            chunks_path = self._train_chunks_output_file()
+        output_path = self._train_chunks_dedup_output_file()
+        output_mode = self._resolve_jsonl_output_mode(chunks_path)
+        args = ["--input", str(chunks_path), "--output", str(output_path)]
+        if output_mode == "per-file":
+            output_dir = self._train_chunks_dedup_output_dir()
+            args.extend(["--output-mode", "per-file", "--output-dir", str(output_dir)])
+            self.outputs["train_chunks_dedup"] = str(output_dir)
+        else:
+            self.outputs["train_chunks_dedup"] = str(output_path)
+        if self.spec.dedup_engine:
+            args.extend(["--engine", self.spec.dedup_engine])
+        if self.spec.dedup_engine_bin:
+            args.extend(["--engine-bin", str(self.spec.dedup_engine_bin)])
+        self._run_script(script, extra_args=args, step_name="dedup")
+        mirror_source = (
+            self._train_chunks_dedup_output_dir()
+            if output_mode == "per-file"
+            else self._train_chunks_dedup_output_file()
+        )
+        if mirror_source.exists():
+            self._mirror_parquet(mirror_source, "train_chunks_dedup")
 
     def step_teach(self) -> None:
         output_path = self.workspace / "teaching_units.jsonl"
@@ -1650,9 +1766,9 @@ class DataCurationPipeline:
                 raise FileNotFoundError(f"Missing teaching unit builder: {builder}")
 
             input_jsonls: List[Path] = []
-            extracted = self.workspace / "extracted_text.jsonl"
-            if extracted.exists() and self._count_jsonl(extracted) > 0:
-                input_jsonls.append(extracted)
+            for extracted in self._resolve_extracted_inputs():
+                if extracted.exists() and self._count_jsonl(extracted) > 0:
+                    input_jsonls.append(extracted)
             for candidate in self._resolve_transcribed_inputs():
                 if candidate.exists() and self._count_jsonl(candidate) > 0:
                     input_jsonls.append(candidate)
@@ -1947,6 +2063,36 @@ class DataCurationPipeline:
             "--max-chars",
             str(self.spec.transcribe_max_chars),
         ]
+        if self.spec.transcribe_faster_whisper_batch_size > 0:
+            args.extend(
+                [
+                    "--faster-whisper-batch-size",
+                    str(self.spec.transcribe_faster_whisper_batch_size),
+                ]
+            )
+        if self.spec.transcribe_faster_whisper_beam_size > 0:
+            args.extend(
+                [
+                    "--faster-whisper-beam-size",
+                    str(self.spec.transcribe_faster_whisper_beam_size),
+                ]
+            )
+        if self.spec.transcribe_faster_whisper_compute_type:
+            args.extend(
+                [
+                    "--faster-whisper-compute-type",
+                    self.spec.transcribe_faster_whisper_compute_type,
+                ]
+            )
+        if self.spec.transcribe_faster_whisper_cpu_threads > 0:
+            args.extend(
+                [
+                    "--faster-whisper-cpu-threads",
+                    str(self.spec.transcribe_faster_whisper_cpu_threads),
+                ]
+            )
+        if self.spec.transcribe_faster_whisper_vad_filter:
+            args.append("--faster-whisper-vad-filter")
         if output_dir:
             args.extend(["--output-dir", str(output_dir)])
         if self.spec.resume and (
@@ -1975,6 +2121,9 @@ class DataCurationPipeline:
             if self.spec.transcribe_pdf_images_dir:
                 args.extend(["--pdf-images-dir", str(self.spec.transcribe_pdf_images_dir)])
 
+        denylist_path = self.workspace / "transcribe_denylist.txt"
+        args.extend(["--denylist-path", str(denylist_path)])
+
         env = self._build_cuda_env()
         self._run_script(script, extra_args=args, cwd=self.workspace, env=env, step_name="transcribe")
         transcribe_stats = {
@@ -1992,6 +2141,9 @@ class DataCurationPipeline:
         elif output_path.exists():
             self.outputs["transcribed_text"] = str(output_path)
             transcribe_stats["records"] = self._count_jsonl(output_path)
+        if denylist_path.exists():
+            self.outputs["transcribe_denylist"] = str(denylist_path)
+            transcribe_stats["denylist"] = str(denylist_path)
         self.stats["transcribe"] = transcribe_stats
 
     def _run_teach_llm(self, *, input_path: Path, output_path: Path) -> None:
@@ -2446,6 +2598,89 @@ class DataCurationPipeline:
 
     def _transcribed_output_file(self) -> Path:
         return self.workspace / "transcribed_text.jsonl"
+
+    def _resolve_jsonl_output_mode(self, input_path: Optional[Path]) -> str:
+        preset = (self.spec.performance_preset or "balanced").strip().lower()
+        if preset == "max-performance":
+            return "per-file"
+        if preset == "auto" and self._is_large_transcribe_run(input_path):
+            return "per-file"
+        if input_path and input_path.is_dir():
+            return "per-file"
+        return "single"
+
+    def _extracted_output_dir(self) -> Path:
+        return self.workspace / "extracted_text"
+
+    def _extracted_output_file(self) -> Path:
+        return self.workspace / "extracted_text.jsonl"
+
+    def _train_chunks_output_dir(self) -> Path:
+        return self.workspace / "train_chunks"
+
+    def _train_chunks_output_file(self) -> Path:
+        return self.workspace / "train_chunks.jsonl"
+
+    def _train_chunks_dedup_output_dir(self) -> Path:
+        return self.workspace / "train_chunks_dedup"
+
+    def _train_chunks_dedup_output_file(self) -> Path:
+        return self.workspace / "train_chunks_dedup.jsonl"
+
+    def _resolve_extracted_inputs(self) -> List[Path]:
+        candidate = self.outputs.get("extracted_text")
+        if candidate:
+            path = Path(candidate)
+            if path.is_dir():
+                return sorted(path.glob("*.jsonl"))
+            if path.exists():
+                return [path]
+        file_path = self._extracted_output_file()
+        if file_path.exists():
+            return [file_path]
+        dir_path = self._extracted_output_dir()
+        if dir_path.exists():
+            return sorted(dir_path.glob("*.jsonl"))
+        return []
+
+    def _merge_jsonl_dir(self, dir_path: Path, merge_name: str) -> Optional[Path]:
+        parts = sorted(dir_path.glob("*.jsonl"))
+        if not parts:
+            return None
+        merge_path = self.workspace / merge_name
+        latest_part = max(part.stat().st_mtime for part in parts)
+        if merge_path.exists() and merge_path.stat().st_mtime >= latest_part:
+            return merge_path
+        with merge_path.open("w", encoding="utf-8") as out:
+            for part in parts:
+                with part.open("r", encoding="utf-8", errors="ignore") as handle:
+                    for line in handle:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        out.write(line + "\n")
+        return merge_path
+
+    def _mirror_parquet(self, source: Path, label: str) -> None:
+        if not self.spec.parquet_mirror:
+            return
+        script = ROOT / "scripts" / "jsonl_to_parquet.py"
+        if not script.exists():
+            return
+        output_root = self.spec.parquet_mirror_dir or (self.workspace / "parquet")
+        output_root.mkdir(parents=True, exist_ok=True)
+        if source.is_dir():
+            output_path = output_root / label
+        else:
+            output_path = output_root / f"{label}.parquet"
+        try:
+            self._run_script(
+                script,
+                extra_args=["--input", str(source), "--output", str(output_path)],
+                step_name=f"parquet_{label}",
+            )
+        except Exception as exc:
+            self.stats.setdefault("parquet_mirror_errors", []).append(str(exc))
 
     def _transcribed_merge_path(self) -> Path:
         return self.workspace / "transcribed_text_merged.jsonl"
@@ -3982,31 +4217,46 @@ class DataCurationPipeline:
             return path if path.is_absolute() else self.workspace / path
 
         candidates = [
-            self.workspace / "quality_filtered.jsonl",
-            self.workspace / "training_mistral_instruct.jsonl",
-            self.workspace / "training_ready_units.jsonl",
-            self.workspace / "train_chunks_dedup.jsonl",
+            (self.workspace / "quality_filtered.jsonl", "quality_filtered_merged.jsonl"),
+            (self.workspace / "training_mistral_instruct.jsonl", "training_mistral_instruct.jsonl"),
+            (self.workspace / "training_ready_units.jsonl", "training_ready_units.jsonl"),
+            (self._train_chunks_dedup_output_dir(), "train_chunks_dedup_merged.jsonl"),
+            (self._train_chunks_dedup_output_file(), "train_chunks_dedup_merged.jsonl"),
         ]
         transcribed = self._resolve_transcribed_dataset()
         if transcribed:
-            candidates.append(transcribed)
-        for path in candidates:
-            if path.exists():
-                return path
+            candidates.append((transcribed, transcribed.name))
+        for path, merge_name in candidates:
+            if not path.exists():
+                continue
+            if path.is_dir():
+                merged = self._merge_jsonl_dir(path, merge_name)
+                if merged:
+                    return merged
+                continue
+            return path
         return None
 
     def _resolve_quality_input(self) -> Path:
         candidates = [
-            self.workspace / "training_ready_units.jsonl",
-            self.workspace / "train_chunks_dedup.jsonl",
-            self.workspace / "train_chunks.jsonl",
+            (self.workspace / "training_ready_units.jsonl", "training_ready_units.jsonl"),
+            (self._train_chunks_dedup_output_dir(), "train_chunks_dedup_merged.jsonl"),
+            (self._train_chunks_dedup_output_file(), "train_chunks_dedup_merged.jsonl"),
+            (self._train_chunks_output_dir(), "train_chunks_merged.jsonl"),
+            (self._train_chunks_output_file(), "train_chunks_merged.jsonl"),
         ]
         transcribed = self._resolve_transcribed_dataset()
         if transcribed:
-            candidates.append(transcribed)
-        for path in candidates:
-            if path.exists():
-                return path
+            candidates.append((transcribed, transcribed.name))
+        for path, merge_name in candidates:
+            if not path.exists():
+                continue
+            if path.is_dir():
+                merged = self._merge_jsonl_dir(path, merge_name)
+                if merged:
+                    return merged
+                continue
+            return path
         raise FileNotFoundError("No input found for quality gating.")
 
     def _compute_eval_report(self, path: Path, max_records: int) -> Dict[str, Any]:
@@ -4109,6 +4359,39 @@ class DataCurationPipeline:
             if mode == "per-file":
                 return [self._transcribed_output_dir()]
             return [self._transcribed_output_file()]
+        if step == "extract":
+            candidate = self.outputs.get("extracted_text")
+            if candidate:
+                path = Path(candidate)
+                if path.exists() or path.is_dir():
+                    return [path]
+            input_path = self.workspace / "train_candidates.jsonl"
+            mode = self._resolve_jsonl_output_mode(input_path)
+            if mode == "per-file":
+                return [self._extracted_output_dir()]
+            return [self._extracted_output_file()]
+        if step == "chunk":
+            candidate = self.outputs.get("train_chunks")
+            if candidate:
+                path = Path(candidate)
+                if path.exists() or path.is_dir():
+                    return [path]
+            input_path = Path(self.outputs.get("extracted_text", str(self._extracted_output_file())))
+            mode = self._resolve_jsonl_output_mode(input_path)
+            if mode == "per-file":
+                return [self._train_chunks_output_dir()]
+            return [self._train_chunks_output_file()]
+        if step == "dedup":
+            candidate = self.outputs.get("train_chunks_dedup")
+            if candidate:
+                path = Path(candidate)
+                if path.exists() or path.is_dir():
+                    return [path]
+            input_path = Path(self.outputs.get("train_chunks", str(self._train_chunks_output_file())))
+            mode = self._resolve_jsonl_output_mode(input_path)
+            if mode == "per-file":
+                return [self._train_chunks_dedup_output_dir()]
+            return [self._train_chunks_dedup_output_file()]
         mapping = {
             "search": [self.workspace / "search_results.json"],
             "download": [self.workspace / "download_manifest.json"],
@@ -4117,9 +4400,6 @@ class DataCurationPipeline:
             "classify": [self.workspace / "classified.jsonl"],
             "verify": [self.workspace / "classified_verified.jsonl"],
             "build": [self.workspace / "train_candidates.jsonl"],
-            "extract": [self.workspace / "extracted_text.jsonl"],
-            "chunk": [self.workspace / "train_chunks.jsonl"],
-            "dedup": [self.workspace / "train_chunks_dedup.jsonl"],
             "teach": [self.workspace / "teaching_units.jsonl"],
             "init_db": [self.workspace / "data_curator.db"],
             "ingest_units": [self._ingest_marker_path()],
@@ -4142,19 +4422,28 @@ class DataCurationPipeline:
 
     def _resolve_version_dataset(self) -> Optional[Path]:
         candidates = [
-            self.workspace / "quality_filtered.jsonl",
-            self.workspace / "training_mistral_instruct.jsonl",
-            self.workspace / "training_ready_units.jsonl",
-            self.workspace / "train_chunks_dedup.jsonl",
-            self.workspace / "train_chunks.jsonl",
-            self.workspace / "extracted_text.jsonl",
+            (self.workspace / "quality_filtered.jsonl", "quality_filtered_merged.jsonl"),
+            (self.workspace / "training_mistral_instruct.jsonl", "training_mistral_instruct.jsonl"),
+            (self.workspace / "training_ready_units.jsonl", "training_ready_units.jsonl"),
+            (self._train_chunks_dedup_output_dir(), "train_chunks_dedup_merged.jsonl"),
+            (self._train_chunks_dedup_output_file(), "train_chunks_dedup_merged.jsonl"),
+            (self._train_chunks_output_dir(), "train_chunks_merged.jsonl"),
+            (self._train_chunks_output_file(), "train_chunks_merged.jsonl"),
+            (self._extracted_output_dir(), "extracted_text_merged.jsonl"),
+            (self._extracted_output_file(), "extracted_text_merged.jsonl"),
         ]
         transcribed = self._resolve_transcribed_dataset()
         if transcribed:
-            candidates.append(transcribed)
-        for path in candidates:
-            if path.exists():
-                return path
+            candidates.append((transcribed, transcribed.name))
+        for path, merge_name in candidates:
+            if not path.exists():
+                continue
+            if path.is_dir():
+                merged = self._merge_jsonl_dir(path, merge_name)
+                if merged:
+                    return merged
+                continue
+            return path
         return None
 
     def _write_dataset_version(self) -> Optional[Path]:
@@ -4493,12 +4782,28 @@ class DataCurationPipeline:
         return path.exists()
 
     def _merge_transcriptions(self) -> None:
-        extracted_path = self.workspace / "extracted_text.jsonl"
+        extracted_target = Path(
+            self.outputs.get("extracted_text", str(self._extracted_output_file()))
+        )
         transcribed_inputs = self._resolve_transcribed_inputs()
         if not transcribed_inputs:
             return
-        if not extracted_path.exists():
-            with extracted_path.open("w", encoding="utf-8") as out:
+        if extracted_target.is_dir():
+            extracted_target.mkdir(parents=True, exist_ok=True)
+            for transcribed_path in transcribed_inputs:
+                target_path = extracted_target / transcribed_path.name
+                with target_path.open("a", encoding="utf-8") as out:
+                    with transcribed_path.open("r", encoding="utf-8", errors="ignore") as inp:
+                        for line in inp:
+                            line = line.strip()
+                            if not line:
+                                continue
+                            out.write(line + "\n")
+            self._merge_jsonl_dir(extracted_target, "extracted_text.jsonl")
+            return
+
+        if not extracted_target.exists():
+            with extracted_target.open("w", encoding="utf-8") as out:
                 for transcribed_path in transcribed_inputs:
                     with transcribed_path.open("r", encoding="utf-8", errors="ignore") as inp:
                         for line in inp:
@@ -4508,7 +4813,7 @@ class DataCurationPipeline:
                             out.write(line + "\n")
             return
 
-        with extracted_path.open("a", encoding="utf-8") as out:
+        with extracted_target.open("a", encoding="utf-8") as out:
             for transcribed_path in transcribed_inputs:
                 with transcribed_path.open("r", encoding="utf-8", errors="ignore") as inp:
                     for line in inp:

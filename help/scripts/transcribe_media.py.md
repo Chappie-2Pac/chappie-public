@@ -11,6 +11,8 @@ Wie benutzen:
 
 Wichtig:
 - Transkription und OCR; kann GPU nutzen (faster-whisper/EasyOCR).
+- `--denylist-path` ueberspringt gelistete Pfade und schreibt defekte Medien hinein.
+- faster-whisper Tuning: `--faster-whisper-batch-size`, `--faster-whisper-beam-size`, `--faster-whisper-compute-type`.
 
 
 Anhang:

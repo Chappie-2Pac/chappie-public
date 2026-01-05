@@ -65,9 +65,9 @@ In CLI, type `start` for the Windows-style start menu.
   ```bash
   python scripts/run_chappie.py --mode llm-interface --llm-prompt "Status?"
   ```
-  Optional knowledge base (after training):
+  Optional knowledge base refresh (docs + code):
   ```bash
-  python scripts/chappie_llm_train.py --input storage/pipelines/<run_id>/teaching_units.jsonl
+  python scripts/kb_refresh.py --docs --code
   ```
 - Assistant Wizard:
   ```bash

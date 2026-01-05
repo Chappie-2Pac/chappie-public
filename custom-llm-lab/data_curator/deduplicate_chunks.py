@@ -2,13 +2,34 @@
 """
 deduplicate_chunks.py
 - Exact + Near deduplication
-- Input:  train_chunks.jsonl
-- Output: train_chunks_dedup.jsonl
+- Input:  train_chunks.jsonl (or directory)
+- Output: train_chunks_dedup.jsonl (or directory)
 """
 
-import json
+import argparse
 import hashlib
+import json
+import os
+import subprocess
 from pathlib import Path
+from typing import Dict, Iterable, Optional, TextIO
+
+try:
+    import orjson
+except Exception:
+    orjson = None
+
+
+def _json_loads(raw: str) -> dict:
+    if orjson:
+        return orjson.loads(raw)
+    return json.loads(raw)
+
+
+def _json_dumps(payload: dict) -> str:
+    if orjson:
+        return orjson.dumps(payload).decode("utf-8")
+    return json.dumps(payload, ensure_ascii=False)
 
 # =========================
 # CONFIG
@@ -29,7 +50,7 @@ def load_jsonl(path: Path):
     with path.open("r", encoding="utf-8") as f:
         for line in f:
             if line.strip():
-                yield json.loads(line)
+                yield _json_loads(line)
 
 def normalize(text: str) -> str:
     return " ".join(text.lower().split())
@@ -47,11 +68,106 @@ def jaccard(a: set, b: set) -> float:
         return 0.0
     return len(a & b) / len(a | b)
 
+
+def _safe_output_name(value: str) -> str:
+    raw = value or "source"
+    stem = Path(raw).stem or raw
+    safe = "".join(ch if (ch.isalnum() or ch in {"-", "_"}) else "_" for ch in stem).strip("_")
+    if not safe:
+        safe = "source"
+    digest = hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
+    return f"{safe}_{digest}.jsonl"
+
+
+def _extract_source(item: dict, fallback: str) -> str:
+    for key in ("source_path", "path", "source_name", "name", "source_id"):
+        value = item.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return fallback
+
+
+def _iter_inputs(input_path: Path) -> Iterable[Path]:
+    if input_path.is_dir():
+        return sorted(input_path.glob("*.jsonl"))
+    return [input_path]
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Deduplicate training chunks")
+    parser.add_argument("--input", default=str(INPUT_FILE), help="Input JSONL or directory")
+    parser.add_argument("--output", default=str(OUTPUT_FILE), help="Output JSONL file")
+    parser.add_argument(
+        "--output-mode",
+        choices=["single", "per-file"],
+        default="single",
+        help="Output mode: single JSONL or per-file JSONL",
+    )
+    parser.add_argument(
+        "--output-dir",
+        default="",
+        help="Directory for per-file output (default: <output>/train_chunks_dedup)",
+    )
+    parser.add_argument(
+        "--engine",
+        choices=["python", "rust"],
+        default="python",
+        help="Dedup engine (default: python)",
+    )
+    parser.add_argument(
+        "--engine-bin",
+        default="",
+        help="Path to external dedup engine binary",
+    )
+    return parser.parse_args()
+
 # =========================
 # MAIN
 # =========================
 
 def main():
+    args = parse_args()
+    input_path = Path(args.input)
+    output_path = Path(args.output)
+    if not input_path.exists():
+        raise FileNotFoundError(input_path)
+
+    output_mode = args.output_mode
+    output_dir: Optional[Path] = None
+    if output_mode == "per-file":
+        if args.output_dir:
+            output_dir = Path(args.output_dir).expanduser()
+        else:
+            output_dir = output_path.parent / "train_chunks_dedup"
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+    if args.engine == "rust":
+        bin_path = args.engine_bin or os.environ.get("CHAPPIE_DEDUP_ENGINE_BIN", "")
+        if not bin_path:
+            raise RuntimeError(
+                "Rust dedup engine requested, but no binary set. Use --engine-bin or CHAPPIE_DEDUP_ENGINE_BIN."
+            )
+        cmd = [
+            str(Path(bin_path)),
+            "--input",
+            str(input_path),
+            "--output",
+            str(output_path),
+            "--output-mode",
+            output_mode,
+            "--min-chars",
+            str(MIN_CHARS),
+            "--shingle-size",
+            str(SHINGLE_SIZE),
+            "--jaccard-threshold",
+            str(JACCARD_THRESHOLD),
+        ]
+        if output_mode == "per-file" and output_dir:
+            cmd.extend(["--output-dir", str(output_dir)])
+        subprocess.run(cmd, check=True)
+        print("Done (rust engine).")
+        return
+
     seen_hashes = set()
     shingle_sets = []
 
@@ -59,9 +175,20 @@ def main():
     dropped_exact = 0
     dropped_near = 0
 
-    with OUTPUT_FILE.open("w", encoding="utf-8") as out:
-        for item in load_jsonl(INPUT_FILE):
-            text = item.get("text", "").strip()
+    out_handle: Optional[TextIO] = None
+    if output_mode == "single":
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        out_handle = output_path.open("w", encoding="utf-8")
+
+    handles: Dict[str, TextIO] = {}
+    opened: set[str] = set()
+
+    for input_file in _iter_inputs(input_path):
+        for item in load_jsonl(input_file):
+            text = item.get("text", "")
+            if not isinstance(text, str):
+                continue
+            text = text.strip()
             if len(text) < MIN_CHARS:
                 continue
 
@@ -87,14 +214,34 @@ def main():
                 continue
 
             shingle_sets.append(sh)
-            out.write(json.dumps({"text": text}, ensure_ascii=False) + "\n")
+            payload = dict(item)
+            payload["text"] = text
+
+            if output_mode == "single" and out_handle:
+                out_handle.write(_json_dumps(payload) + "\n")
+            elif output_mode == "per-file" and output_dir:
+                source_key = _extract_source(item, str(input_file))
+                name = _safe_output_name(source_key)
+                if name not in handles:
+                    mode = "w" if name not in opened else "a"
+                    handles[name] = (output_dir / name).open(mode, encoding="utf-8")
+                    opened.add(name)
+                handles[name].write(_json_dumps(payload) + "\n")
             kept += 1
+
+    for handle in handles.values():
+        handle.close()
+    if out_handle:
+        out_handle.close()
 
     print("-" * 80)
     print(f"Kept chunks:        {kept}")
     print(f"Dropped exact:      {dropped_exact}")
     print(f"Dropped near:       {dropped_near}")
-    print(f"Output file:        {OUTPUT_FILE}")
+    if output_mode == "per-file" and output_dir:
+        print(f"Output dir:         {output_dir}")
+    else:
+        print(f"Output file:        {output_path}")
     print("Done.")
 
 if __name__ == "__main__":

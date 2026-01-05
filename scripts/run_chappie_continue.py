@@ -130,6 +130,10 @@ def main() -> int:
         if applied:
             spec.benchmark_overrides = applied
     pipeline = DataCurationPipeline(spec)
+    if spec.resume and not pipeline.manifest_path.exists():
+        print("[Continue] Manifest missing. Starting a fresh run.")
+        spec.resume = False
+        pipeline.spec.resume = False
     steps = pipeline._resolve_steps()
     pipeline.workspace.mkdir(parents=True, exist_ok=True)
     pipeline.downloads_dir.mkdir(parents=True, exist_ok=True)
@@ -137,6 +141,10 @@ def main() -> int:
         pipeline._write_manifest(state="pending", steps_requested=steps)
     try:
         pipeline.run()
+    except KeyboardInterrupt:
+        update_resume_status(pending=True, status="interrupted")
+        print("[Continue] Resume interrupted.")
+        return 130
     except Exception as exc:
         update_resume_status(pending=True, status="failed")
         print(f"[Continue] Resume failed: {exc}")

@@ -68,9 +68,23 @@ class TaskManager:
         stdin_mode: str = "pipe",
     ) -> TaskRecord:
         self.log_dir.mkdir(parents=True, exist_ok=True)
-        task_id = self._next_task_id()
-        log_path = self.log_dir / f"{task_id}.log"
-        log_handle = log_path.open("w", encoding="utf-8")
+        log_handle = None
+        while True:
+            task_id = self._next_task_id()
+            log_path = self.log_dir / f"{task_id}.log"
+            try:
+                log_handle = log_path.open("x", encoding="utf-8")
+                break
+            except FileExistsError:
+                with self._lock:
+                    try:
+                        suffix = int(task_id.split("_")[-1])
+                    except (ValueError, IndexError):
+                        suffix = 0
+                    if suffix > self._counter:
+                        self._counter = suffix
+        if log_handle is None:
+            raise RuntimeError("Failed to allocate task log file.")
         stdin = subprocess.DEVNULL
         if stdin_mode == "pipe":
             stdin = subprocess.PIPE
