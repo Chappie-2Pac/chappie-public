@@ -211,7 +211,7 @@ class PipelineSpec:
     transcribe_max_chars: int = 200_000
     transcribe_faster_whisper_batch_size: int = 0
     transcribe_faster_whisper_beam_size: int = 0
-    transcribe_faster_whisper_compute_type: str = ""
+    transcribe_faster_whisper_compute_type: str = "float32"
     transcribe_faster_whisper_cpu_threads: int = 0
     transcribe_faster_whisper_vad_filter: bool = False
     transcribe_ocr_pdf: bool = False

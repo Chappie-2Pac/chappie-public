@@ -558,7 +558,7 @@ class Transcriber:
             if not compute_type:
                 compute_type = "int8"
                 if device and device != "cpu":
-                    compute_type = "float16"
+                    compute_type = "float32"
             self._resolved_fw_compute_type = compute_type
             kwargs = {}
             if self.fw_cpu_threads > 0:
