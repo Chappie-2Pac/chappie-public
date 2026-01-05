@@ -1351,6 +1351,11 @@ def parse_args() -> argparse.Namespace:
         help="External chunk engine binary path",
     )
     pipeline.add_argument(
+        "--pipeline-chunk-tokenizer-json",
+        default="",
+        help="Tokenizer JSON path for rust chunk engine",
+    )
+    pipeline.add_argument(
         "--pipeline-dedup-engine",
         choices=["python", "rust"],
         default="python",
@@ -2443,6 +2448,10 @@ def _apply_pipeline_defaults(
         chunk_bin = str(defaults.get("chunk_engine_bin", "") or "").strip()
         if chunk_bin:
             args.pipeline_chunk_engine_bin = chunk_bin
+    if force or not args.pipeline_chunk_tokenizer_json:
+        tokenizer_json = str(defaults.get("chunk_tokenizer_json", "") or "").strip()
+        if tokenizer_json:
+            args.pipeline_chunk_tokenizer_json = tokenizer_json
     if force or args.pipeline_dedup_engine == "python":
         dedup_engine = str(defaults.get("dedup_engine", "") or "").strip().lower()
         if dedup_engine in {"python", "rust"}:
@@ -3594,6 +3603,8 @@ def _run_llm_pipeline(
     spec.chunk_engine = args.pipeline_chunk_engine
     if args.pipeline_chunk_engine_bin:
         spec.chunk_engine_bin = Path(args.pipeline_chunk_engine_bin).expanduser()
+    if args.pipeline_chunk_tokenizer_json:
+        spec.chunk_tokenizer_json = Path(args.pipeline_chunk_tokenizer_json).expanduser()
     spec.dedup_engine = args.pipeline_dedup_engine
     if args.pipeline_dedup_engine_bin:
         spec.dedup_engine_bin = Path(args.pipeline_dedup_engine_bin).expanduser()

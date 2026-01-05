@@ -75,6 +75,7 @@ def _deserialize_pipeline_spec(raw: Dict[str, Any]) -> PipelineSpec:
         "denylist_file",
         "training_script",
         "training_output_dir",
+        "chunk_tokenizer_json",
     }
     for key in path_fields:
         value = data.get(key)

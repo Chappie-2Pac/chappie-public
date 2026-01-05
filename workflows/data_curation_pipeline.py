@@ -222,6 +222,7 @@ class PipelineSpec:
     transcribe_pdf_images_dir: Optional[Path] = None
     chunk_engine: str = "rust"
     chunk_engine_bin: Optional[Path] = None
+    chunk_tokenizer_json: Optional[Path] = None
     dedup_engine: str = "rust"
     dedup_engine_bin: Optional[Path] = None
     parquet_mirror: bool = False
@@ -1720,7 +1721,11 @@ class DataCurationPipeline:
             args.extend(["--engine", self.spec.chunk_engine])
         if self.spec.chunk_engine_bin:
             args.extend(["--engine-bin", str(self.spec.chunk_engine_bin)])
-        self._run_script(script, extra_args=args, step_name="chunk")
+        env = None
+        if self.spec.chunk_tokenizer_json:
+            env = os.environ.copy()
+            env["CHAPPIE_TOKENIZER_JSON"] = str(self.spec.chunk_tokenizer_json)
+        self._run_script(script, extra_args=args, step_name="chunk", env=env)
         mirror_source = (
             self._train_chunks_output_dir() if output_mode == "per-file" else self._train_chunks_output_file()
         )

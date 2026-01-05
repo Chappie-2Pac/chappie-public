@@ -55,6 +55,7 @@ PIPELINE_DEFAULTS: Dict[str, Any] = {
     "transcribe_pdf_images_dir": "",
     "chunk_engine": "rust",
     "chunk_engine_bin": "",
+    "chunk_tokenizer_json": "",
     "dedup_engine": "rust",
     "dedup_engine_bin": "",
     "parquet_mirror": False,
