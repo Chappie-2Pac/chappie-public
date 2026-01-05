@@ -4087,6 +4087,8 @@ class DataCurationPipeline:
     @staticmethod
     def _matches_pattern(path: str, name: str, patterns: List[str]) -> bool:
         for pattern in patterns:
+            if pattern == path or pattern == name:
+                return True
             if fnmatch.fnmatch(path, pattern) or fnmatch.fnmatch(name, pattern):
                 return True
         return False
