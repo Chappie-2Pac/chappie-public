@@ -8,10 +8,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
+import re
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED, as_completed
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
+
+import requests
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -24,15 +29,28 @@ from interfaces.transformers_llm import TransformersLLM
 
 
 DEFAULT_LANGUAGES = ["de", "en"]
+OLLAMA_DEFAULT_URL = "http://localhost:11434"
+OLLAMA_DEFAULT_SYSTEM_PROMPT = """
+You are an expert AI engineering educator.
+Extract structured teaching units from the provided content and return only the bullet points requested by the instruction.
+"""
+OPENAI_DEFAULT_BASE_URL = "https://api.openai.com/v1"
+OPENAI_DEFAULT_SYSTEM_PROMPT = "You are a strict technical note taker."
+OPENAI_DEFAULT_API = "responses"
+OPENAI_DEFAULT_TIMEOUT = 600
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Refine teaching units with an LLM")
     parser.add_argument("--input", required=True, help="Input JSONL with teaching units")
     parser.add_argument("--output", required=True, help="Output JSONL for refined units")
-    parser.add_argument("--provider", choices=["llama_cpp", "transformers"], help="LLM provider")
+    parser.add_argument(
+        "--provider",
+        choices=["llama_cpp", "transformers", "ollama", "openai"],
+        help="LLM provider",
+    )
     parser.add_argument("--model-path", help="GGUF model path for llama.cpp")
-    parser.add_argument("--model-id", help="Model id for transformers")
+    parser.add_argument("--model-id", help="Model id for transformers/Ollama/OpenAI")
     parser.add_argument(
         "--device",
         choices=["auto", "cpu", "cuda"],
@@ -47,8 +65,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--temperature", type=float, default=0.2)
     parser.add_argument("--thinking-mode", default="fast", choices=["fast", "adaptive", "deep"])
     parser.add_argument("--max-units", type=int, default=0, help="Limit number of units")
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="Number of parallel refinement workers (default: 1)",
+    )
     parser.add_argument("--languages", default="de,en", help="Comma-separated languages")
-    parser.add_argument("--max-output-chars", type=int, default=2000)
+    parser.add_argument("--max-output-chars", type=int, default=4000)
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Append to existing output and skip already refined units",
+    )
     parser.add_argument(
         "--boost-mode",
         choices=["off", "safe", "full", "auto"],
@@ -75,6 +104,75 @@ def parse_args() -> argparse.Namespace:
         type=float,
         help="Max GPU memory in GB for transformers device_map auto",
     )
+    parser.add_argument(
+        "--ollama-url",
+        default=OLLAMA_DEFAULT_URL,
+        help="Base URL for an Ollama HTTP server (default: http://localhost:11434)",
+    )
+    parser.add_argument(
+        "--ollama-system-prompt",
+        default=OLLAMA_DEFAULT_SYSTEM_PROMPT.strip(),
+        help="System prompt to send when using the Ollama provider",
+    )
+    parser.add_argument(
+        "--openai-api-base",
+        default=None,
+        help="OpenAI API base URL (default: https://api.openai.com/v1 or OPENAI_BASE_URL)",
+    )
+    parser.add_argument(
+        "--openai-api",
+        choices=["responses", "chat"],
+        default=OPENAI_DEFAULT_API,
+        help="OpenAI API surface to use (default: responses)",
+    )
+    parser.add_argument(
+        "--openai-system-prompt",
+        default=OPENAI_DEFAULT_SYSTEM_PROMPT,
+        help="System prompt to send when using the OpenAI provider",
+    )
+    parser.add_argument(
+        "--openai-timeout",
+        type=int,
+        default=OPENAI_DEFAULT_TIMEOUT,
+        help="OpenAI request timeout in seconds (default: 600)",
+    )
+    parser.add_argument(
+        "--openai-request-retries",
+        type=int,
+        default=2,
+        help="Retry count for OpenAI requests on transient errors (default: 2)",
+    )
+    parser.add_argument(
+        "--openai-retry-backoff",
+        type=float,
+        default=2.0,
+        help="Backoff base seconds for OpenAI request retries (default: 2.0)",
+    )
+    parser.add_argument(
+        "--require-quote",
+        dest="require_quote",
+        action="store_true",
+        help="Require at least one verbatim quote from the source excerpt (default: on).",
+    )
+    parser.add_argument(
+        "--allow-no-quote",
+        dest="require_quote",
+        action="store_false",
+        help="Allow outputs without excerpt quotes (disables strict validation).",
+    )
+    parser.set_defaults(require_quote=True)
+    parser.add_argument(
+        "--quote-min-words",
+        type=int,
+        default=4,
+        help="Minimum words required for a valid excerpt quote (default: 4).",
+    )
+    parser.add_argument(
+        "--max-retries",
+        type=int,
+        default=2,
+        help="Max retries when strict validation fails (default: 2).",
+    )
     return parser.parse_args()
 
 
@@ -88,6 +186,33 @@ def _iter_jsonl(path: Path) -> Iterable[Dict[str, object]]:
                 yield json.loads(line)
             except json.JSONDecodeError:
                 continue
+
+
+def _make_unit_key(unit_id: str, source_path: str, language: str) -> str:
+    unit_id = (unit_id or "").strip()
+    source_path = (source_path or "").strip()
+    language = (language or "").strip().lower()
+    if unit_id:
+        return f"id:{unit_id}|lang:{language}"
+    if source_path:
+        return f"path:{source_path}|lang:{language}"
+    return ""
+
+
+def _load_resume_keys(path: Path) -> set[str]:
+    seen: set[str] = set()
+    if not path.exists():
+        return seen
+    for item in _iter_jsonl(path):
+        language = str(item.get("language") or "").strip().lower()
+        key = _make_unit_key(
+            str(item.get("id") or ""),
+            str(item.get("source_path") or item.get("source_file") or ""),
+            language,
+        )
+        if key:
+            seen.add(key)
+    return seen
 
 
 def _split_languages(value: str) -> List[str]:
@@ -159,6 +284,163 @@ def _maybe_boost_instruction(
 
 
 def _build_llm(args: argparse.Namespace):
+    class OllamaLLM:
+        def __init__(self, model_id: str, url: str, system_prompt: str) -> None:
+            self._model_id = model_id
+            self._url = url.rstrip("/")
+            self._system_prompt = system_prompt
+
+        def generate(
+            self,
+            prompt: str,
+            *,
+            thinking_mode: str,
+            max_thinking_tokens: int,
+            temperature: float,
+            stop: Optional[List[str]],
+        ) -> str:
+            payload: Dict[str, object] = {
+                "model": self._model_id,
+                "prompt": prompt,
+                "system": self._system_prompt,
+                "stream": False,
+            }
+            if temperature is not None:
+                payload["temperature"] = temperature
+            response = requests.post(f"{self._url}/api/generate", json=payload, timeout=600)
+            response.raise_for_status()
+            return response.json().get("response", "") or ""
+
+    class OpenAILLM:
+        def __init__(
+            self,
+            model_id: str,
+            api_key: str,
+            base_url: str,
+            api: str,
+            system_prompt: str,
+            timeout: int,
+            max_retries: int,
+            retry_backoff: float,
+        ) -> None:
+            self._model_id = model_id
+            self._api_key = api_key
+            self._base_url = base_url.rstrip("/")
+            self._api = api
+            self._system_prompt = system_prompt
+            self._timeout = timeout
+            self._max_retries = max(0, max_retries)
+            self._retry_backoff = max(0.0, retry_backoff)
+
+        def _headers(self) -> Dict[str, str]:
+            return {
+                "Authorization": f"Bearer {self._api_key}",
+                "Content-Type": "application/json",
+            }
+
+        def _post(self, path: str, payload: Dict[str, object]) -> Dict[str, object]:
+            url = f"{self._base_url}{path}"
+            last_error: Optional[str] = None
+            for attempt in range(self._max_retries + 1):
+                try:
+                    response = requests.post(
+                        url,
+                        headers=self._headers(),
+                        json=payload,
+                        timeout=self._timeout,
+                    )
+                except requests.RequestException as exc:
+                    last_error = f"OpenAI request failed: {exc}"
+                    if attempt < self._max_retries:
+                        time.sleep(self._retry_backoff * (attempt + 1))
+                        continue
+                    raise RuntimeError(last_error) from exc
+                if response.status_code in (429,) or response.status_code >= 500:
+                    last_error = f"OpenAI request failed ({response.status_code})."
+                    if attempt < self._max_retries:
+                        time.sleep(self._retry_backoff * (attempt + 1))
+                        continue
+                if response.status_code >= 400:
+                    snippet = response.text[:500].strip()
+                    raise RuntimeError(
+                        f"OpenAI request failed ({response.status_code}): {snippet}"
+                    )
+                try:
+                    return response.json()
+                except ValueError as exc:
+                    raise RuntimeError("OpenAI returned non-JSON response.") from exc
+            raise RuntimeError(last_error or "OpenAI request failed after retries.")
+
+        def _parse_responses(self, data: Dict[str, object]) -> str:
+            output_text = data.get("output_text")
+            if output_text:
+                return str(output_text)
+            outputs = data.get("output") or []
+            for item in outputs:
+                for content in (item.get("content") or []):
+                    text = content.get("text") or content.get("output_text")
+                    if text:
+                        return str(text)
+            return ""
+
+        def _parse_chat(self, data: Dict[str, object]) -> str:
+            choices = data.get("choices") or []
+            if not choices:
+                return ""
+            message = (choices[0] or {}).get("message") or {}
+            return str(message.get("content") or "")
+
+        def generate(
+            self,
+            prompt: str,
+            *,
+            thinking_mode: str,
+            max_thinking_tokens: int,
+            temperature: float,
+            stop: Optional[List[str]],
+        ) -> str:
+            if self._api == "responses":
+                messages: List[Dict[str, object]] = []
+                if self._system_prompt:
+                    messages.append(
+                        {
+                            "role": "system",
+                            "content": [{"type": "text", "text": self._system_prompt}],
+                        }
+                    )
+                messages.append(
+                    {"role": "user", "content": [{"type": "text", "text": prompt}]}
+                )
+                payload: Dict[str, object] = {
+                    "model": self._model_id,
+                    "input": messages,
+                }
+                if temperature is not None:
+                    payload["temperature"] = temperature
+                if max_thinking_tokens:
+                    payload["max_output_tokens"] = max_thinking_tokens
+                if stop:
+                    payload["stop"] = stop
+                data = self._post("/responses", payload)
+                return self._parse_responses(data)
+
+            messages_chat: List[Dict[str, str]] = []
+            if self._system_prompt:
+                messages_chat.append({"role": "system", "content": self._system_prompt})
+            messages_chat.append({"role": "user", "content": prompt})
+            payload_chat: Dict[str, object] = {
+                "model": self._model_id,
+                "messages": messages_chat,
+            }
+            if temperature is not None:
+                payload_chat["temperature"] = temperature
+            if max_thinking_tokens:
+                payload_chat["max_tokens"] = max_thinking_tokens
+            if stop:
+                payload_chat["stop"] = stop
+            data = self._post("/chat/completions", payload_chat)
+            return self._parse_chat(data)
+
     provider = args.provider
     if provider == "llama_cpp":
         if not args.model_path:
@@ -184,6 +466,36 @@ def _build_llm(args: argparse.Namespace):
             max_new_tokens=args.max_new_tokens,
             temperature=args.temperature,
         )
+    if provider == "ollama":
+        if not args.model_id:
+            raise SystemExit("Missing --model-id for ollama.")
+        return OllamaLLM(
+            model_id=args.model_id,
+            url=args.ollama_url,
+            system_prompt=args.ollama_system_prompt,
+        )
+    if provider == "openai":
+        if not args.model_id:
+            raise SystemExit("Missing --model-id for openai.")
+        api_key = os.getenv("OPENAI_API_KEY")
+        if not api_key:
+            raise SystemExit("Missing OPENAI_API_KEY for openai provider.")
+        base_url = (
+            args.openai_api_base
+            or os.getenv("OPENAI_BASE_URL")
+            or os.getenv("OPENAI_API_BASE")
+            or OPENAI_DEFAULT_BASE_URL
+        )
+        return OpenAILLM(
+            model_id=args.model_id,
+            api_key=api_key,
+            base_url=base_url,
+            api=args.openai_api,
+            system_prompt=args.openai_system_prompt,
+            timeout=args.openai_timeout,
+            max_retries=args.openai_request_retries,
+            retry_backoff=args.openai_retry_backoff,
+        )
     raise SystemExit("Missing or unsupported --provider.")
 
 
@@ -195,15 +507,35 @@ def _language_label(language: str) -> str:
     return language
 
 
-def _build_prompt(language: str, instruction: str, source_text: str) -> str:
+def _build_prompt(
+    language: str,
+    instruction: str,
+    source_text: str,
+    *,
+    strict: bool,
+    quote_min_words: int,
+) -> str:
     label = _language_label(language)
+    strict_block = ""
+    if strict:
+        strict_block = (
+            "STRICT VALIDATION:\n"
+            f"- You MUST include at least one direct quote of {quote_min_words}+ words from the source text.\n"
+            "- Use double quotes for the excerpt and keep wording exactly as in the source.\n"
+            "- If you cannot comply, return the best possible bullet list with an exact quote anyway.\n\n"
+        )
     return (
         "You are a strict technical note taker.\n"
         "Rules:\n"
         "- Use ONLY facts present in the source text.\n"
         "- Prefer exact terminology or short phrases from the source.\n"
         "- Do NOT add new information.\n"
-        "- Output bullet points with concrete facts, not vague summaries.\n\n"
+        "- Output bullet points with concrete facts, not vague summaries.\n"
+        "- Include at least one verbatim excerpt in DOUBLE QUOTES from the source text.\n"
+        "- Use the exact wording inside quotes (no ellipses, no paraphrase).\n"
+        "- Include a bullet that starts with 'Quote:' followed by the verbatim excerpt.\n"
+        "- Keep details (numbers, names, steps) intact.\n\n"
+        f"{strict_block}"
         f"Language: {label}\n"
         f"Instruction: {instruction}\n"
         "Source text:\n"
@@ -229,6 +561,121 @@ def _normalize_bullets(text: str, max_chars: int) -> str:
     return payload
 
 
+def _normalize_text(text: str) -> str:
+    cleaned = re.sub(r"[^\w\s]", " ", text, flags=re.UNICODE)
+    return " ".join(cleaned.split()).strip().lower()
+
+
+def _extract_quotes(text: str, min_words: int) -> List[str]:
+    if not text:
+        return []
+    patterns = [
+        r'"([^"]+)"',
+        r"“([^”]+)”",
+        r"„([^“]+)“",
+        r"'([^']+)'",
+    ]
+    quotes: List[str] = []
+    for pattern in patterns:
+        for match in re.findall(pattern, text):
+            cleaned = " ".join(match.split()).strip()
+            if not cleaned:
+                continue
+            if len(cleaned.split()) < min_words:
+                continue
+            quotes.append(cleaned)
+    for line in text.splitlines():
+        stripped = line.strip().lstrip("-*").strip()
+        match = re.match(r"(?i)^(quote|source|excerpt)[:\\-]\\s*(.+)$", stripped)
+        if not match:
+            continue
+        candidate = match.group(2).strip().strip('"')
+        cleaned = " ".join(candidate.split()).strip()
+        if not cleaned or len(cleaned.split()) < min_words:
+            continue
+        quotes.append(cleaned)
+    return quotes
+
+
+def _has_excerpt_quote(output: str, excerpt: str, min_words: int) -> bool:
+    if not output or not excerpt:
+        return False
+    excerpt_norm = _normalize_text(excerpt)
+    for quote in _extract_quotes(output, min_words):
+        quote_norm = _normalize_text(quote)
+        if quote_norm and quote_norm in excerpt_norm:
+            return True
+    return False
+
+
+def _extractive_fallback(excerpt: str, max_output_chars: int, min_words: int) -> str:
+    if not excerpt:
+        return ""
+    sentences = re.split(r"(?<=[.!?])\s+", excerpt.strip())
+    bullets: List[str] = []
+    for sentence in sentences:
+        cleaned = " ".join(sentence.split()).strip()
+        if not cleaned:
+            continue
+        if len(cleaned.split()) < min_words:
+            continue
+        bullets.append(f'- "{cleaned}"')
+        if len(bullets) >= 3:
+            break
+    return _normalize_bullets("\n".join(bullets), max_output_chars)
+
+
+def _resolve_instruction(unit: Dict[str, object]) -> str:
+    instruction = str(unit.get("instruction") or "").strip()
+    if instruction:
+        return instruction
+    parts: List[str] = []
+    topic = str(unit.get("topic") or "").strip()
+    if topic:
+        parts.append(f"Topic: {topic}.")
+    unit_type = str(unit.get("type") or "").strip()
+    if unit_type:
+        parts.append(f"Type: {unit_type}.")
+    core_idea = str(unit.get("core_idea") or "").strip()
+    if core_idea:
+        parts.append(f"Core idea: {core_idea}.")
+    key_points = unit.get("key_points")
+    if isinstance(key_points, list):
+        points = [str(p).strip() for p in key_points if str(p).strip()]
+        if points:
+            parts.append("Key points: " + "; ".join(points))
+    why = str(unit.get("why_it_matters") or "").strip()
+    if why:
+        parts.append(f"Why it matters: {why}.")
+    tools = unit.get("tools")
+    if isinstance(tools, list):
+        items = [str(t).strip() for t in tools if str(t).strip()]
+        if items:
+            parts.append("Tools: " + ", ".join(items))
+    instruction = " ".join(parts).strip()
+    if not instruction:
+        instruction = "Summarize the source excerpt into precise bullet points."
+    return instruction
+
+
+def _resolve_source_text(unit: Dict[str, object]) -> str:
+    for key in ["input", "source_excerpt", "source_text", "text", "content"]:
+        value = str(unit.get(key) or "").strip()
+        if value:
+            return value
+    parts: List[str] = []
+    core_idea = str(unit.get("core_idea") or "").strip()
+    if core_idea:
+        parts.append(core_idea)
+    key_points = unit.get("key_points")
+    if isinstance(key_points, list):
+        parts.extend([str(p).strip() for p in key_points if str(p).strip()])
+    why = str(unit.get("why_it_matters") or "").strip()
+    if why:
+        parts.append(why)
+    return "\n".join(parts).strip()
+
+
 def _refine_unit(
     llm,
     unit: Dict[str, object],
@@ -243,10 +690,14 @@ def _refine_unit(
     boost_settings: Dict[str, object],
     boost_language: str,
     source_root: Path,
+    require_quote: bool,
+    quote_min_words: int,
+    max_retries: int,
 ) -> Tuple[Dict[str, object], bool]:
-    instruction = str(unit.get("instruction") or "").strip()
-    source_text = str(unit.get("input") or "").strip()
+    instruction = _resolve_instruction(unit)
+    source_text = _resolve_source_text(unit)
     original_output = str(unit.get("output") or "").strip()
+    excerpt_text = str(unit.get("source_excerpt") or source_text or "").strip()
 
     boosted_instruction, boost_result, boost_used = _maybe_boost_instruction(
         instruction,
@@ -257,20 +708,52 @@ def _refine_unit(
         boost_language=boost_language,
         source_root=source_root,
     )
-    prompt = _build_prompt(language, boosted_instruction, source_text)
-    response = llm.generate(
-        prompt,
-        thinking_mode=thinking_mode,
-        max_thinking_tokens=max_tokens,
-        temperature=temperature,
-        stop=None,
-    )
-    normalized = _normalize_bullets(response, max_output_chars)
-    if not normalized:
-        normalized = original_output
+    normalized = ""
+    fallback = False
+    attempts = 0
+    quote_ok = True
+    error: Optional[str] = None
+    min_words = max(1, quote_min_words)
+    if excerpt_text:
+        min_words = min(min_words, max(1, len(excerpt_text.split())))
+
+    for attempt in range(max(1, max_retries + 1)):
+        attempts = attempt + 1
+        prompt = _build_prompt(
+            language,
+            boosted_instruction,
+            source_text,
+            strict=attempt > 0,
+            quote_min_words=min_words,
+        )
+        try:
+            response = llm.generate(
+                prompt,
+                thinking_mode=thinking_mode,
+                max_thinking_tokens=max_tokens,
+                temperature=temperature,
+                stop=None,
+            )
+        except Exception as exc:
+            error = f"llm_error:{exc.__class__.__name__}"
+            print(f"[TeachLLM] LLM error: {exc}", file=sys.stderr)
+            continue
+        normalized = _normalize_bullets(response, max_output_chars)
+        if not normalized or normalized.strip().upper() == "FAILED":
+            error = "empty_output"
+            continue
+        if require_quote:
+            quote_ok = _has_excerpt_quote(normalized, excerpt_text, min_words)
+            if not quote_ok:
+                error = "missing_quote"
+                continue
+        error = None
+        break
+
+    if not normalized or (require_quote and not quote_ok):
         fallback = True
-    else:
-        fallback = False
+        error = error or "fallback"
+        normalized = _extractive_fallback(excerpt_text, max_output_chars, min_words) or original_output
 
     refined = dict(unit)
     refined["language"] = language
@@ -279,6 +762,10 @@ def _refine_unit(
     refined["refined_by"] = "llm"
     refined["refined_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     refined["refinement_fallback"] = fallback
+    refined["refinement_attempts"] = attempts
+    refined["refinement_quote_ok"] = bool(quote_ok)
+    if error:
+        refined["refinement_error"] = error
     if boost_mode != "off":
         boosted = (boost_result or {}).get("boosted") or {}
         refined["boost"] = {
@@ -300,6 +787,13 @@ def main() -> None:
 
     llm = _build_llm(args)
     languages = _split_languages(args.languages)
+    workers = max(1, args.workers)
+    if workers > 1 and args.provider in {"transformers", "llama_cpp"}:
+        print(
+            "[TeachLLM] Warning: forcing --workers=1 for thread-unsafe providers.",
+            file=sys.stderr,
+        )
+        workers = 1
     settings = load_settings()
     boost_mode = _resolve_boost_mode(args.boost_mode, args.boost_use_llm)
     boost_language = normalize_language(args.boost_language or settings.get("language", "de"))
@@ -309,13 +803,53 @@ def main() -> None:
     total = 0
     written = 0
     fallbacks = 0
+    skipped = 0
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    with output_path.open("w", encoding="utf-8") as out:
-        for unit in _iter_jsonl(input_path):
-            total += 1
-            for language in languages:
-                refined, fallback = _refine_unit(
+    resume_keys = _load_resume_keys(output_path) if args.resume else set()
+    write_mode = "a" if args.resume and output_path.exists() else "w"
+    with output_path.open(write_mode, encoding="utf-8") as out:
+        if workers == 1:
+            for unit in _iter_jsonl(input_path):
+                total += 1
+                for language in languages:
+                    unit_key = _make_unit_key(
+                        str(unit.get("id") or ""),
+                        str(unit.get("source_path") or unit.get("source_file") or ""),
+                        language,
+                    )
+                    if resume_keys and unit_key and unit_key in resume_keys:
+                        skipped += 1
+                        continue
+                    refined, fallback = _refine_unit(
+                        llm,
+                        unit,
+                        language=language,
+                        thinking_mode=args.thinking_mode,
+                        max_tokens=args.max_new_tokens,
+                        temperature=args.temperature,
+                        max_output_chars=args.max_output_chars,
+                        boost_mode=boost_mode,
+                        boost_use_llm=args.boost_use_llm,
+                        boost_settings=boost_settings,
+                        boost_language=boost_language,
+                        source_root=source_root,
+                        require_quote=args.require_quote,
+                        quote_min_words=args.quote_min_words,
+                        max_retries=args.max_retries,
+                    )
+                    if fallback:
+                        fallbacks += 1
+                    out.write(json.dumps(refined, ensure_ascii=False) + "\n")
+                    written += 1
+                if args.max_units and total >= args.max_units:
+                    break
+        else:
+            pending = set()
+
+            def _submit(unit: Dict[str, object], language: str):
+                return executor.submit(
+                    _refine_unit,
                     llm,
                     unit,
                     language=language,
@@ -328,16 +862,46 @@ def main() -> None:
                     boost_settings=boost_settings,
                     boost_language=boost_language,
                     source_root=source_root,
+                    require_quote=args.require_quote,
+                    quote_min_words=args.quote_min_words,
+                    max_retries=args.max_retries,
                 )
-                if fallback:
-                    fallbacks += 1
-                out.write(json.dumps(refined, ensure_ascii=False) + "\n")
-                written += 1
-            if args.max_units and total >= args.max_units:
-                break
+
+            with ThreadPoolExecutor(max_workers=workers) as executor:
+                for unit in _iter_jsonl(input_path):
+                    total += 1
+                    for language in languages:
+                        unit_key = _make_unit_key(
+                            str(unit.get("id") or ""),
+                            str(unit.get("source_path") or unit.get("source_file") or ""),
+                            language,
+                        )
+                        if resume_keys and unit_key and unit_key in resume_keys:
+                            skipped += 1
+                            continue
+                        pending.add(_submit(unit, language))
+                        if len(pending) >= workers * 2:
+                            done, pending = wait(pending, return_when=FIRST_COMPLETED)
+                            for future in done:
+                                refined, fallback = future.result()
+                                if fallback:
+                                    fallbacks += 1
+                                out.write(json.dumps(refined, ensure_ascii=False) + "\n")
+                                written += 1
+                    if args.max_units and total >= args.max_units:
+                        break
+
+                for future in as_completed(pending):
+                    refined, fallback = future.result()
+                    if fallback:
+                        fallbacks += 1
+                    out.write(json.dumps(refined, ensure_ascii=False) + "\n")
+                    written += 1
 
     print(f"[TeachLLM] Units read: {total}")
     print(f"[TeachLLM] Units written: {written}")
+    if skipped:
+        print(f"[TeachLLM] Units skipped (resume): {skipped}")
     if fallbacks:
         print(f"[TeachLLM] Fallback outputs: {fallbacks}")
     print(f"[TeachLLM] Output: {output_path.resolve()}")
