@@ -38,6 +38,37 @@ network actions through Access Guard.
 - python scripts/run_chappie.py --mode llm-pipeline --pipeline-source data/ --pipeline-auto-verify
 - python scripts/diagnostics.py
 
+## Onboarding quickstart (3 commands)
+- python -m venv .venv && source .venv/bin/activate
+- pip install -r requirements.txt
+- python scripts/diagnostics.py
+
+## Docs map (read order)
+- README.md (overview + main modes + examples)
+- CHAPPIE_LOGIC.md (architecture + pipeline logic)
+- BENUTZER_DOKUMENTATION.md (user flows)
+- ENTWICKLER_DOKUMENTATION.md (dev internals)
+- final_plan.md (roadmap + phase state)
+- Anmerkungen_des_Benutzers-erst-READ_ME.md-lesen.md (user priorities)
+- CONTEXT_CAPSULE.md / STATUS_AUDIT.md (latest snapshot + audit)
+
+## Large run checklist
+- Confirm free disk space; pipelines write to storage/pipelines/<run_id>/
+- Use --performance-preset max-performance for large media runs
+- Keep denylist up to date (scripts/build_media_denylist.py)
+- Monitor pipeline_summary.json + pipeline_events.jsonl for bottlenecks
+- Cleanup after big runs: python scripts/pipeline_cleanup.py --confirm --keep-last 2 --min-age-hours 24
+
+## Presets and refinement
+- Local refinement: scripts/run_refine_local.sh (Mistral 7B 4bit default)
+- Monitor refine progress: scripts/monitor_refine_progress.py
+- For full pipeline teaching, Ollama must be running; lite pipeline works offline
+
+## Troubleshooting quick hits
+- PDFs: ensure pdftotext is installed; missing => empty extracts
+- GPU: verify with nvidia-smi and scripts/diagnostics.py
+- Access Guard rekey after core module changes: CHAPPIE_ACCESS_REKEY=1
+
 ## Tests
 - pytest
 - python testsuite.py

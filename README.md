@@ -47,6 +47,16 @@ python scripts/run_chappie.py --mode cli
 
 In CLI, type `start` for the Windows-style start menu.
 
+## Documentation map
+
+- README.md: overview, modes, examples
+- CHAPPIE_LOGIC.md: architecture + pipeline logic
+- BENUTZER_DOKUMENTATION.md: user-facing guide
+- ENTWICKLER_DOKUMENTATION.md: developer internals
+- final_plan.md: roadmap + phases
+- Anmerkungen_des_Benutzers-erst-READ_ME.md-lesen.md: user priorities
+- CONTEXT_CAPSULE.md / STATUS_AUDIT.md: onboarding snapshot + audit status
+
 ## Main modes
 
 - CLI:
@@ -94,6 +104,13 @@ Outputs land in `storage/pipelines/<run_id>/`.
 - Lite mode: internal scripts only; no external data_curator required.
 - Full mode: uses `custom-llm-lab/data_curator` for deeper curation steps.
 - Pipeline builder + preflight help assemble and validate commands.
+
+## Presets and performance
+
+- Use `--performance-preset max-performance` for large media runs.
+- `--pipeline-progressive` keeps steps queued for throughput on long runs.
+- Refinement (offline): `scripts/run_refine_local.sh` (Mistral 7B 4bit default).
+- Refinement (API): `scripts/run_refine_codex_mini.sh` (requires API key).
 
 Examples:
 
@@ -199,9 +216,30 @@ python scripts/run_chappie.py --mode llm-pipeline \
   --pipeline-transcribe-pdf-images
 ```
 
+## Large run checklist
+
+- Confirm free disk space before starting.
+- Outputs live in `storage/pipelines/<run_id>/`.
+- Use `scripts/build_media_denylist.py` for corrupt media.
+- Monitor `pipeline_summary.json` and `pipeline_events.jsonl`.
+- Cleanup: `python scripts/pipeline_cleanup.py --confirm --keep-last 2 --min-age-hours 24`.
+
+## Troubleshooting quick hits
+
+- PDFs empty: ensure `pdftotext` is installed.
+- GPU idle: run `python scripts/diagnostics.py` and verify `nvidia-smi`.
+- Full pipeline teaching returns zero units: Ollama must be running.
+
 Performance preset:
 - `--pipeline-performance-preset auto` (auto switches large transcribe runs to per-file output).
 - `--pipeline-performance-large-threshold 200` overrides the record threshold.
+- Auto denylist (default on): `--pipeline-auto-deny` / disable with `--pipeline-no-auto-deny`.
+- Optional: `--pipeline-fast-transcribe-preextract` (parallel ffmpeg audio demux for fast transcribe).
+- Optional: `--pipeline-fast-transcribe-preextract-hwaccel cuda` for NVDEC when available.
+
+Teach-LLM refinement:
+- Strict excerpt quotes are enforced by default (`--pipeline-teach-llm-require-quote`).
+- Control retries with `--pipeline-teach-llm-max-retries 2` and quote length with `--pipeline-teach-llm-quote-min-words 4`.
 
 Download cap:
 - `--pipeline-download-max-bytes 0` disables the per-file cap (unlimited).
@@ -212,6 +250,29 @@ Pipeline status + resume:
 - `pipeline_status.json`: current step snapshot for live UI/status.
 - `pipeline_summary.json`: written on completion and on failure.
 - Auto-resume: if `--pipeline-run-id` points to an existing manifest, Chappie resumes unless `--pipeline-no-auto-resume` is set.
+
+## Performance benchmarking
+
+Run `scripts/pipeline_speed_benchmark.py` against a sizeable media set to confirm that the GPU keeps up:
+
+```bash
+python scripts/pipeline_speed_benchmark.py \
+  --transcribe-device cuda \
+  --allow-cpu \
+  --exclude-keywords "onlyfans,porn,sex,adult" \
+  --fast-preextract --fast-preextract-hwaccel cuda --fast-preextract-workers 2 \
+  --stop-after transcribe
+```
+
+The harness builds a ≥1 GiB allowlist (defaulting to `~/Downloads/test_daten_mix/`), applies `--pipeline-progressive`, `--pipeline-auto-deny`, `--pipeline-transcribe-auto-tune`, the `max-performance` preset, and (unless disabled) fast-transcribe pre-extraction, then logs the run to `storage/benchmarks/pipeline_speed.jsonl`. Use `--subset-size`, `--min-bytes`, or `--allowlist-file` to tune which media are exercised.
+
+After the benchmark, inspect `storage/pipelines/<run_id>/pipeline_summary.json` or feed it to the quick tuner:
+
+```bash
+python scripts/throughput_tuner.py --summary storage/pipelines/<run_id>/pipeline_summary.json
+```
+
+For proactive validation use `scripts/build_media_denylist.py --allowlist storage/bench_allowlist.txt` to detect missing or corrupt containers before kicking off a big run.
 
 ## GPU-first behavior
 

@@ -6,7 +6,8 @@ Purpose:
 
 Status (snapshot):
 - Chappie is in alpha; core features work, GPU pipeline runs are ongoing.
-- GPU is busy with a long full pipeline run; GPU tests are queued.
+- Local refinement runner is in use (transformers + Mistral 7B, 4bit).
+- Monitoring helpers exist for long refinement runs (see scripts/monitor_refine_progress.py).
 
 Project vision:
 - Chappie is a modular exo-skeleton for LLM work: harvest, curate, teach, and deploy.
@@ -35,6 +36,7 @@ LLM function development (current):
 - CLI mode: python scripts/run_chappie.py --mode llm-interface --llm-prompt "Status?"
 - Next steps: expand intent routing, RKC dictionary, teaching-units for Chappie itself,
   and optional hybrid LLM augmentation (guarded by Access Guard scopes).
+ - Local refinement runner: scripts/run_refine_local.sh (offline, transformers backend).
 
 Pipeline + builder:
 - Pipeline builder: scripts/pipeline_builder.py (templates + preflight)
@@ -66,6 +68,7 @@ Open tasks (GPU):
 - CUDA/NVML re-check after pipeline completes
 - GPU-only verification for pipeline steps (scan/transcribe/teach)
 - minimal GPU transcribe test
+ - validate long local refinement throughput and quality on larger batches
 
 Design principles:
 - GPU-first, no silent CPU fallback
