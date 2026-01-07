@@ -2034,12 +2034,32 @@ class DataCurationPipeline:
             self.outputs["train_chunks"] = str(output_dir)
         else:
             self.outputs["train_chunks"] = str(output_path)
-        if self.spec.chunk_engine:
-            args.extend(["--engine", self.spec.chunk_engine])
-        if self.spec.chunk_engine_bin:
-            args.extend(["--engine-bin", str(self.spec.chunk_engine_bin)])
+        engine = (self.spec.chunk_engine or "python").strip().lower()
+        bin_path = self.spec.chunk_engine_bin
+        if engine == "rust" and not bin_path:
+            candidate_bin = (
+                ROOT
+                / "rust_tools"
+                / "chappie_chunk_engine"
+                / "target"
+                / "release"
+                / "chappie_chunk_engine"
+            )
+            if candidate_bin.exists():
+                bin_path = candidate_bin
+        if engine == "rust":
+            tokenizer_json = self.spec.chunk_tokenizer_json
+            if not tokenizer_json or not Path(tokenizer_json).exists():
+                self.stats.setdefault("chunk_engine_fallback", []).append("tokenizer_missing")
+                engine = "python"
+            elif bin_path is None or not Path(bin_path).exists():
+                self.stats.setdefault("chunk_engine_fallback", []).append("binary_missing")
+                engine = "python"
+        args.extend(["--engine", engine])
+        if engine == "rust" and bin_path:
+            args.extend(["--engine-bin", str(bin_path)])
         env = None
-        if self.spec.chunk_tokenizer_json:
+        if engine == "rust" and self.spec.chunk_tokenizer_json:
             env = os.environ.copy()
             env["CHAPPIE_TOKENIZER_JSON"] = str(self.spec.chunk_tokenizer_json)
         self._run_script(script, extra_args=args, step_name="chunk", env=env)
@@ -2063,10 +2083,25 @@ class DataCurationPipeline:
             self.outputs["train_chunks_dedup"] = str(output_dir)
         else:
             self.outputs["train_chunks_dedup"] = str(output_path)
-        if self.spec.dedup_engine:
-            args.extend(["--engine", self.spec.dedup_engine])
-        if self.spec.dedup_engine_bin:
-            args.extend(["--engine-bin", str(self.spec.dedup_engine_bin)])
+        engine = (self.spec.dedup_engine or "python").strip().lower()
+        bin_path = self.spec.dedup_engine_bin
+        if engine == "rust" and not bin_path:
+            candidate_bin = (
+                ROOT
+                / "rust_tools"
+                / "chappie_dedup_engine"
+                / "target"
+                / "release"
+                / "chappie_dedup_engine"
+            )
+            if candidate_bin.exists():
+                bin_path = candidate_bin
+        if engine == "rust" and (bin_path is None or not Path(bin_path).exists()):
+            self.stats.setdefault("dedup_engine_fallback", []).append("binary_missing")
+            engine = "python"
+        args.extend(["--engine", engine])
+        if engine == "rust" and bin_path:
+            args.extend(["--engine-bin", str(bin_path)])
         self._run_script(script, extra_args=args, step_name="dedup")
         mirror_source = (
             self._train_chunks_dedup_output_dir()
