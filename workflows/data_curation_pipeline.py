@@ -1212,6 +1212,7 @@ class DataCurationPipeline:
         with human_log.open("a", encoding="utf-8") as handle:
             for line in lines:
                 handle.write(line + "\n")
+        self.outputs["human_log"] = str(human_log)
 
     def _resolve_retry_policy(self) -> Optional[Dict[str, Any]]:
         policy = getattr(self.error_reporter, "policy", None)
@@ -2264,6 +2265,7 @@ class DataCurationPipeline:
         }
         path = self._extract_marker_path()
         path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+        self.outputs["extract_marker"] = str(path)
 
     def _transcribe_marker_path(self) -> Path:
         return self.workspace / "transcribe.done"
