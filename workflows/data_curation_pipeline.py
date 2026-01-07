@@ -4978,7 +4978,6 @@ class DataCurationPipeline:
             "classify": [self.workspace / "classified.jsonl"],
             "verify": [self.workspace / "classified_verified.jsonl"],
             "build": [self.workspace / "train_candidates.jsonl"],
-            "teach": [self.workspace / "teaching_units.jsonl"],
             "init_db": [self.workspace / "data_curator.db"],
             "ingest_units": [self._ingest_marker_path()],
             "export_ready": [self.workspace / "training_ready_units.jsonl"],
@@ -4990,6 +4989,11 @@ class DataCurationPipeline:
             "wrap": [self.workspace / "training_mistral_instruct.jsonl"],
             "train": [self._resolve_training_output_dir()],
         }
+        if step == "teach":
+            outputs = [self.workspace / "teaching_units.jsonl"]
+            if self.spec.teach_llm_enabled:
+                outputs.append(self.workspace / "teaching_units_refined.jsonl")
+            return outputs
         return mapping.get(step, [])
 
     def _resolve_training_output_dir(self) -> Path:
