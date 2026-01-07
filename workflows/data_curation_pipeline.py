@@ -1111,6 +1111,35 @@ class DataCurationPipeline:
             names.append("gpu")
         return names
 
+    def _ensure_rust_binary(
+        self,
+        *,
+        name: str,
+        crate_dir: Path,
+        binary_name: str,
+    ) -> Optional[Path]:
+        target = crate_dir / "target" / "release" / binary_name
+        if target.exists():
+            return target
+        cargo = shutil.which("cargo")
+        if not cargo or not crate_dir.exists():
+            return None
+        print(
+            f"[Pipeline] Rust engine '{name}' binary missing; building with cargo, please wait...",
+            file=sys.stderr,
+        )
+        try:
+            subprocess.run(
+                [cargo, "build", "--release"],
+                cwd=str(crate_dir),
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except Exception:
+            return None
+        return target if target.exists() else None
+
     def _acquire_locks(self) -> None:
         if not self.spec.locks_enabled:
             self.stats["locks"] = {"enabled": False}
@@ -2037,16 +2066,12 @@ class DataCurationPipeline:
         engine = (self.spec.chunk_engine or "python").strip().lower()
         bin_path = self.spec.chunk_engine_bin
         if engine == "rust" and not bin_path:
-            candidate_bin = (
-                ROOT
-                / "rust_tools"
-                / "chappie_chunk_engine"
-                / "target"
-                / "release"
-                / "chappie_chunk_engine"
+            crate_dir = ROOT / "rust_tools" / "chappie_chunk_engine"
+            bin_path = self._ensure_rust_binary(
+                name="chunk",
+                crate_dir=crate_dir,
+                binary_name="chappie_chunk_engine",
             )
-            if candidate_bin.exists():
-                bin_path = candidate_bin
         if engine == "rust":
             tokenizer_json = self.spec.chunk_tokenizer_json
             if not tokenizer_json or not Path(tokenizer_json).exists():
@@ -2090,16 +2115,12 @@ class DataCurationPipeline:
         engine = (self.spec.dedup_engine or "python").strip().lower()
         bin_path = self.spec.dedup_engine_bin
         if engine == "rust" and not bin_path:
-            candidate_bin = (
-                ROOT
-                / "rust_tools"
-                / "chappie_dedup_engine"
-                / "target"
-                / "release"
-                / "chappie_dedup_engine"
+            crate_dir = ROOT / "rust_tools" / "chappie_dedup_engine"
+            bin_path = self._ensure_rust_binary(
+                name="dedup",
+                crate_dir=crate_dir,
+                binary_name="chappie_dedup_engine",
             )
-            if candidate_bin.exists():
-                bin_path = candidate_bin
         if engine == "rust" and (bin_path is None or not Path(bin_path).exists()):
             self.stats.setdefault("dedup_engine_fallback", []).append("binary_missing")
             engine = "python"
