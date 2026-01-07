@@ -2068,6 +2068,10 @@ class DataCurationPipeline:
         )
         if mirror_source.exists():
             self._mirror_parquet(mirror_source, "train_chunks")
+        output_target = (
+            self._train_chunks_output_dir() if output_mode == "per-file" else self._train_chunks_output_file()
+        )
+        self._write_chunk_marker(output_mode=output_mode, output=output_target)
 
     def step_dedup(self) -> None:
         script = self._script_path("deduplicate_chunks.py")
@@ -2110,6 +2114,12 @@ class DataCurationPipeline:
         )
         if mirror_source.exists():
             self._mirror_parquet(mirror_source, "train_chunks_dedup")
+        output_target = (
+            self._train_chunks_dedup_output_dir()
+            if output_mode == "per-file"
+            else self._train_chunks_dedup_output_file()
+        )
+        self._write_dedup_marker(output_mode=output_mode, output=output_target)
 
     def step_teach(self) -> None:
         output_path = self.workspace / "teaching_units.jsonl"
@@ -2312,6 +2322,32 @@ class DataCurationPipeline:
         path = self._extract_marker_path()
         path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
         self.outputs["extract_marker"] = str(path)
+
+    def _chunk_marker_path(self) -> Path:
+        return self.workspace / "chunk.done"
+
+    def _write_chunk_marker(self, *, output_mode: str, output: Path) -> None:
+        payload = {
+            "output_mode": output_mode,
+            "output": str(output),
+            "completed_at": _now_iso(),
+        }
+        path = self._chunk_marker_path()
+        path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+        self.outputs["chunk_marker"] = str(path)
+
+    def _dedup_marker_path(self) -> Path:
+        return self.workspace / "dedup.done"
+
+    def _write_dedup_marker(self, *, output_mode: str, output: Path) -> None:
+        payload = {
+            "output_mode": output_mode,
+            "output": str(output),
+            "completed_at": _now_iso(),
+        }
+        path = self._dedup_marker_path()
+        path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+        self.outputs["dedup_marker"] = str(path)
 
     def _transcribe_marker_path(self) -> Path:
         return self.workspace / "transcribe.done"
@@ -5068,23 +5104,23 @@ class DataCurationPipeline:
             if candidate:
                 path = Path(candidate)
                 if path.exists() or path.is_dir():
-                    return [path]
+                    return [path, self._chunk_marker_path()]
             input_path = Path(self.outputs.get("extracted_text", str(self._extracted_output_file())))
             mode = self._resolve_jsonl_output_mode(input_path)
             if mode == "per-file":
-                return [self._train_chunks_output_dir()]
-            return [self._train_chunks_output_file()]
+                return [self._train_chunks_output_dir(), self._chunk_marker_path()]
+            return [self._train_chunks_output_file(), self._chunk_marker_path()]
         if step == "dedup":
             candidate = self.outputs.get("train_chunks_dedup")
             if candidate:
                 path = Path(candidate)
                 if path.exists() or path.is_dir():
-                    return [path]
+                    return [path, self._dedup_marker_path()]
             input_path = Path(self.outputs.get("train_chunks", str(self._train_chunks_output_file())))
             mode = self._resolve_jsonl_output_mode(input_path)
             if mode == "per-file":
-                return [self._train_chunks_dedup_output_dir()]
-            return [self._train_chunks_dedup_output_file()]
+                return [self._train_chunks_dedup_output_dir(), self._dedup_marker_path()]
+            return [self._train_chunks_dedup_output_file(), self._dedup_marker_path()]
         mapping = {
             "search": [self.workspace / "search_results.json"],
             "download": [self.workspace / "download_manifest.json"],

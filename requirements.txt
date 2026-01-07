@@ -17,5 +17,8 @@ vosk>=0.3.45
 # Optional: external curator (custom-llm-lab) database
 duckdb>=1.4.0
 
+# Optional: rust chunk/dedup engines (binaries built via cargo)
+# See rust_tools/chappie_chunk_engine and rust_tools/chappie_dedup_engine (produce release binaries).
+
 # Testing (nur für Entwicklung, nicht zur Laufzeit notwendig)
 pytest>=7.4
