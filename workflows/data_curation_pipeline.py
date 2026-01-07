@@ -1191,6 +1191,7 @@ class DataCurationPipeline:
         self._lock_handles = []
         self.stats["locks"] = {
             "enabled": bool(self.spec.locks_enabled),
+            "names": released,
             "released": True,
             "released_at": _now_iso(),
         }
