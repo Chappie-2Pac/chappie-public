@@ -1062,7 +1062,11 @@ class DataCurationPipeline:
                 "detail": "async",
             }
         )
-        self._checkpoint_manifest(state="running")
+        if event.get("event") in {"pipeline_start", "step_start", "step_end", "step_skip", "step_retry"}:
+            try:
+                self._checkpoint_manifest(state="running")
+            except Exception as exc:
+                self.stats.setdefault("manifest_checkpoint_errors", []).append(str(exc))
         self._async_steps.pop(step, None)
 
     def _effective_download_max_bytes(self) -> Optional[int]:
@@ -1178,6 +1182,11 @@ class DataCurationPipeline:
         for handle in self._lock_handles:
             registry.release(handle)
         self._lock_handles = []
+        self.stats["locks"] = {
+            "enabled": bool(self.spec.locks_enabled),
+            "released": True,
+            "released_at": _now_iso(),
+        }
 
     def _append_event(self, payload: Dict[str, Any]) -> None:
         event = dict(payload)
@@ -1192,6 +1201,7 @@ class DataCurationPipeline:
                 self.spec.event_callback(dict(event))
             except Exception as exc:
                 self.stats.setdefault("event_callback_errors", []).append(str(exc))
+        self._checkpoint_manifest(state="running")
 
     def _append_human_log(self, event: Dict[str, Any]) -> None:
         label = event.get("event")
