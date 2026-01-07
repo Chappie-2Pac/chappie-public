@@ -819,6 +819,7 @@ def ocr_pdf_tesseract(
     lang: str,
     *,
     force_ocr: bool = False,
+    extra_args: Optional[List[str]] = None,
 ) -> tuple[Optional[str], bool]:
     ocrmypdf = shutil.which("ocrmypdf")
     if not ocrmypdf:
@@ -834,9 +835,15 @@ def ocr_pdf_tesseract(
             str(sidecar),
             "--language",
             lang,
+        ]
+        if extra_args:
+            cmd.extend(extra_args)
+        cmd.extend(
+            [
             str(path),
             str(out_pdf),
-        ]
+            ]
+        )
         try:
             subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except subprocess.CalledProcessError:
@@ -904,6 +911,89 @@ def _map_easyocr_langs(raw: str) -> list[str]:
         elif len(key) >= 2:
             langs.append(key[:2])
     return sorted(set(langs)) or ["en"]
+
+
+def _alpha_ratio(text: Optional[str]) -> float:
+    if not text:
+        return 0.0
+    alpha = sum(1 for ch in text if ch.isalpha())
+    total = max(1, len(text))
+    return alpha / total
+
+
+def _detect_lang(text: Optional[str]) -> Optional[str]:
+    if not text:
+        return None
+    try:
+        from langdetect import detect  # type: ignore
+    except Exception:
+        return None
+    try:
+        return detect(text)
+    except Exception:
+        return None
+
+
+def _map_tesseract_lang(code: Optional[str]) -> Optional[str]:
+    if not code:
+        return None
+    mapping = {
+        "en": "eng",
+        "de": "deu",
+        "fr": "fra",
+        "es": "spa",
+        "it": "ita",
+        "pt": "por",
+        "nl": "nld",
+        "pl": "pol",
+        "cs": "ces",
+        "da": "dan",
+        "fi": "fin",
+        "sv": "swe",
+        "no": "nor",
+        "tr": "tur",
+        "ru": "rus",
+        "uk": "ukr",
+        "ja": "jpn",
+        "ko": "kor",
+        "zh": "chi_sim",
+    }
+    return mapping.get(code.lower(), None)
+
+
+_LIGATURE_MAP = {
+    "ﬀ": "ff",
+    "ﬁ": "fi",
+    "ﬂ": "fl",
+    "ﬃ": "ffi",
+    "ﬄ": "ffl",
+    "ﬅ": "ft",
+    "ﬆ": "st",
+}
+
+
+def _is_private_use(char: str) -> bool:
+    code = ord(char)
+    return (
+        0xE000 <= code <= 0xF8FF
+        or 0xF0000 <= code <= 0xFFFFD
+        or 0x100000 <= code <= 0x10FFFD
+    )
+
+
+def normalize_pdf_text(text: Optional[str]) -> Optional[str]:
+    if not text:
+        return text
+    if not any(ch in text for ch in _LIGATURE_MAP) and not any(_is_private_use(ch) for ch in text):
+        return text
+    output: List[str] = []
+    for ch in text:
+        if _is_private_use(ch):
+            output.append(" ")
+            continue
+        output.append(_LIGATURE_MAP.get(ch, ch))
+    cleaned = "".join(output)
+    return cleaned
 
 
 def ocr_pdf_easyocr(path: Path, lang: str, use_gpu: bool) -> Optional[str]:
@@ -1559,8 +1649,15 @@ def main() -> None:
                     text = native_text
                     if native_text:
                         entry_type = "pdf_text"
-                    should_ocr = args.ocr_pdf and native_len < 200
+                    alpha_ratio = _alpha_ratio(native_text)
+                    should_ocr = args.ocr_pdf and (native_len < 200 or alpha_ratio < 0.2)
                     if should_ocr:
+                        detected = _detect_lang(native_text)
+                        tess_lang = _map_tesseract_lang(detected)
+                        ocr_lang = args.ocr_lang
+                        if tess_lang and tess_lang not in ocr_lang.split("+"):
+                            ocr_lang = f"{tess_lang}+{ocr_lang}"
+                        ocr_args = ["--deskew", "--rotate-pages", "--clean-final"]
                         if args.ocr_engine == "easyocr":
                             ocr_text = ocr_pdf_easyocr(
                                 path, args.ocr_lang, use_gpu=args.device != "cpu"
@@ -1570,17 +1667,25 @@ def main() -> None:
                                 entry_type = "ocr_pdf_easyocr"
                                 engine = "easyocr"
                         else:
-                            ocr_text, ocr_skipped = ocr_pdf_tesseract(path, args.ocr_lang)
+                            ocr_text, ocr_skipped = ocr_pdf_tesseract(
+                                path, ocr_lang, extra_args=ocr_args
+                            )
                             if ocr_text and len(ocr_text) >= native_len:
                                 text = ocr_text
                                 entry_type = "ocr_pdf"
                                 engine = "tesseract"
                     if text is None and ocr_skipped and args.ocr_engine != "easyocr":
-                        text, _ = ocr_pdf_tesseract(path, args.ocr_lang, force_ocr=True)
+                        text, _ = ocr_pdf_tesseract(
+                            path,
+                            args.ocr_lang,
+                            force_ocr=True,
+                            extra_args=["--deskew", "--rotate-pages", "--clean-final"],
+                        )
                         entry_type = "ocr_pdf_force" if text else entry_type
                     if text is None and native_text:
                         text = native_text
                         entry_type = "pdf_text"
+                    text = normalize_pdf_text(text)
                     if args.pdf_images and pdf_images_root:
                         try:
                             images = _extract_pdf_images(path, pdf_images_root)
