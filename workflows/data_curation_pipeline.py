@@ -1517,6 +1517,7 @@ class DataCurationPipeline:
             "last_step": self.stats.get("last_step"),
             "last_step_index": self.stats.get("last_step_index"),
             "resume_requested": bool(self.spec.resume),
+            "locks": self.stats.get("locks"),
         }
         if self._steps_requested:
             payload["steps_requested"] = list(self._steps_requested)
