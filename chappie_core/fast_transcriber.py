@@ -337,6 +337,31 @@ def _sanitize_filename(value: str) -> str:
     return cleaned or "record"
 
 
+def _safe_path_part(value: str) -> str:
+    safe = "".join(ch if (ch.isalnum() or ch in {"-", "_", "."}) else "_" for ch in value).strip("_")
+    return safe or "part"
+
+
+def _build_output_path(
+    *,
+    output_dir: Path,
+    source_path: Path,
+    common_root: Optional[Path],
+) -> Path:
+    rel: Optional[Path] = None
+    if common_root:
+        try:
+            rel = source_path.resolve().relative_to(common_root)
+        except Exception:
+            rel = None
+    if rel:
+        parent_parts = [_safe_path_part(part) for part in rel.parent.parts if part not in {"", os.sep}]
+        stem = _safe_path_part(rel.stem or source_path.stem or source_path.name)
+        target_dir = output_dir.joinpath(*parent_parts) if parent_parts else output_dir
+        return target_dir / f"{stem}.jsonl"
+    return output_dir / f"{_sanitize_filename(source_path.stem)}.jsonl"
+
+
 def _should_deny(path: Path, deny_keywords: Sequence[str]) -> bool:
     if not deny_keywords:
         return False
@@ -418,12 +443,22 @@ def transcribe_candidates(
     hwaccel_available = False
     preextract_cache_dir: Optional[Path] = None
     candidate_list = list(candidates)
+    common_root: Optional[Path] = None
+    if candidate_list:
+        try:
+            common_root = Path(os.path.commonpath([str(path.resolve()) for path in candidate_list]))
+        except Exception:
+            common_root = None
     if output_mode == "per-file" and output_dir:
         output_dir.mkdir(parents=True, exist_ok=True)
         if skip_existing:
             filtered: List[Path] = []
             for path in candidate_list:
-                target = output_dir / f"{_sanitize_filename(path.stem)}.jsonl"
+                target = _build_output_path(
+                    output_dir=output_dir,
+                    source_path=path,
+                    common_root=common_root,
+                )
                 try:
                     if target.exists() and target.stat().st_size > 0:
                         existing_skipped += 1
@@ -548,7 +583,12 @@ def transcribe_candidates(
                 detected_language=detected_language,
             )
             if output_mode == "per-file" and output_dir:
-                target = output_dir / f"{_sanitize_filename(path.stem)}.jsonl"
+                target = _build_output_path(
+                    output_dir=output_dir,
+                    source_path=path,
+                    common_root=common_root,
+                )
+                target.parent.mkdir(parents=True, exist_ok=True)
                 with target.open("w", encoding="utf-8") as handle:
                     handle.write(json.dumps(record, ensure_ascii=False) + "\n")
             elif single_handle:

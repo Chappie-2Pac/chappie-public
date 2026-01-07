@@ -12,6 +12,7 @@ Review pipeline behavior and errors for clean, deterministic teaching-unit gener
 - Teach-LLM memory management: `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` is set for transformers (see `scripts/refine_teaching_units.py`).
 - OCR: Tesseract OCR now reads text from the OCR PDF and strips `[OCR skipped ...]` lines; force OCR still happens when only skipped pages exist (see `scripts/transcribe_media.py`).
 - Fast transcribe is now limited to audio/video inputs only; PDFs and text bypass pre-extract and go through the standard transcribe script (see `workflows/data_curation_pipeline.py`).
+- Per-file transcribed outputs preserve source folder structure when possible (common-root relative paths), in both fast and standard transcribe paths.
 - Auto-denylist uses the filtered scan index when filters are active (so `video_allowlist.txt` reflects deny patterns).
 - Default denylist file support added via pipeline defaults and example settings.
 - Fast-transcribe deny keywords expanded (includes teen/teenager).
@@ -62,4 +63,3 @@ python scripts/monitor_refine_progress.py \
 - `chappie_core/settings_store.py`
 - `storage/settings.example.json`
 - docs updates in `BENUTZER_DOKUMENTATION.md`, `ENTWICKLER_DOKUMENTATION.md`, `interfaces/help_content.py`
-

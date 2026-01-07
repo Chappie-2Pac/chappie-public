@@ -1167,6 +1167,61 @@ def _safe_output_name(path: Path) -> str:
     return f"{safe}_{digest}.jsonl"
 
 
+def _safe_path_part(value: str) -> str:
+    safe = "".join(ch if (ch.isalnum() or ch in {"-", "_", "."}) else "_" for ch in value).strip("_")
+    return safe or "part"
+
+
+def _compute_common_root(input_path: Path) -> Optional[Path]:
+    common: Optional[str] = None
+    with input_path.open("r", encoding="utf-8", errors="ignore") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                entry = json.loads(line)
+            except Exception:
+                continue
+            path_value = entry.get("path") or entry.get("source_path") or entry.get("name")
+            if not path_value:
+                continue
+            path = Path(str(path_value)).expanduser()
+            if not path.is_absolute():
+                path = (input_path.parent / path).resolve()
+            try:
+                path_str = str(path.resolve())
+            except Exception:
+                path_str = str(path)
+            common = path_str if common is None else os.path.commonpath([common, path_str])
+    if not common:
+        return None
+    return Path(common)
+
+
+def _per_file_output_path(
+    *,
+    output_dir: Path,
+    source_path: Path,
+    relative_path: Optional[str],
+    common_root: Optional[Path],
+) -> Path:
+    rel: Optional[Path] = None
+    if relative_path:
+        rel = Path(relative_path)
+    elif common_root:
+        try:
+            rel = source_path.resolve().relative_to(common_root)
+        except Exception:
+            rel = None
+    if rel:
+        parent_parts = [_safe_path_part(part) for part in rel.parent.parts if part not in {"", os.sep}]
+        stem = _safe_path_part(rel.stem or source_path.stem or source_path.name)
+        target_dir = output_dir.joinpath(*parent_parts) if parent_parts else output_dir
+        return target_dir / f"{stem}.jsonl"
+    return output_dir / _safe_output_name(source_path)
+
+
 def _split_text(text: str, max_chars: int) -> List[str]:
     if max_chars <= 0 or len(text) <= max_chars:
         return [text]
@@ -1202,12 +1257,14 @@ def main() -> None:
 
     output_mode = args.output_mode
     output_dir: Optional[Path] = None
+    common_root: Optional[Path] = None
     if output_mode == "per-file":
         if args.output_dir:
             output_dir = Path(args.output_dir).expanduser()
         else:
             output_dir = output_path.parent / "transcribed_text"
         output_dir.mkdir(parents=True, exist_ok=True)
+        common_root = _compute_common_root(input_path)
 
     processed_paths = set()
     if output_mode == "single" and args.resume and output_path.exists():
@@ -1387,7 +1444,13 @@ def main() -> None:
 
             per_file_path: Optional[Path] = None
             if output_mode == "per-file" and output_dir:
-                per_file_path = output_dir / _safe_output_name(path)
+                relative_path = item.get("relative_path")
+                per_file_path = _per_file_output_path(
+                    output_dir=output_dir,
+                    source_path=path,
+                    relative_path=str(relative_path) if relative_path else None,
+                    common_root=common_root,
+                )
                 if args.resume and per_file_path.exists():
                     continue
 
@@ -1491,23 +1554,33 @@ def main() -> None:
                     entry_type = "audio"
                 elif ext in PDF_EXT:
                     ocr_skipped = False
-                    if args.ocr_pdf:
+                    native_text = extract_pdf_text(path)
+                    native_len = len(native_text or "")
+                    text = native_text
+                    if native_text:
+                        entry_type = "pdf_text"
+                    should_ocr = args.ocr_pdf and native_len < 200
+                    if should_ocr:
                         if args.ocr_engine == "easyocr":
-                            text = ocr_pdf_easyocr(
+                            ocr_text = ocr_pdf_easyocr(
                                 path, args.ocr_lang, use_gpu=args.device != "cpu"
                             )
-                            entry_type = "ocr_pdf_easyocr"
-                            engine = "easyocr"
+                            if ocr_text and len(ocr_text) >= native_len:
+                                text = ocr_text
+                                entry_type = "ocr_pdf_easyocr"
+                                engine = "easyocr"
                         else:
-                            text, ocr_skipped = ocr_pdf_tesseract(path, args.ocr_lang)
-                            entry_type = "ocr_pdf"
-                            engine = "tesseract"
-                    if text is None:
-                        text = extract_pdf_text(path)
-                        entry_type = "pdf_text" if text else entry_type
+                            ocr_text, ocr_skipped = ocr_pdf_tesseract(path, args.ocr_lang)
+                            if ocr_text and len(ocr_text) >= native_len:
+                                text = ocr_text
+                                entry_type = "ocr_pdf"
+                                engine = "tesseract"
                     if text is None and ocr_skipped and args.ocr_engine != "easyocr":
                         text, _ = ocr_pdf_tesseract(path, args.ocr_lang, force_ocr=True)
                         entry_type = "ocr_pdf_force" if text else entry_type
+                    if text is None and native_text:
+                        text = native_text
+                        entry_type = "pdf_text"
                     if args.pdf_images and pdf_images_root:
                         try:
                             images = _extract_pdf_images(path, pdf_images_root)
