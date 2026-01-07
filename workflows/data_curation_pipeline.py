@@ -1536,7 +1536,28 @@ class DataCurationPipeline:
             summary["error_detail"] = error_detail
         summary_path = self.workspace / "pipeline_summary.json"
         summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        self._write_session_state(state=state)
         return summary_path
+
+    def _write_session_state(self, *, state: str) -> Optional[Path]:
+        payload = {
+            "run_id": self.run_id,
+            "state": state,
+            "steps_requested": list(self._steps_requested),
+            "steps_run": list(self.steps_run),
+            "steps_skipped": list(self.steps_skipped),
+            "last_step": self.stats.get("last_step"),
+            "last_step_index": self.stats.get("last_step_index"),
+            "resume": {
+                "requested": bool(self.spec.resume),
+                "auto": bool(self.stats.get("resume_auto")),
+            },
+            "current_step_status": self.stats.get("step_status", {}),
+        }
+        state_path = self.workspace / "session_state.json"
+        state_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        self.outputs["session_state"] = str(state_path)
+        return state_path
 
     def _load_manifest(self) -> None:
         if not self.manifest_path.exists():
