@@ -49,7 +49,7 @@
 
 ### Phase A (Alpha-Exit)
 - A1 Pipeline Reliability
-  - A1.1 Step-Idempotenz + Locking konsolidieren (parallel safe; partial: Teach-LLM resume skip + teach output checks + extract/chunk/dedup/teach markers + lock release status + manifest checkpoint on events).
+  - A1.1 Step-Idempotenz + Locking konsolidieren (parallel safe; partial: Teach-LLM resume skip + teach output checks + extract/build/chunk/dedup/teach markers + lock release status + manifest checkpoint on events).
   - ~~A1.2 Resume-Status in Pipeline-Summary + session_state.~~ (done: `pipeline_summary.json` + `session_state.json`)
   - A1.3 Auto-Verify + GPU-first Gate (CPU nur mit --allow-cpu; partial: auto_verify defaults wired).
 - A2 Security Gates

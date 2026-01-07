@@ -1201,7 +1201,11 @@ class DataCurationPipeline:
                 self.spec.event_callback(dict(event))
             except Exception as exc:
                 self.stats.setdefault("event_callback_errors", []).append(str(exc))
-        self._checkpoint_manifest(state="running")
+        if event.get("event") in {"pipeline_start", "step_start", "step_end", "step_skip", "step_retry"}:
+            try:
+                self._checkpoint_manifest(state="running")
+            except Exception as exc:
+                self.stats.setdefault("manifest_checkpoint_errors", []).append(str(exc))
 
     def _append_human_log(self, event: Dict[str, Any]) -> None:
         label = event.get("event")
@@ -2032,6 +2036,7 @@ class DataCurationPipeline:
     def step_build(self) -> None:
         self._run_script(self._script_path("build_training_set.py"), step_name="build")
         self.outputs["train_candidates"] = str(self.workspace / "train_candidates.jsonl")
+        self._write_build_marker(output=self.workspace / "train_candidates.jsonl")
 
     def step_extract(self) -> None:
         script = self._script_path("extract_content.py")
@@ -2362,6 +2367,18 @@ class DataCurationPipeline:
         path = self._extract_marker_path()
         path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
         self.outputs["extract_marker"] = str(path)
+
+    def _build_marker_path(self) -> Path:
+        return self.workspace / "build.done"
+
+    def _write_build_marker(self, *, output: Path) -> None:
+        payload = {
+            "output": str(output),
+            "completed_at": _now_iso(),
+        }
+        path = self._build_marker_path()
+        path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+        self.outputs["build_marker"] = str(path)
 
     def _chunk_marker_path(self) -> Path:
         return self.workspace / "chunk.done"
@@ -5180,7 +5197,7 @@ class DataCurationPipeline:
             "manifest": [self.workspace / "dataset_manifest.json"],
             "classify": [self.workspace / "classified.jsonl"],
             "verify": [self.workspace / "classified_verified.jsonl"],
-            "build": [self.workspace / "train_candidates.jsonl"],
+            "build": [self.workspace / "train_candidates.jsonl", self._build_marker_path()],
             "init_db": [self.workspace / "data_curator.db"],
             "ingest_units": [self._ingest_marker_path()],
             "export_ready": [self.workspace / "training_ready_units.jsonl"],
