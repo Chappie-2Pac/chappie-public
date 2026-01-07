@@ -2515,6 +2515,10 @@ def _apply_pipeline_defaults(
         cache_dir = str(defaults.get("download_cache_dir", "") or "").strip()
         if cache_dir:
             args.pipeline_download_cache_dir = cache_dir
+    if force or not args.pipeline_auto_verify:
+        auto_verify = defaults.get("auto_verify")
+        if isinstance(auto_verify, bool):
+            args.pipeline_auto_verify = auto_verify
     if force or not args.pipeline_allow_file:
         allow_file = str(defaults.get("allowlist_file", "") or "").strip()
         if allow_file:

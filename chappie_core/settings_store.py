@@ -73,6 +73,7 @@ PIPELINE_DEFAULTS: Dict[str, Any] = {
     "performance_large_run_threshold": 200,
     "progressive_enabled": True,
     "auto_denylist": True,
+    "auto_verify": False,
     "quality": False,
     "quality_min_chars": 200,
     "quality_max_chars": 4000,

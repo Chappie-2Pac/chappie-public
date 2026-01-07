@@ -245,6 +245,7 @@
     "performance_large_run_threshold": 200,
     "progressive_enabled": true,
     "auto_denylist": true,
+    "auto_verify": false,
     "quality": false,
     "quality_keywords_from_dataset": true,
     "quality_keyword_field": "keywords",
