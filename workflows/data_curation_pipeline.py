@@ -1174,11 +1174,18 @@ class DataCurationPipeline:
             "wait_seconds": wait_seconds,
             "stale_seconds": self.spec.lock_stale_seconds,
         }
+        self._append_event(
+            {
+                "event": "lock_acquire",
+                "locks": names,
+            }
+        )
 
     def _release_locks(self) -> None:
         if not self._lock_handles:
             return
         registry = LockRegistry(Path("storage") / "locks")
+        released = [handle.name for handle in self._lock_handles]
         for handle in self._lock_handles:
             registry.release(handle)
         self._lock_handles = []
@@ -1187,6 +1194,12 @@ class DataCurationPipeline:
             "released": True,
             "released_at": _now_iso(),
         }
+        self._append_event(
+            {
+                "event": "lock_release",
+                "locks": released,
+            }
+        )
 
     def _append_event(self, payload: Dict[str, Any]) -> None:
         event = dict(payload)
@@ -1264,6 +1277,12 @@ class DataCurationPipeline:
             step = event.get("step") or "-"
             idx = event.get("step_index") or "-"
             lines.append(f"{timestamp} STEP PARALLEL {step} ({idx})")
+        elif label == "lock_acquire":
+            locks = event.get("locks") or []
+            lines.append(f"{timestamp} LOCK ACQUIRE count={len(locks)}")
+        elif label == "lock_release":
+            locks = event.get("locks") or []
+            lines.append(f"{timestamp} LOCK RELEASE count={len(locks)}")
         if not lines:
             return
         human_log = self.workspace / "human_log.txt"
