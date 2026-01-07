@@ -1279,10 +1279,16 @@ class DataCurationPipeline:
             lines.append(f"{timestamp} STEP PARALLEL {step} ({idx})")
         elif label == "lock_acquire":
             locks = event.get("locks") or []
-            lines.append(f"{timestamp} LOCK ACQUIRE count={len(locks)}")
+            preview = ",".join(str(name) for name in locks[:5])
+            suffix = f" (+{len(locks) - 5} more)" if len(locks) > 5 else ""
+            detail = f" locks={preview}{suffix}" if locks else ""
+            lines.append(f"{timestamp} LOCK ACQUIRE count={len(locks)}{detail}")
         elif label == "lock_release":
             locks = event.get("locks") or []
-            lines.append(f"{timestamp} LOCK RELEASE count={len(locks)}")
+            preview = ",".join(str(name) for name in locks[:5])
+            suffix = f" (+{len(locks) - 5} more)" if len(locks) > 5 else ""
+            detail = f" locks={preview}{suffix}" if locks else ""
+            lines.append(f"{timestamp} LOCK RELEASE count={len(locks)}{detail}")
         if not lines:
             return
         human_log = self.workspace / "human_log.txt"
