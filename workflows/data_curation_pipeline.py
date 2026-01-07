@@ -2217,6 +2217,10 @@ class DataCurationPipeline:
                 self._run_teach_llm(input_path=output_path, output_path=refined_path)
                 if refined_path.exists():
                     self.outputs["teaching_units_refined"] = str(refined_path)
+        teach_outputs = [output_path]
+        if self.spec.teach_llm_enabled:
+            teach_outputs.append(self.workspace / "teaching_units_refined.jsonl")
+        self._write_teach_marker(outputs=teach_outputs)
 
     def step_init_db(self) -> None:
         self._run_script(self._script_path("init_db.py"), step_name="init_db")
@@ -2369,6 +2373,18 @@ class DataCurationPipeline:
         path = self._dedup_marker_path()
         path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
         self.outputs["dedup_marker"] = str(path)
+
+    def _teach_marker_path(self) -> Path:
+        return self.workspace / "teach.done"
+
+    def _write_teach_marker(self, *, outputs: List[Path]) -> None:
+        payload = {
+            "outputs": [str(path) for path in outputs],
+            "completed_at": _now_iso(),
+        }
+        path = self._teach_marker_path()
+        path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+        self.outputs["teach_marker"] = str(path)
 
     def _transcribe_marker_path(self) -> Path:
         return self.workspace / "transcribe.done"
@@ -5162,7 +5178,7 @@ class DataCurationPipeline:
             "train": [self._resolve_training_output_dir()],
         }
         if step == "teach":
-            outputs = [self.workspace / "teaching_units.jsonl"]
+            outputs = [self.workspace / "teaching_units.jsonl", self._teach_marker_path()]
             if self.spec.teach_llm_enabled:
                 outputs.append(self.workspace / "teaching_units_refined.jsonl")
             return outputs
