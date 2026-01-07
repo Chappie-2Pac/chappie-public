@@ -49,8 +49,8 @@
 
 ### Phase A (Alpha-Exit)
 - A1 Pipeline Reliability
-  - A1.1 Step-Idempotenz + Locking konsolidieren (parallel safe).
-  - A1.2 Resume-Status in Pipeline-Summary + session_state.
+  - A1.1 Step-Idempotenz + Locking konsolidieren (parallel safe; partial: Teach-LLM resume skip).
+  - ~~A1.2 Resume-Status in Pipeline-Summary + session_state.~~ (done: `pipeline_summary.json` + `session_state.json`)
   - A1.3 Auto-Verify + GPU-first Gate (CPU nur mit --allow-cpu).
 - A2 Security Gates
   - A2.1 Access Guard Coverage fuer alle Netzwerkpfade (fetch/pipeline/hub/qbt-cli).
@@ -59,7 +59,7 @@
 - A3 Observability + Recovery
   - A3.1 Fatal-Error-Policy (retry, backoff, GPU-overload handling).
   - A3.2 Human-Log + Event-Log konsistent (Pipeline/Workflow/Hub).
-  - A3.3 Step-Durations + Status-Snapshots (Debug-Overlap in Pipelines).
+  - ~~A3.3 Step-Durations + Status-Snapshots (Debug-Overlap in Pipelines).~~ (done: step snapshots + durations in summary)
 - A4 Deterministisches LLM-Interface
   - A4.1 KB-Profil Auswahl (docs vs code) per setting/context.
   - A4.2 KB-Refresh Task + Verifikation (todo runner).

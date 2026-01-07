@@ -2079,9 +2079,12 @@ class DataCurationPipeline:
 
         if output_path.exists() and self.spec.teach_llm_enabled:
             refined_path = self.workspace / "teaching_units_refined.jsonl"
-            self._run_teach_llm(input_path=output_path, output_path=refined_path)
-            if refined_path.exists():
+            if self.spec.resume and refined_path.exists() and self._count_jsonl(refined_path) > 0:
                 self.outputs["teaching_units_refined"] = str(refined_path)
+            else:
+                self._run_teach_llm(input_path=output_path, output_path=refined_path)
+                if refined_path.exists():
+                    self.outputs["teaching_units_refined"] = str(refined_path)
 
     def step_init_db(self) -> None:
         self._run_script(self._script_path("init_db.py"), step_name="init_db")
