@@ -182,6 +182,11 @@ def parse_args() -> argparse.Namespace:
         help="Transcription device (default: cuda)",
     )
     parser.add_argument(
+        "--allow-cpu",
+        action="store_true",
+        help="Allow CPU fallback for pipeline steps that require GPU (explicit opt-in).",
+    )
+    parser.add_argument(
         "--transcribe-model",
         default="small",
         help="Transcription model name (default: small)",
@@ -885,6 +890,7 @@ def _run_pipeline(
     train_output_dir: Optional[str],
     train_script: Optional[str],
     train_args: Optional[List[str]],
+    allow_cpu: bool,
 ) -> None:
     script = Path("scripts") / "run_chappie.py"
     cmd = [
@@ -903,6 +909,8 @@ def _run_pipeline(
         "--pipeline-inbox-only",
         "--pipeline-auto-verify",
     ]
+    if allow_cpu:
+        cmd.append("--allow-cpu")
     if not skip_transcribe:
         cmd.extend(
             [
@@ -1062,6 +1070,8 @@ def main() -> None:
             break
 
         if not args.no_pipeline:
+            if args.transcribe_device == "cpu" and not args.allow_cpu:
+                raise SystemExit("Transcribe device is cpu. Use --allow-cpu to continue.")
             pipeline_run_id = f"{run_id}_batch{batch_index:02d}"
             print("[Batch] Running pipeline...")
             _run_pipeline(
@@ -1100,6 +1110,7 @@ def main() -> None:
                 train_output_dir=args.train_output_dir,
                 train_script=args.train_script,
                 train_args=args.train_arg,
+                allow_cpu=args.allow_cpu,
             )
 
             workspace = Path("storage") / "pipelines" / pipeline_run_id
