@@ -1166,6 +1166,13 @@ class DataCurationPipeline:
         except LockTimeout as exc:
             for handle in acquired:
                 registry.release(handle)
+            self._append_event(
+                {
+                    "event": "lock_acquire_failed",
+                    "locks": names,
+                    "error": str(exc),
+                }
+            )
             raise RuntimeError(str(exc)) from exc
         self._lock_handles = acquired
         self.stats["locks"] = {
@@ -1284,6 +1291,15 @@ class DataCurationPipeline:
             suffix = f" (+{len(locks) - 5} more)" if len(locks) > 5 else ""
             detail = f" locks={preview}{suffix}" if locks else ""
             lines.append(f"{timestamp} LOCK ACQUIRE count={len(locks)}{detail}")
+        elif label == "lock_acquire_failed":
+            locks = event.get("locks") or []
+            preview = ",".join(str(name) for name in locks[:5])
+            suffix = f" (+{len(locks) - 5} more)" if len(locks) > 5 else ""
+            detail = f" locks={preview}{suffix}" if locks else ""
+            error = event.get("error") or "-"
+            lines.append(
+                f"{timestamp} LOCK ACQUIRE FAILED count={len(locks)}{detail} error={error}"
+            )
         elif label == "lock_release":
             locks = event.get("locks") or []
             preview = ",".join(str(name) for name in locks[:5])
