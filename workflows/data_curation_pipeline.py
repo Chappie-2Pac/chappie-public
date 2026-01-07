@@ -22,6 +22,7 @@ import urllib.request
 import uuid
 import fnmatch
 import hashlib
+from datetime import datetime
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
@@ -1447,6 +1448,40 @@ class DataCurationPipeline:
         failed_step: Optional[str] = None,
         failed_index: Optional[int] = None,
     ) -> Optional[Path]:
+        def parse_iso(ts: Optional[str]) -> Optional[datetime]:
+            if not ts:
+                return None
+            value = ts.strip()
+            if value.endswith("Z"):
+                value = value[:-1] + "+00:00"
+            try:
+                return datetime.fromisoformat(value)
+            except ValueError:
+                return None
+
+        def build_step_durations(step_status: Dict[str, Any]) -> Dict[str, float]:
+            durations: Dict[str, float] = {}
+            for step, payload in step_status.items():
+                if not isinstance(payload, dict):
+                    continue
+                started = parse_iso(payload.get("started_at"))
+                ended = parse_iso(payload.get("ended_at"))
+                if started and ended:
+                    durations[step] = max(0.0, (ended - started).total_seconds())
+            return durations
+
+        def build_step_snapshot(step_status: Dict[str, Any]) -> Dict[str, Dict[str, Optional[str]]]:
+            snapshot: Dict[str, Dict[str, Optional[str]]] = {}
+            for step, payload in step_status.items():
+                if not isinstance(payload, dict):
+                    continue
+                snapshot[step] = {
+                    "status": payload.get("status"),
+                    "started_at": payload.get("started_at"),
+                    "ended_at": payload.get("ended_at"),
+                }
+            return snapshot
+
         def record(path: Path) -> Dict[str, Any]:
             return {
                 "path": str(path),
@@ -1478,6 +1513,8 @@ class DataCurationPipeline:
             },
             "outputs": dict(self.outputs),
             "stats": dict(self.stats),
+            "step_status_snapshot": build_step_snapshot(self.stats.get("step_status", {}) or {}),
+            "step_durations_seconds": build_step_durations(self.stats.get("step_status", {}) or {}),
             "counts": {
                 "transcribed_text": record(transcribed_path),
                 "teaching_units": record(self.workspace / "teaching_units.jsonl"),
