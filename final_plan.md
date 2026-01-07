@@ -49,7 +49,7 @@
 
 ### Phase A (Alpha-Exit)
 - A1 Pipeline Reliability
-  - A1.1 Step-Idempotenz + Locking konsolidieren (parallel safe; partial: Teach-LLM resume skip + teach output checks).
+  - A1.1 Step-Idempotenz + Locking konsolidieren (parallel safe; partial: Teach-LLM resume skip + teach output checks + extract marker).
   - ~~A1.2 Resume-Status in Pipeline-Summary + session_state.~~ (done: `pipeline_summary.json` + `session_state.json`)
   - A1.3 Auto-Verify + GPU-first Gate (CPU nur mit --allow-cpu; partial: auto_verify defaults wired).
 - A2 Security Gates
@@ -58,7 +58,7 @@
   - A2.3 Network-Policy Default-Profile + Allowlist-UI.
 - A3 Observability + Recovery
   - A3.1 Fatal-Error-Policy (retry, backoff, GPU-overload handling).
-  - A3.2 Human-Log + Event-Log konsistent (Pipeline/Workflow/Hub).
+  - A3.2 Human-Log + Event-Log konsistent (Pipeline/Workflow/Hub; partial: pipeline human_log.txt on events).
   - ~~A3.3 Step-Durations + Status-Snapshots (Debug-Overlap in Pipelines).~~ (done: step snapshots + durations in summary)
 - A4 Deterministisches LLM-Interface
   - A4.1 KB-Profil Auswahl (docs vs code) per setting/context.

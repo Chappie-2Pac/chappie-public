@@ -1157,11 +1157,61 @@ class DataCurationPipeline:
         self.events_path.parent.mkdir(parents=True, exist_ok=True)
         with self.events_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(event, ensure_ascii=True) + "\n")
+        self._append_human_log(event)
         if self.spec.event_callback:
             try:
                 self.spec.event_callback(dict(event))
             except Exception as exc:
                 self.stats.setdefault("event_callback_errors", []).append(str(exc))
+
+    def _append_human_log(self, event: Dict[str, Any]) -> None:
+        label = event.get("event")
+        if not label:
+            return
+        lines = []
+        timestamp = event.get("timestamp") or _now_iso()
+        if label == "pipeline_start":
+            steps = event.get("steps") or []
+            resume = bool(event.get("resume"))
+            lines.append(f"{timestamp} PIPELINE START steps={len(steps)} resume={resume}")
+        elif label == "pipeline_resume":
+            steps_run = event.get("steps_run") or []
+            steps_skipped = event.get("steps_skipped") or []
+            lines.append(
+                f"{timestamp} PIPELINE RESUME steps_run={len(steps_run)} steps_skipped={len(steps_skipped)}"
+            )
+        elif label == "pipeline_complete":
+            steps_run = event.get("steps_run") or []
+            steps_skipped = event.get("steps_skipped") or []
+            lines.append(
+                f"{timestamp} PIPELINE COMPLETE steps_run={len(steps_run)} steps_skipped={len(steps_skipped)}"
+            )
+        elif label == "pipeline_error":
+            step = event.get("step") or "-"
+            error = event.get("error") or "unknown"
+            lines.append(f"{timestamp} PIPELINE ERROR step={step} error={error}")
+        elif label == "step_start":
+            step = event.get("step") or "-"
+            idx = event.get("step_index") or "-"
+            lines.append(f"{timestamp} STEP START {step} ({idx})")
+        elif label == "step_end":
+            step = event.get("step") or "-"
+            idx = event.get("step_index") or "-"
+            duration = event.get("duration_seconds")
+            suffix = f" duration={duration}s" if duration is not None else ""
+            lines.append(f"{timestamp} STEP END {step} ({idx}){suffix}")
+        elif label == "step_skip":
+            step = event.get("step") or "-"
+            idx = event.get("step_index") or "-"
+            reason = event.get("skip_reason") or "unknown"
+            lines.append(f"{timestamp} STEP SKIP {step} ({idx}) reason={reason}")
+        if not lines:
+            return
+        human_log = self.workspace / "human_log.txt"
+        human_log.parent.mkdir(parents=True, exist_ok=True)
+        with human_log.open("a", encoding="utf-8") as handle:
+            for line in lines:
+                handle.write(line + "\n")
 
     def _resolve_retry_policy(self) -> Optional[Dict[str, Any]]:
         policy = getattr(self.error_reporter, "policy", None)
@@ -1951,6 +2001,10 @@ class DataCurationPipeline:
             self._transcribe_merge_pending = True
         else:
             self._merge_transcriptions()
+        output_target = (
+            self._extracted_output_dir() if output_mode == "per-file" else self._extracted_output_file()
+        )
+        self._write_extract_marker(output_mode=output_mode, output=output_target)
 
     def step_chunk(self) -> None:
         script = self._script_path("clean_and_chunk.py")
@@ -2197,6 +2251,18 @@ class DataCurationPipeline:
             "inserted": int(inserted),
             "completed_at": _now_iso(),
         }
+        path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+
+    def _extract_marker_path(self) -> Path:
+        return self.workspace / "extract.done"
+
+    def _write_extract_marker(self, *, output_mode: str, output: Path) -> None:
+        payload = {
+            "output_mode": output_mode,
+            "output": str(output),
+            "completed_at": _now_iso(),
+        }
+        path = self._extract_marker_path()
         path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
 
     def _transcribe_marker_path(self) -> Path:
@@ -4942,12 +5008,12 @@ class DataCurationPipeline:
             if candidate:
                 path = Path(candidate)
                 if path.exists() or path.is_dir():
-                    return [path]
+                    return [path, self._extract_marker_path()]
             input_path = self.workspace / "train_candidates.jsonl"
             mode = self._resolve_jsonl_output_mode(input_path)
             if mode == "per-file":
-                return [self._extracted_output_dir()]
-            return [self._extracted_output_file()]
+                return [self._extracted_output_dir(), self._extract_marker_path()]
+            return [self._extracted_output_file(), self._extract_marker_path()]
         if step == "chunk":
             candidate = self.outputs.get("train_chunks")
             if candidate:
