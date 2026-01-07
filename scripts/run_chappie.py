@@ -1220,6 +1220,28 @@ def parse_args() -> argparse.Namespace:
         help="Path to denylist patterns file",
     )
     pipeline.add_argument(
+        "--pipeline-auto-deny",
+        dest="pipeline_auto_deny",
+        action="store_true",
+        default=None,
+        help="Validate allowlist entries with ffprobe and emit a per-run denylist",
+    )
+    pipeline.add_argument(
+        "--pipeline-no-auto-deny",
+        dest="pipeline_auto_deny",
+        action="store_false",
+        help="Disable auto denylist validation",
+    )
+    pipeline.add_argument(
+        "--pipeline-auto-deny-path",
+        help="Target path for the auto-generated denylist (default: <workspace>/denylist_auto.txt)",
+    )
+    pipeline.add_argument(
+        "--pipeline-ffprobe",
+        default="ffprobe",
+        help="Path to ffprobe binary for auto denylist generation",
+    )
+    pipeline.add_argument(
         "--pipeline-quality",
         action="store_true",
         help="Enable quality gate for the training dataset",
@@ -1340,6 +1362,19 @@ def parse_args() -> argparse.Namespace:
         help="Enable VAD filtering for faster-whisper",
     )
     pipeline.add_argument(
+        "--pipeline-transcribe-auto-tune",
+        dest="pipeline_transcribe_auto_tune",
+        action="store_true",
+        default=None,
+        help="Auto-tune faster-whisper batch/beam/cpu settings for throughput",
+    )
+    pipeline.add_argument(
+        "--pipeline-no-transcribe-auto-tune",
+        dest="pipeline_transcribe_auto_tune",
+        action="store_false",
+        help="Disable faster-whisper auto-tuning even when max-performance is active",
+    )
+    pipeline.add_argument(
         "--pipeline-chunk-engine",
         choices=["python", "rust"],
         default="python",
@@ -1436,6 +1471,100 @@ def parse_args() -> argparse.Namespace:
         help="Directory for extracted PDF images (default: <workspace>/pdf_images)",
     )
     pipeline.add_argument(
+        "--pipeline-fast-transcribe",
+        dest="pipeline_fast_transcribe",
+        action="store_true",
+        help="Enable the fast transcriber before the main transcribe step (default: on).",
+    )
+    pipeline.add_argument(
+        "--pipeline-no-fast-transcribe",
+        dest="pipeline_fast_transcribe",
+        action="store_false",
+        help="Disable the fast transcriber and fall back to the default transcribe script.",
+    )
+    pipeline.set_defaults(pipeline_fast_transcribe=None)
+    pipeline.add_argument(
+        "--pipeline-fast-transcribe-model-id",
+        default="base",
+        help="faster-whisper model id for the fast transcriber (default: base)",
+    )
+    pipeline.add_argument(
+        "--pipeline-fast-transcribe-compute-type",
+        default="float32",
+        help="Compute type for the fast transcriber (default: float32)",
+    )
+    pipeline.add_argument(
+        "--pipeline-fast-transcribe-beam-size",
+        type=int,
+        default=5,
+        help="Beam size for the fast transcriber (default: 5)",
+    )
+    pipeline.add_argument(
+        "--pipeline-fast-transcribe-temperature",
+        type=float,
+        default=0.2,
+        help="Temperature for the fast transcriber (default: 0.2)",
+    )
+    pipeline.add_argument(
+        "--pipeline-fast-transcribe-chunk-length",
+        type=float,
+        default=30.0,
+        help="Chunk length in seconds for the fast transcriber (default: 30.0)",
+    )
+    pipeline.add_argument(
+        "--pipeline-fast-transcribe-batch-size",
+        type=int,
+        default=3,
+        help="Batch size for the fast transcriber (default: 3)",
+    )
+    pipeline.add_argument(
+        "--pipeline-fast-transcribe-deny-keywords",
+        default="porn,sex,adult,onlyfans,orgy,xxx,nsfw,nude,teen,teenager",
+        help=(
+            "Comma-separated keywords to skip for fast transcribe "
+            "(default: porn,sex,adult,onlyfans,orgy,xxx,nsfw,nude,teen,teenager)"
+        ),
+    )
+    pipeline.add_argument(
+        "--pipeline-fast-transcribe-preextract",
+        dest="pipeline_fast_transcribe_preextract",
+        action="store_true",
+        help="Pre-extract audio with ffmpeg before fast transcribe (experimental).",
+    )
+    pipeline.add_argument(
+        "--pipeline-no-fast-transcribe-preextract",
+        dest="pipeline_fast_transcribe_preextract",
+        action="store_false",
+        help="Disable audio pre-extract for fast transcribe.",
+    )
+    pipeline.set_defaults(pipeline_fast_transcribe_preextract=None)
+    pipeline.add_argument(
+        "--pipeline-fast-transcribe-preextract-workers",
+        type=int,
+        default=2,
+        help="Concurrent ffmpeg pre-extract workers (default: 2).",
+    )
+    pipeline.add_argument(
+        "--pipeline-fast-transcribe-preextract-hwaccel",
+        choices=["auto", "none", "cuda"],
+        default="auto",
+        help="ffmpeg hwaccel for pre-extract (default: auto).",
+    )
+    pipeline.add_argument(
+        "--pipeline-fast-transcribe-preextract-keep",
+        action="store_true",
+        help="Keep pre-extracted audio files (default: cleanup).",
+    )
+    pipeline.add_argument(
+        "--pipeline-fast-transcribe-preextract-allow-fallback",
+        action="store_true",
+        help="Allow fallback to source file if pre-extract/hwaccel fails.",
+    )
+    pipeline.add_argument(
+        "--pipeline-fast-transcribe-preextract-dir",
+        help="Directory for pre-extracted audio cache.",
+    )
+    pipeline.add_argument(
         "--pipeline-teach-llm",
         action="store_true",
         help="Refine teaching units with an LLM",
@@ -1468,6 +1597,36 @@ def parse_args() -> argparse.Namespace:
         "--pipeline-teach-llm-max-tokens",
         type=int,
         help="Max new tokens for teaching refinement",
+    )
+    pipeline.add_argument(
+        "--pipeline-teach-llm-max-output-chars",
+        type=int,
+        help="Max output characters for teaching refinement",
+    )
+    pipeline.add_argument(
+        "--pipeline-teach-llm-require-quote",
+        dest="pipeline_teach_llm_require_quote",
+        action="store_true",
+        help="Require at least one direct quote from source excerpts in teaching refinement.",
+    )
+    pipeline.add_argument(
+        "--pipeline-teach-llm-allow-no-quote",
+        dest="pipeline_teach_llm_require_quote",
+        action="store_false",
+        help="Allow teaching refinement outputs without excerpt quotes.",
+    )
+    pipeline.set_defaults(pipeline_teach_llm_require_quote=None)
+    pipeline.add_argument(
+        "--pipeline-teach-llm-quote-min-words",
+        type=int,
+        default=4,
+        help="Minimum words for a valid excerpt quote (default: 4).",
+    )
+    pipeline.add_argument(
+        "--pipeline-teach-llm-max-retries",
+        type=int,
+        default=2,
+        help="Max retries when quote validation fails (default: 2).",
     )
     pipeline.add_argument(
         "--pipeline-teach-llm-temperature",
@@ -1610,8 +1769,8 @@ def parse_args() -> argparse.Namespace:
     pipeline.add_argument(
         "--pipeline-teach-quality-max-output-chars",
         type=int,
-        default=2400,
-        help="Max output chars for teaching units (default: 2400)",
+        default=4000,
+        help="Max output chars for teaching units (default: 4000)",
     )
     pipeline.add_argument(
         "--pipeline-teach-quality-min-bullets",
@@ -1622,8 +1781,8 @@ def parse_args() -> argparse.Namespace:
     pipeline.add_argument(
         "--pipeline-teach-quality-max-bullets",
         type=int,
-        default=10,
-        help="Max bullet points per teaching unit (default: 10)",
+        default=12,
+        help="Max bullet points per teaching unit (default: 12)",
     )
     pipeline.add_argument(
         "--pipeline-teach-quality-min-overlap",
@@ -2356,6 +2515,14 @@ def _apply_pipeline_defaults(
         cache_dir = str(defaults.get("download_cache_dir", "") or "").strip()
         if cache_dir:
             args.pipeline_download_cache_dir = cache_dir
+    if force or not args.pipeline_allow_file:
+        allow_file = str(defaults.get("allowlist_file", "") or "").strip()
+        if allow_file:
+            args.pipeline_allow_file = allow_file
+    if force or not args.pipeline_deny_file:
+        deny_file = str(defaults.get("denylist_file", "") or "").strip()
+        if deny_file:
+            args.pipeline_deny_file = deny_file
     if force or not args.pipeline_transmission_host:
         host = str(defaults.get("transmission_host", "") or "").strip()
         if host:
@@ -2407,6 +2574,11 @@ def _apply_pipeline_defaults(
         if defaults.get("transcribe_faster_whisper_vad_filter", False):
             args.pipeline_transcribe_faster_whisper_vad_filter = True
     if force:
+        args.pipeline_transcribe_auto_tune = bool(defaults.get("transcribe_auto_tune", False))
+    elif args.pipeline_transcribe_auto_tune is None:
+        if defaults.get("transcribe_auto_tune", False):
+            args.pipeline_transcribe_auto_tune = True
+    if force:
         args.pipeline_transcribe_auto_language = bool(defaults.get("transcribe_auto_language", False))
     elif not args.pipeline_transcribe_auto_language:
         if defaults.get("transcribe_auto_language", False):
@@ -2440,6 +2612,37 @@ def _apply_pipeline_defaults(
         pdf_dir = str(defaults.get("transcribe_pdf_images_dir", "") or "").strip()
         if force or pdf_dir:
             args.pipeline_transcribe_pdf_images_dir = pdf_dir
+    if force:
+        args.pipeline_fast_transcribe_preextract = bool(defaults.get("fast_transcribe_preextract", False))
+    elif args.pipeline_fast_transcribe_preextract is None:
+        if defaults.get("fast_transcribe_preextract", False):
+            args.pipeline_fast_transcribe_preextract = True
+    if force or args.pipeline_fast_transcribe_preextract_workers == 2:
+        workers = defaults.get("fast_transcribe_preextract_workers")
+        if isinstance(workers, int) and workers > 0:
+            args.pipeline_fast_transcribe_preextract_workers = workers
+    if force or args.pipeline_fast_transcribe_preextract_hwaccel == "auto":
+        hwaccel = str(defaults.get("fast_transcribe_preextract_hwaccel", "") or "").strip().lower()
+        if hwaccel in {"auto", "none", "cuda"}:
+            args.pipeline_fast_transcribe_preextract_hwaccel = hwaccel
+    if force:
+        args.pipeline_fast_transcribe_preextract_keep = bool(
+            defaults.get("fast_transcribe_preextract_keep", False)
+        )
+    elif not args.pipeline_fast_transcribe_preextract_keep:
+        if defaults.get("fast_transcribe_preextract_keep", False):
+            args.pipeline_fast_transcribe_preextract_keep = True
+    if force:
+        args.pipeline_fast_transcribe_preextract_allow_fallback = bool(
+            defaults.get("fast_transcribe_preextract_allow_fallback", False)
+        )
+    elif not args.pipeline_fast_transcribe_preextract_allow_fallback:
+        if defaults.get("fast_transcribe_preextract_allow_fallback", False):
+            args.pipeline_fast_transcribe_preextract_allow_fallback = True
+    if force or not args.pipeline_fast_transcribe_preextract_dir:
+        preextract_dir = str(defaults.get("fast_transcribe_preextract_dir", "") or "").strip()
+        if force or preextract_dir:
+            args.pipeline_fast_transcribe_preextract_dir = preextract_dir
     if force or args.pipeline_chunk_engine == "python":
         chunk_engine = str(defaults.get("chunk_engine", "") or "").strip().lower()
         if chunk_engine in {"python", "rust"}:
@@ -2481,6 +2684,10 @@ def _apply_pipeline_defaults(
         progressive = defaults.get("progressive_enabled")
         if isinstance(progressive, bool):
             args.pipeline_progressive = progressive
+    if force or args.pipeline_auto_deny is None:
+        auto_deny = defaults.get("auto_denylist")
+        if isinstance(auto_deny, bool):
+            args.pipeline_auto_deny = auto_deny
 
     if force:
         args.pipeline_quality = bool(defaults.get("quality", False))
@@ -2550,6 +2757,25 @@ def _apply_pipeline_defaults(
         max_tokens = defaults.get("teach_llm_max_tokens")
         if isinstance(max_tokens, int):
             args.pipeline_teach_llm_max_tokens = max_tokens
+    if force:
+        max_chars = defaults.get("teach_llm_max_output_chars")
+        args.pipeline_teach_llm_max_output_chars = max_chars if isinstance(max_chars, int) else None
+    elif args.pipeline_teach_llm_max_output_chars is None:
+        max_chars = defaults.get("teach_llm_max_output_chars")
+        if isinstance(max_chars, int):
+            args.pipeline_teach_llm_max_output_chars = max_chars
+    if force:
+        args.pipeline_teach_llm_require_quote = bool(defaults.get("teach_llm_require_quote", True))
+    elif args.pipeline_teach_llm_require_quote is None:
+        args.pipeline_teach_llm_require_quote = bool(defaults.get("teach_llm_require_quote", True))
+    if force or args.pipeline_teach_llm_quote_min_words == 4:
+        quote_min = defaults.get("teach_llm_quote_min_words")
+        if isinstance(quote_min, int) and quote_min > 0:
+            args.pipeline_teach_llm_quote_min_words = quote_min
+    if force or args.pipeline_teach_llm_max_retries == 2:
+        max_retries = defaults.get("teach_llm_max_retries")
+        if isinstance(max_retries, int) and max_retries >= 0:
+            args.pipeline_teach_llm_max_retries = max_retries
 
     if not args.pipeline_no_rkc:
         if force:
@@ -2572,6 +2798,12 @@ def _apply_pipeline_overrides(spec: PipelineSpec, overrides: Dict[str, Any]) -> 
             except (TypeError, ValueError):
                 continue
             applied[key] = spec.teach_llm_max_new_tokens
+        elif key == "teach_llm_max_output_chars":
+            try:
+                spec.teach_llm_max_output_chars = int(value)
+            except (TypeError, ValueError):
+                continue
+            applied[key] = spec.teach_llm_max_output_chars
         elif key == "teach_llm_threads":
             try:
                 spec.teach_llm_threads = int(value)
@@ -2624,12 +2856,14 @@ def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) ->
             f"- Transcribe: {_flag(bool(args.pipeline_transcribe))} | engine={args.pipeline_transcribe_engine} "
             f"| device={args.pipeline_transcribe_device} "
             f"| auto_lang={_flag(bool(args.pipeline_transcribe_auto_language))} "
+            f"| auto_tune={_flag(bool(args.pipeline_transcribe_auto_tune))} "
             f"| lang={_format_optional_str(args.pipeline_transcribe_language)}"
         )
         lines.append(
             f"- Performance: preset={args.pipeline_performance_preset} | "
             f"large_threshold={_format_optional_int(args.pipeline_performance_large_threshold)}"
         )
+        lines.append(f"- Auto denylist: {_flag(bool(args.pipeline_auto_deny))}")
         lines.append(f"- Progressive: {_flag(bool(args.pipeline_progressive))}")
         lines.append(
             f"- OCR PDFs: {_flag(bool(args.pipeline_transcribe_ocr_pdf))} | "
@@ -2660,7 +2894,11 @@ def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) ->
             f"- Teach LLM: {_flag(bool(args.pipeline_teach_llm))} | "
             f"thinking={args.pipeline_teach_llm_thinking_mode} | "
             f"boost={args.pipeline_teach_llm_boost_mode} | "
-            f"max_tokens={_format_optional_int(args.pipeline_teach_llm_max_tokens)}"
+            f"max_tokens={_format_optional_int(args.pipeline_teach_llm_max_tokens)} | "
+            f"max_output_chars={_format_optional_int(args.pipeline_teach_llm_max_output_chars)} | "
+            f"require_quote={_flag(bool(args.pipeline_teach_llm_require_quote))} | "
+            f"quote_min_words={_format_optional_int(args.pipeline_teach_llm_quote_min_words)} | "
+            f"retries={_format_optional_int(args.pipeline_teach_llm_max_retries)}"
         )
         lines.append(f"- RKC Gate: {_flag(bool(args.pipeline_rkc))}")
         lines.append(f"- Curriculum: {_flag(bool(args.pipeline_curriculum))}")
@@ -2697,12 +2935,14 @@ def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) ->
             f"- Transcribe: {_flag(bool(args.pipeline_transcribe))} | engine={args.pipeline_transcribe_engine} "
             f"| device={args.pipeline_transcribe_device} "
             f"| auto_lang={_flag(bool(args.pipeline_transcribe_auto_language))} "
+            f"| auto_tune={_flag(bool(args.pipeline_transcribe_auto_tune))} "
             f"| lang={_format_optional_str(args.pipeline_transcribe_language)}"
         )
         lines.append(
             f"- Performance: preset={args.pipeline_performance_preset} | "
             f"large_threshold={_format_optional_int(args.pipeline_performance_large_threshold)}"
         )
+        lines.append(f"- Auto denylist: {_flag(bool(args.pipeline_auto_deny))}")
         lines.append(f"- Progressive: {_flag(bool(args.pipeline_progressive))}")
         lines.append(
             f"- OCR PDFs: {_flag(bool(args.pipeline_transcribe_ocr_pdf))} | "
@@ -2733,7 +2973,11 @@ def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) ->
             f"- Teach LLM: {_flag(bool(args.pipeline_teach_llm))} | "
             f"thinking={args.pipeline_teach_llm_thinking_mode} | "
             f"boost={args.pipeline_teach_llm_boost_mode} | "
-            f"max_tokens={_format_optional_int(args.pipeline_teach_llm_max_tokens)}"
+            f"max_tokens={_format_optional_int(args.pipeline_teach_llm_max_tokens)} | "
+            f"max_output_chars={_format_optional_int(args.pipeline_teach_llm_max_output_chars)} | "
+            f"require_quote={_flag(bool(args.pipeline_teach_llm_require_quote))} | "
+            f"quote_min_words={_format_optional_int(args.pipeline_teach_llm_quote_min_words)} | "
+            f"retries={_format_optional_int(args.pipeline_teach_llm_max_retries)}"
         )
         lines.append(f"- RKC gate: {_flag(bool(args.pipeline_rkc))}")
         lines.append(f"- Curriculum: {_flag(bool(args.pipeline_curriculum))}")
@@ -3593,6 +3837,7 @@ def _run_llm_pipeline(
     )
     spec.transcribe_faster_whisper_cpu_threads = args.pipeline_transcribe_faster_whisper_cpu_threads
     spec.transcribe_faster_whisper_vad_filter = args.pipeline_transcribe_faster_whisper_vad_filter
+    spec.transcribe_auto_tune = bool(args.pipeline_transcribe_auto_tune)
     spec.transcribe_ocr_pdf = args.pipeline_transcribe_ocr_pdf
     spec.transcribe_ocr_engine = args.pipeline_transcribe_ocr_engine
     spec.transcribe_ocr_lang = args.pipeline_transcribe_ocr_lang
@@ -3600,6 +3845,31 @@ def _run_llm_pipeline(
     spec.transcribe_pdf_images = args.pipeline_transcribe_pdf_images
     if args.pipeline_transcribe_pdf_images_dir:
         spec.transcribe_pdf_images_dir = Path(args.pipeline_transcribe_pdf_images_dir).expanduser()
+    if args.pipeline_fast_transcribe is not None:
+        spec.fast_transcribe_enabled = bool(args.pipeline_fast_transcribe)
+    spec.fast_transcribe_model_id = args.pipeline_fast_transcribe_model_id
+    spec.fast_transcribe_compute_type = args.pipeline_fast_transcribe_compute_type
+    spec.fast_transcribe_beam_size = args.pipeline_fast_transcribe_beam_size
+    spec.fast_transcribe_temperature = args.pipeline_fast_transcribe_temperature
+    spec.fast_transcribe_chunk_length = args.pipeline_fast_transcribe_chunk_length
+    spec.fast_transcribe_batch_size = args.pipeline_fast_transcribe_batch_size
+    spec.fast_transcribe_deny_keywords = [
+        item.strip().lower()
+        for item in (args.pipeline_fast_transcribe_deny_keywords or "").split(",")
+        if item.strip()
+    ]
+    if args.pipeline_fast_transcribe_preextract is not None:
+        spec.fast_transcribe_preextract = bool(args.pipeline_fast_transcribe_preextract)
+    spec.fast_transcribe_preextract_workers = args.pipeline_fast_transcribe_preextract_workers
+    spec.fast_transcribe_preextract_hwaccel = args.pipeline_fast_transcribe_preextract_hwaccel
+    spec.fast_transcribe_preextract_keep = args.pipeline_fast_transcribe_preextract_keep
+    spec.fast_transcribe_preextract_allow_fallback = (
+        args.pipeline_fast_transcribe_preextract_allow_fallback
+    )
+    if args.pipeline_fast_transcribe_preextract_dir:
+        spec.fast_transcribe_preextract_dir = Path(
+            args.pipeline_fast_transcribe_preextract_dir
+        ).expanduser()
     spec.chunk_engine = args.pipeline_chunk_engine
     if args.pipeline_chunk_engine_bin:
         spec.chunk_engine_bin = Path(args.pipeline_chunk_engine_bin).expanduser()
@@ -3614,6 +3884,10 @@ def _run_llm_pipeline(
     spec.performance_preset = args.pipeline_performance_preset
     if args.pipeline_performance_large_threshold is not None:
         spec.performance_large_run_threshold = max(0, int(args.pipeline_performance_large_threshold))
+    spec.auto_denylist = bool(args.pipeline_auto_deny)
+    if args.pipeline_auto_deny_path:
+        spec.auto_denylist_path = Path(args.pipeline_auto_deny_path).expanduser()
+    spec.ffprobe_binary = args.pipeline_ffprobe
     if args.pipeline_progressive is not None:
         spec.progressive_enabled = bool(args.pipeline_progressive)
     spec.locks_enabled = not args.pipeline_no_locks
@@ -3660,6 +3934,14 @@ def _run_llm_pipeline(
         spec.teach_llm_max_new_tokens = (
             args.pipeline_teach_llm_max_tokens or config.llm.max_new_tokens
         )
+        if args.pipeline_teach_llm_max_output_chars is not None:
+            spec.teach_llm_max_output_chars = args.pipeline_teach_llm_max_output_chars
+        if args.pipeline_teach_llm_require_quote is not None:
+            spec.teach_llm_require_quote = bool(args.pipeline_teach_llm_require_quote)
+        if args.pipeline_teach_llm_quote_min_words is not None:
+            spec.teach_llm_quote_min_words = max(1, int(args.pipeline_teach_llm_quote_min_words))
+        if args.pipeline_teach_llm_max_retries is not None:
+            spec.teach_llm_max_retries = max(0, int(args.pipeline_teach_llm_max_retries))
         spec.teach_llm_temperature = (
             args.pipeline_teach_llm_temperature
             if args.pipeline_teach_llm_temperature is not None

@@ -6,6 +6,7 @@ Transcribe audio/video files, OCR PDFs, and extract text/HTML into JSONL.
 from __future__ import annotations
 
 import argparse
+import ctypes
 import inspect
 import fnmatch
 import hashlib
@@ -21,6 +22,12 @@ import wave
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from chappie_core.transcribe_utils import looks_like_garbage_transcript
 
 
 AUDIO_EXT = {
@@ -101,6 +108,13 @@ def _ensure_cuda_libs() -> None:
             updated = True
     if updated:
         os.environ["LD_LIBRARY_PATH"] = ":".join(parts)
+    for path in candidates:
+        lib_root = Path(path)
+        for candidate in lib_root.glob("libcudnn*.so.9"):
+            try:
+                ctypes.CDLL(str(candidate))
+            except OSError:
+                continue
 
 
 def parse_args() -> argparse.Namespace:
@@ -266,10 +280,17 @@ def _load_denylist(path: Optional[Path]) -> Tuple[List[str], set[str]]:
 
 def _matches_denylist(path: Path, name: str, patterns: List[str]) -> bool:
     path_str = str(path)
+    lower_path = path_str.lower()
+    lower_name = name.lower()
     for pattern in patterns:
+        if not pattern:
+            continue
         if pattern == path_str or pattern == name:
             return True
+        lower_pattern = pattern.lower()
         if fnmatch.fnmatch(path_str, pattern) or fnmatch.fnmatch(name, pattern):
+            return True
+        if fnmatch.fnmatch(lower_path, lower_pattern) or fnmatch.fnmatch(lower_name, lower_pattern):
             return True
     return False
 
@@ -775,7 +796,30 @@ def extract_audio(path: Path, *, duration: Optional[int]) -> Path:
     return output
 
 
-def ocr_pdf_tesseract(path: Path, lang: str, *, force_ocr: bool = False) -> Optional[str]:
+def _strip_ocr_skipped_lines(text: Optional[str]) -> tuple[Optional[str], bool]:
+    if not text:
+        return None, False
+    kept = []
+    skipped = 0
+    for line in text.splitlines():
+        stripped = line.strip().lstrip("\ufeff")
+        if not stripped:
+            continue
+        if "ocr skipped" in stripped.lower():
+            skipped += 1
+            continue
+        kept.append(stripped)
+    cleaned = "\n".join(kept).strip()
+    skipped_only = skipped > 0 and not cleaned
+    return (cleaned or None), skipped_only
+
+
+def ocr_pdf_tesseract(
+    path: Path,
+    lang: str,
+    *,
+    force_ocr: bool = False,
+) -> tuple[Optional[str], bool]:
     ocrmypdf = shutil.which("ocrmypdf")
     if not ocrmypdf:
         raise RuntimeError("ocrmypdf not found in PATH.")
@@ -796,11 +840,16 @@ def ocr_pdf_tesseract(path: Path, lang: str, *, force_ocr: bool = False) -> Opti
         try:
             subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except subprocess.CalledProcessError:
-            return None
+            return None, False
+        if out_pdf.exists():
+            merged = extract_pdf_text(out_pdf)
+            if merged:
+                return merged, False
         if not sidecar.exists():
-            return None
-        text = sidecar.read_text(encoding="utf-8", errors="ignore").strip()
-        return text or None
+            return None, False
+        raw_text = sidecar.read_text(encoding="utf-8", errors="ignore")
+        cleaned, skipped_only = _strip_ocr_skipped_lines(raw_text)
+        return cleaned, skipped_only
 
 
 def _looks_like_ocr_skipped(text: Optional[str]) -> bool:
@@ -818,19 +867,7 @@ def _looks_like_ocr_skipped(text: Optional[str]) -> bool:
     return all("ocr skipped" in line.lower() for line in lines)
 
 
-def _looks_like_garbage_transcript(text: Optional[str]) -> bool:
-    if not text:
-        return False
-    stripped = "".join(ch for ch in text if not ch.isspace())
-    if len(stripped) < 40:
-        return False
-    unique = {ch for ch in stripped}
-    if len(unique) == 1:
-        return True
-    alnum = sum(1 for ch in stripped if ch.isalnum())
-    if alnum / max(1, len(stripped)) < 0.1:
-        return True
-    return False
+_looks_like_garbage_transcript = looks_like_garbage_transcript
 
 
 def _map_easyocr_langs(raw: str) -> list[str]:
@@ -1462,17 +1499,14 @@ def main() -> None:
                             entry_type = "ocr_pdf_easyocr"
                             engine = "easyocr"
                         else:
-                            text = ocr_pdf_tesseract(path, args.ocr_lang)
+                            text, ocr_skipped = ocr_pdf_tesseract(path, args.ocr_lang)
                             entry_type = "ocr_pdf"
                             engine = "tesseract"
-                            if _looks_like_ocr_skipped(text):
-                                text = None
-                                ocr_skipped = True
                     if text is None:
                         text = extract_pdf_text(path)
                         entry_type = "pdf_text" if text else entry_type
                     if text is None and ocr_skipped and args.ocr_engine != "easyocr":
-                        text = ocr_pdf_tesseract(path, args.ocr_lang, force_ocr=True)
+                        text, _ = ocr_pdf_tesseract(path, args.ocr_lang, force_ocr=True)
                         entry_type = "ocr_pdf_force" if text else entry_type
                     if args.pdf_images and pdf_images_root:
                         try:

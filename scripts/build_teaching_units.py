@@ -18,9 +18,9 @@ from typing import Dict, Iterable, List, Optional
 
 DEFAULT_ALLOWED_EXT = {".md", ".txt", ".rst", ".pdf"}
 DEFAULT_MAX_FILE_BYTES = 8 * 1024 * 1024
-DEFAULT_MAX_INPUT_CHARS = 8000
-DEFAULT_MAX_OUTPUT_CHARS = 2000
-DEFAULT_OVERLAP_CHARS = 200
+DEFAULT_MAX_INPUT_CHARS = 16000
+DEFAULT_MAX_OUTPUT_CHARS = 4000
+DEFAULT_OVERLAP_CHARS = 400
 
 
 @dataclass
@@ -189,7 +189,7 @@ def _extract_bullets(text: str) -> List[str]:
         stripped = line.strip()
         if stripped.startswith(("-", "*")):
             bullets.append(stripped.lstrip("-* ").strip())
-        if len(bullets) >= 5:
+        if len(bullets) >= 12:
             break
     return [b for b in bullets if b]
 

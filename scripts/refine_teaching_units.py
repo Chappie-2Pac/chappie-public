@@ -40,6 +40,16 @@ OPENAI_DEFAULT_API = "responses"
 OPENAI_DEFAULT_TIMEOUT = 600
 
 
+def _maybe_set_pytorch_cuda_alloc_conf(provider: str, device: str) -> None:
+    if provider != "transformers":
+        return
+    if device not in {"cuda", "auto"}:
+        return
+    if os.environ.get("PYTORCH_CUDA_ALLOC_CONF"):
+        return
+    os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Refine teaching units with an LLM")
     parser.add_argument("--input", required=True, help="Input JSONL with teaching units")
@@ -780,6 +790,7 @@ def _refine_unit(
 
 def main() -> None:
     args = parse_args()
+    _maybe_set_pytorch_cuda_alloc_conf(args.provider, args.device)
     input_path = Path(args.input)
     output_path = Path(args.output)
     if not input_path.exists():

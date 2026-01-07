@@ -366,6 +366,26 @@ python scripts/run_chappie.py --mode llm-pipeline \
   --pipeline-performance-preset auto \
   --pipeline-performance-large-threshold 200
 ```
+Automatisches Tuning (GPU nutzt schnelle fast-whisper Settings, auch ohne max-performance):
+```
+python scripts/run_chappie.py --mode llm-pipeline \
+  --pipeline-task "Video Notes" \
+  --pipeline-source media/ \
+  --pipeline-auto-verify \
+  --pipeline-transcribe \
+  --pipeline-transcribe-auto-tune
+```
+Parallel Audio-Preextract (ffmpeg, fuer fast transcribe):
+```
+python scripts/run_chappie.py --mode llm-pipeline \
+  --pipeline-task "Video Notes" \
+  --pipeline-source media/ \
+  --pipeline-auto-verify \
+  --pipeline-transcribe \
+  --pipeline-fast-transcribe-preextract \
+  --pipeline-fast-transcribe-preextract-hwaccel cuda \
+  --pipeline-fast-transcribe-preextract-workers 2
+```
 Progressive Overlap (lange Steps parallelisieren):
 ```
 python scripts/run_chappie.py --mode llm-pipeline \
@@ -374,6 +394,37 @@ python scripts/run_chappie.py --mode llm-pipeline \
   --pipeline-auto-verify \
   --pipeline-no-progressive
 ```
+Automatische Denyliste (ffprobe validiert MP4s pro Run):
+```
+python scripts/build_media_denylist.py --allowlist storage/tmp_video_allowlist_large3.txt --output storage/denylist_auto.txt
+python scripts/run_chappie.py --mode llm-pipeline --pipeline-auto-deny --pipeline-allow-file storage/tmp_video_allowlist_large3.txt
+```
+Mit `--pipeline-auto-deny` erzeugt die Pipeline jetzt die Allowlist aus `scan_index.jsonl` und schreibt jeden fehlerhaften MP4-Pfad in `transcribe_denylist.txt`, sodass ein separater `build_media_denylist.py`-Aufruf nur noch nötig ist, wenn du die Liste vorher vorbereiten willst. Deaktivieren kannst du das mit `--pipeline-no-auto-deny`.
+Fast Transcriber (neuer, GPU-first helper):
+```
+python scripts/fast_transcriber.py --allowlist storage/tmp_video_allowlist_large3.txt \
+  --output-dir storage/transcripts_fast --model-id small --device cuda \
+  --compute-type float32 --beam-size 5 --chunk-length 30 --batch-size 3 \
+  --deny-keywords adult,sex,porn,onlyfans \
+  --preextract-audio --preextract-hwaccel cuda --preextract-workers 2
+```
+`fast_transcriber.py` keeps faster-whisper busy by chunking media, skipping keyword matches, dropping garbled transcripts, and writing per-file JSON results before any pipeline run; use it to warm-up the GPU + detect/suppress bad inputs (float32 retries are invoked only when necessary). Chappie now runs the fast transcriber automatically (`--pipeline-fast-transcribe`, on by default) before the built-in transcribe step so larger runs reuse the faster pipeline output by default.
+Durchsatz-Tuner (summary analysieren, Batch-size / max_chars empfehlen):
+```
+python scripts/throughput_tuner.py --summary storage/pipelines/20260105_203000_large/pipeline_summary.json
+```
+Großer Durchsatz-Benchmark:
+```
+python scripts/pipeline_speed_benchmark.py \
+  --transcribe-device cuda \
+  --allow-cpu \
+  --exclude-keywords "onlyfans,porn,sex,adult" \
+  --fast-preextract --fast-preextract-hwaccel cuda --fast-preextract-workers 2 \
+  --stop-after transcribe
+```
+
+Das Skript baut eine ≥1 GiB Allowlist (default: `~/Downloads/test_daten_mix/`), startet den Pipeline-Run mit `max-performance`, `--pipeline-progressive`, `--pipeline-auto-deny`, `--pipeline-transcribe-auto-tune` und (sofern nicht deaktiviert) Fast-Transcribe Preextract, dann speichert es den Datensatz in `storage/benchmarks/pipeline_speed.jsonl`. Mit `--subset-size`, `--min-bytes` oder `--allowlist-file` kannst du die Medien anpassen; `scripts/build_media_denylist.py` hilft vorab, beschädigte Dateien zu eliminieren.
+
 PDF-Bilder mit Platzhaltern:
 ```
 python scripts/run_chappie.py --mode llm-pipeline \
@@ -391,6 +442,8 @@ python scripts/run_chappie.py --mode llm-pipeline \
   --pipeline-teach-llm --pipeline-teach-llm-provider transformers \
   --pipeline-teach-llm-model-id mistralai/Mistral-7B-Instruct-v0.3 \
   --pipeline-teach-llm-quantization 4bit \
+  --pipeline-teach-llm-require-quote --pipeline-teach-llm-max-retries 2 \
+  --pipeline-teach-llm-max-output-chars 4000 \
   --pipeline-teach-llm-max-gpu-memory 4
 ```
 Teach-LLM Boost (prompt-tuning ohne externe Quellen):

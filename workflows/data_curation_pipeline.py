@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ftplib
+import ctypes
 import html
 import http.cookiejar
 import json
@@ -34,8 +35,15 @@ from chappie_core.network_policy import NetworkPolicy, load_network_policy
 from chappie_core.lock_registry import LockHandle, LockRegistry, LockTimeout
 from chappie_core.recovery import RecoveryManager, is_gpu_overload_error
 from chappie_core.search_providers import SearxNGProvider
+from chappie_core.media_validator import VIDEO_EXTENSIONS, build_media_denylist
+from chappie_core.pipeline_builder import MEDIA_AUDIO_EXT, MEDIA_VIDEO_EXT
 from chappie_core.training_adapter import build_training_plan
 from reasoning.rkc import ReflexiveKnowledgeCurriculum
+from chappie_core.fast_transcriber import FastTranscriberConfig, transcribe_candidates
+from chappie_core.transcribe_tuner import (
+    detect_gpu_memory_gb,
+    recommend_faster_whisper_settings,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -214,12 +222,40 @@ class PipelineSpec:
     transcribe_faster_whisper_compute_type: str = "float32"
     transcribe_faster_whisper_cpu_threads: int = 0
     transcribe_faster_whisper_vad_filter: bool = False
+    transcribe_auto_tune: bool = False
     transcribe_ocr_pdf: bool = False
     transcribe_ocr_engine: str = "tesseract"
     transcribe_ocr_lang: str = "eng"
     transcribe_ocr_tessdata: Optional[str] = None
     transcribe_pdf_images: bool = False
     transcribe_pdf_images_dir: Optional[Path] = None
+    fast_transcribe_enabled: bool = True
+    fast_transcribe_model_id: str = "base"
+    fast_transcribe_compute_type: str = "float32"
+    fast_transcribe_beam_size: int = 5
+    fast_transcribe_temperature: float = 0.2
+    fast_transcribe_chunk_length: float = 30.0
+    fast_transcribe_batch_size: int = 3
+    fast_transcribe_deny_keywords: List[str] = field(
+        default_factory=lambda: [
+            "porn",
+            "sex",
+            "adult",
+            "onlyfans",
+            "orgy",
+            "xxx",
+            "nsfw",
+            "nude",
+            "teen",
+            "teenager",
+        ]
+    )
+    fast_transcribe_preextract: Optional[bool] = None
+    fast_transcribe_preextract_workers: int = 2
+    fast_transcribe_preextract_hwaccel: str = "auto"
+    fast_transcribe_preextract_keep: bool = False
+    fast_transcribe_preextract_allow_fallback: bool = False
+    fast_transcribe_preextract_dir: Optional[Path] = None
     chunk_engine: str = "rust"
     chunk_engine_bin: Optional[Path] = None
     chunk_tokenizer_json: Optional[Path] = None
@@ -233,6 +269,9 @@ class PipelineSpec:
     locks_enabled: bool = True
     lock_wait_seconds: Optional[int] = 300
     lock_stale_seconds: int = 3600
+    auto_denylist: bool = True
+    auto_denylist_path: Optional[Path] = None
+    ffprobe_binary: str = "ffprobe"
     teach_llm_enabled: bool = False
     teach_llm_provider: Optional[str] = None
     teach_llm_model_path: Optional[str] = None
@@ -245,8 +284,12 @@ class PipelineSpec:
     teach_llm_gpu_layers: int = 20
     teach_llm_threads: int = 4
     teach_llm_max_new_tokens: int = 512
+    teach_llm_max_output_chars: int = 4000
     teach_llm_temperature: float = 0.2
     teach_llm_thinking_mode: str = "fast"
+    teach_llm_require_quote: bool = True
+    teach_llm_quote_min_words: int = 4
+    teach_llm_max_retries: int = 2
     teach_llm_languages: List[str] = field(default_factory=lambda: ["de", "en"])
     teach_llm_max_units: int = 0
     teach_llm_boost_mode: str = "auto"
@@ -256,9 +299,9 @@ class PipelineSpec:
     teach_quality_min_instruction_chars: int = 10
     teach_quality_min_input_chars: int = 120
     teach_quality_min_output_chars: int = 60
-    teach_quality_max_output_chars: int = 2400
+    teach_quality_max_output_chars: int = 4000
     teach_quality_min_bullets: int = 2
-    teach_quality_max_bullets: int = 10
+    teach_quality_max_bullets: int = 12
     teach_quality_min_overlap: float = 0.35
     teach_quality_max_output_ratio: float = 0.9
     teach_quality_dedup: bool = True
@@ -355,6 +398,7 @@ class DataCurationPipeline:
 
             self._write_manifest(state="running", steps_requested=steps)
             self._write_pipeline_status(state="running")
+            self._build_auto_denylist()
             if self.spec.resume:
                 self._append_event(
                     {
@@ -757,6 +801,152 @@ class DataCurationPipeline:
             }
         finally:
             self._release_locks()
+
+    # ------------------------------------------------------------------
+    # Auto denylist
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _keyword_patterns(keywords: List[str]) -> List[str]:
+        patterns: List[str] = []
+        for keyword in keywords:
+            keyword = keyword.strip().lower()
+            if not keyword:
+                continue
+            patterns.append(f"*{keyword}*")
+        return patterns
+
+    def _build_auto_denylist(self) -> None:
+        if not self.spec.auto_denylist:
+            return
+        allowlist = self.spec.allowlist_file
+        if allowlist is None or not allowlist.exists():
+            self.stats.setdefault("auto_denylist", {})["status"] = "allowlist_missing"
+            return
+        target = self.spec.auto_denylist_path or (self.workspace / "denylist_auto.txt")
+        keyword_patterns = self._keyword_patterns(self.spec.fast_transcribe_deny_keywords)
+        try:
+            invalid = build_media_denylist(
+                allowlist_file=allowlist,
+                output_path=target,
+                ffprobe_binary=self.spec.ffprobe_binary,
+            )
+        except Exception as exc:
+            self.stats.setdefault("auto_denylist", {})["error"] = str(exc)
+            invalid = []
+        existing = []
+        if target.exists():
+            existing = [
+                line.strip()
+                for line in target.read_text(encoding="utf-8", errors="ignore").splitlines()
+                if line.strip()
+            ]
+        combined = keyword_patterns + [entry for entry in existing if entry not in keyword_patterns]
+        if combined:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("\n".join(combined) + "\n", encoding="utf-8")
+            self.spec.denylist_file = target
+            self.stats["auto_denylist"] = {
+                "path": str(target),
+                "count": len(invalid),
+                "keyword_patterns": len(keyword_patterns),
+            }
+        else:
+            self.stats["auto_denylist"] = {"status": "no_invalid_files"}
+
+    def _build_auto_denylist_from_scan(
+        self,
+        scan_index_path: Path,
+        *,
+        force: bool = False,
+    ) -> Dict[str, object]:
+        if not self.spec.auto_denylist or not scan_index_path.exists():
+            return {}
+
+        stats = self.stats.setdefault("auto_denylist", {})
+        try:
+            current_mtime = scan_index_path.stat().st_mtime
+        except OSError:
+            current_mtime = None
+        if not force and current_mtime is not None and stats.get("scan_index_mtime") == current_mtime:
+            return {}
+
+        video_paths: List[str] = []
+        seen: set[str] = set()
+        with scan_index_path.open("r", encoding="utf-8", errors="ignore") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except Exception:
+                    continue
+                raw_path = entry.get("path") or ""
+                if not raw_path:
+                    continue
+                candidate = Path(raw_path).expanduser()
+                if not candidate.is_absolute():
+                    candidate = (self.workspace / candidate).resolve()
+                suffix = candidate.suffix.lower()
+                if suffix not in VIDEO_EXTENSIONS:
+                    continue
+                normalized = str(candidate)
+                if normalized in seen:
+                    continue
+                seen.add(normalized)
+                video_paths.append(normalized)
+
+        stats["scan_index_mtime"] = current_mtime
+        stats["video_allowlist_count"] = len(video_paths)
+        if not video_paths:
+            return {"allowlist": 0}
+
+        allowlist_path = self.workspace / "video_allowlist.txt"
+        allowlist_path.parent.mkdir(parents=True, exist_ok=True)
+        allowlist_path.write_text("\n".join(video_paths) + "\n", encoding="utf-8")
+
+        denylist_path = self.workspace / "transcribe_denylist.txt"
+        if denylist_path.exists():
+            denylist_path.unlink()
+        keyword_patterns = self._keyword_patterns(self.spec.fast_transcribe_deny_keywords)
+        try:
+            invalid = build_media_denylist(
+                allowlist_file=allowlist_path,
+                output_path=denylist_path,
+                ffprobe_binary=self.spec.ffprobe_binary,
+            )
+        except Exception as exc:
+            stats["auto_denylist_error"] = str(exc)
+            invalid = []
+
+        existing = []
+        if denylist_path.exists():
+            existing = [
+                line.strip()
+                for line in denylist_path.read_text(encoding="utf-8", errors="ignore").splitlines()
+                if line.strip()
+            ]
+        combined = keyword_patterns + [entry for entry in existing if entry not in keyword_patterns]
+        if combined:
+            denylist_path.parent.mkdir(parents=True, exist_ok=True)
+            denylist_path.write_text("\n".join(combined) + "\n", encoding="utf-8")
+            self.spec.denylist_file = denylist_path
+            stats.update(
+                {
+                    "video_allowlist": str(allowlist_path),
+                    "denylist_path": str(denylist_path),
+                    "invalid_count": len(invalid),
+                    "keyword_patterns": len(keyword_patterns),
+                }
+            )
+        else:
+            stats["status"] = "no_invalid_files"
+        stats["scan_index_mtime"] = current_mtime
+        return {
+            "allowlist_count": len(video_paths),
+            "invalid_count": len(invalid),
+        }
 
     # ------------------------------------------------------------------
     # Step resolution and manifest
@@ -1620,7 +1810,7 @@ class DataCurationPipeline:
             raise ValueError("No scan roots available. Provide --pipeline-source or downloads.")
 
         out_path = self.workspace / "scan_index.jsonl"
-        filter_enabled = self._has_scan_filters()
+        filter_enabled = self._has_scan_filters() or self.spec.auto_denylist
         raw_path = self.workspace / "scan_index_raw.jsonl" if filter_enabled else out_path
 
         count = self._write_scan_index(scan_roots, raw_path)
@@ -1631,6 +1821,9 @@ class DataCurationPipeline:
             self.outputs["scan_index_raw"] = str(raw_path)
             self.outputs["scan_filter_report"] = str(report["report_path"])
             self.stats["scan_filter"] = report
+            self._build_auto_denylist_from_scan(out_path, force=True)
+        else:
+            self._build_auto_denylist_from_scan(raw_path, force=True)
 
         self.outputs["scan_index"] = str(out_path)
         self.stats["scan"] = {"roots": [str(p) for p in scan_roots], "files": kept}
@@ -1945,6 +2138,27 @@ class DataCurationPipeline:
         }
         path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
 
+    def _transcribe_marker_path(self) -> Path:
+        return self.workspace / "transcribe.done"
+
+    def _write_transcribe_marker(
+        self,
+        *,
+        records: int,
+        output_mode: str,
+        output: Path,
+        fast_transcribe: bool,
+    ) -> None:
+        payload = {
+            "records": int(records),
+            "output_mode": output_mode,
+            "output": str(output),
+            "fast_transcribe": bool(fast_transcribe),
+            "completed_at": _now_iso(),
+        }
+        path = self._transcribe_marker_path()
+        path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+
     def _teaching_units_count(self) -> Optional[int]:
         db_path = self.workspace / "data_curator.db"
         if not db_path.exists():
@@ -2028,6 +2242,207 @@ class DataCurationPipeline:
         self._run_script(script, extra_args=args, cwd=self.workspace, step_name="train")
         self.outputs["trained_model"] = str(output_dir)
 
+    def _tune_transcribe_for_performance(self, effective_preset: str) -> None:
+        engine = (self.spec.transcribe_engine or "auto").strip().lower()
+        if engine not in {"auto", "faster-whisper"}:
+            return
+        tuning: Dict[str, object] = {}
+        if effective_preset == "max-performance":
+            if self.spec.transcribe_faster_whisper_batch_size <= 0:
+                self.spec.transcribe_faster_whisper_batch_size = 4
+                tuning["batch_size"] = 4
+            if self.spec.transcribe_max_chars < 300_000:
+                self.spec.transcribe_max_chars = 400_000
+                tuning["max_chars"] = 400_000
+            compute_type = (self.spec.transcribe_faster_whisper_compute_type or "").strip().lower()
+            if not compute_type:
+                self.spec.transcribe_faster_whisper_compute_type = "float16"
+                tuning["compute_type"] = "float16"
+            if self.spec.fast_transcribe_enabled and self.spec.fast_transcribe_preextract is None:
+                self.spec.fast_transcribe_preextract = True
+                self.spec.fast_transcribe_preextract_allow_fallback = True
+                fast_tuning = self.stats.setdefault("fast_transcribe_tuning", {})
+                fast_tuning["preextract"] = True
+                fast_tuning["preextract_allow_fallback"] = True
+
+        if self.spec.transcribe_auto_tune or effective_preset == "max-performance":
+            tuner_updates = self._apply_transcribe_tuner()
+            tuning.update(tuner_updates)
+            fast_tuning = self._apply_fast_transcribe_tuner()
+            if fast_tuning:
+                self.stats.setdefault("fast_transcribe_tuning", {}).update(fast_tuning)
+
+        if effective_preset == "max-performance" and self.spec.fast_transcribe_enabled:
+            fast_tuning = self.stats.setdefault("fast_transcribe_tuning", {})
+            if self.spec.fast_transcribe_batch_size < 6:
+                self.spec.fast_transcribe_batch_size = 6
+                fast_tuning["batch_size"] = 6
+            if self.spec.fast_transcribe_beam_size > 3:
+                self.spec.fast_transcribe_beam_size = 3
+                fast_tuning["beam_size"] = 3
+            if self.spec.fast_transcribe_chunk_length < 45:
+                self.spec.fast_transcribe_chunk_length = 45.0
+                fast_tuning["chunk_length"] = 45.0
+            if self.spec.fast_transcribe_preextract_workers < 4:
+                cpu_count = os.cpu_count() or 4
+                worker_target = min(6, max(4, cpu_count // 2))
+                self.spec.fast_transcribe_preextract_workers = worker_target
+                fast_tuning["preextract_workers"] = worker_target
+
+        if tuning:
+            self.stats.setdefault("transcribe_tuning", {}).update(tuning)
+
+    def _apply_transcribe_tuner(self) -> Dict[str, object]:
+        gpu_memory = detect_gpu_memory_gb(device=self.spec.transcribe_device)
+        recommended = recommend_faster_whisper_settings(
+            gpu_memory_gb=gpu_memory,
+            current_batch_size=self.spec.transcribe_faster_whisper_batch_size,
+            current_beam_size=self.spec.transcribe_faster_whisper_beam_size,
+            current_cpu_threads=self.spec.transcribe_faster_whisper_cpu_threads,
+            current_compute_type=(self.spec.transcribe_faster_whisper_compute_type or "").strip(),
+        )
+        if not recommended:
+            return {}
+
+        if "batch_size" in recommended:
+            self.spec.transcribe_faster_whisper_batch_size = int(recommended["batch_size"])  # type: ignore[arg-type]
+        if "beam_size" in recommended:
+            self.spec.transcribe_faster_whisper_beam_size = int(recommended["beam_size"])  # type: ignore[arg-type]
+        if "cpu_threads" in recommended:
+            self.spec.transcribe_faster_whisper_cpu_threads = int(recommended["cpu_threads"])  # type: ignore[arg-type]
+        if "compute_type" in recommended:
+            self.spec.transcribe_faster_whisper_compute_type = str(recommended["compute_type"])  # type: ignore[arg-type]
+
+        return recommended
+
+    def _apply_fast_transcribe_tuner(self) -> Dict[str, object]:
+        if not self.spec.fast_transcribe_enabled:
+            return {}
+        gpu_memory = detect_gpu_memory_gb(device=self.spec.transcribe_device)
+        recommended = recommend_faster_whisper_settings(
+            gpu_memory_gb=gpu_memory,
+            current_batch_size=self.spec.fast_transcribe_batch_size,
+            current_beam_size=self.spec.fast_transcribe_beam_size,
+            current_cpu_threads=0,
+            current_compute_type=(self.spec.fast_transcribe_compute_type or "").strip(),
+        )
+        if not recommended:
+            return {}
+
+        if "batch_size" in recommended:
+            self.spec.fast_transcribe_batch_size = int(recommended["batch_size"])  # type: ignore[arg-type]
+        if "beam_size" in recommended:
+            self.spec.fast_transcribe_beam_size = int(recommended["beam_size"])  # type: ignore[arg-type]
+        if "compute_type" in recommended:
+            self.spec.fast_transcribe_compute_type = str(recommended["compute_type"])  # type: ignore[arg-type]
+        recommended.pop("cpu_threads", None)
+        return recommended
+
+    def _load_fast_transcribe_candidates(self, input_path: Path) -> List[Path]:
+        candidates: List[Path] = []
+        if not input_path.exists():
+            return candidates
+        with input_path.open("r", encoding="utf-8", errors="ignore") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except Exception:
+                    continue
+                path_value = entry.get("path") or entry.get("source_path") or entry.get("name")
+                if not path_value:
+                    continue
+                path = Path(path_value).expanduser()
+                if not path.is_absolute():
+                    path = (self.workspace / path).resolve()
+                if path not in candidates:
+                    candidates.append(path)
+        return candidates
+
+    def _split_fast_transcribe_inputs(self, input_path: Path) -> Tuple[List[Path], Optional[Path]]:
+        media_candidates: List[Path] = []
+        non_media_entries: List[Dict[str, object]] = []
+        media_exts = MEDIA_AUDIO_EXT | MEDIA_VIDEO_EXT
+        if not input_path.exists():
+            return media_candidates, None
+        with input_path.open("r", encoding="utf-8", errors="ignore") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except Exception:
+                    continue
+                path_value = entry.get("path") or entry.get("source_path") or entry.get("name")
+                if not path_value:
+                    continue
+                path = Path(str(path_value)).expanduser()
+                if not path.is_absolute():
+                    path = (self.workspace / path).resolve()
+                if path.suffix.lower() in media_exts:
+                    if path not in media_candidates:
+                        media_candidates.append(path)
+                else:
+                    non_media_entries.append(entry)
+        if not non_media_entries:
+            return media_candidates, None
+        non_media_path = self.workspace / "transcribe_non_media.jsonl"
+        non_media_path.write_text(
+            "\n".join(json.dumps(entry, ensure_ascii=False) for entry in non_media_entries) + "\n",
+            encoding="utf-8",
+        )
+        return media_candidates, non_media_path
+
+    def _run_fast_transcribe(
+        self,
+        *,
+        candidates: List[Path],
+        output_mode: str,
+        output_path: Path,
+        output_dir: Optional[Path],
+    ) -> Optional[Dict[str, object]]:
+        if not candidates:
+            return None
+        self._ensure_cuda_libs()
+        denylist_path = self.spec.denylist_file or (self.workspace / "transcribe_denylist.txt")
+        denylist_patterns = self._load_filter_patterns([], denylist_path) if denylist_path else []
+        config = FastTranscriberConfig(
+            model_id=self.spec.fast_transcribe_model_id,
+            device=self.spec.transcribe_device,
+            compute_type=self.spec.fast_transcribe_compute_type,
+            beam_size=self.spec.fast_transcribe_beam_size,
+            temperature=self.spec.fast_transcribe_temperature,
+            chunk_length=self.spec.fast_transcribe_chunk_length,
+            batch_size=self.spec.fast_transcribe_batch_size,
+            vad_filter=True,
+        )
+        stats = transcribe_candidates(
+            candidates=candidates,
+            output_mode=output_mode,
+            output_path=output_path,
+            output_dir=output_dir,
+            config=config,
+            language=self.spec.transcribe_language,
+            deny_keywords=self.spec.fast_transcribe_deny_keywords,
+            denylist_patterns=denylist_patterns,
+            denylist_path=denylist_path,
+            drop_garbled=True,
+            preextract_audio=bool(self.spec.fast_transcribe_preextract),
+            preextract_dir=self.spec.fast_transcribe_preextract_dir,
+            preextract_workers=self.spec.fast_transcribe_preextract_workers,
+            preextract_hwaccel=self.spec.fast_transcribe_preextract_hwaccel,
+            preextract_keep=self.spec.fast_transcribe_preextract_keep,
+            preextract_allow_fallback=self.spec.fast_transcribe_preextract_allow_fallback,
+            skip_existing=self.spec.resume,
+        )
+        target = output_dir if output_dir else output_path
+        self.outputs["transcribed_text"] = str(target)
+        self.stats.setdefault("fast_transcribe", {}).update(stats)
+        return stats
+
     def step_transcribe(self) -> None:
         script = ROOT / "scripts" / "transcribe_media.py"
         if not script.exists():
@@ -2043,15 +2458,65 @@ class DataCurationPipeline:
                 return
             raise FileNotFoundError("Missing train_candidates.jsonl for transcription.")
 
+        scan_index = self.workspace / "scan_index.jsonl"
+        if scan_index.exists():
+            self._build_auto_denylist_from_scan(scan_index, force=False)
+
         is_large_run = self._is_large_transcribe_run(input_path)
         requested_preset = (self.spec.performance_preset or "balanced").strip().lower()
         effective_preset = requested_preset
         if requested_preset == "auto" and is_large_run:
             effective_preset = "max-performance"
             self.spec.performance_preset = effective_preset
+        self._tune_transcribe_for_performance(effective_preset)
         output_mode = self._resolve_transcribe_output_mode(input_path)
         output_path = self._transcribed_output_file()
         output_dir = self._transcribed_output_dir() if output_mode == "per-file" else None
+        fast_stats = None
+        fast_transcribe_used = False
+        if (
+            self.spec.fast_transcribe_enabled
+            and (self.spec.transcribe_engine or "auto").strip().lower() in {"auto", "faster-whisper"}
+        ):
+            media_candidates, non_media_path = self._split_fast_transcribe_inputs(input_path)
+            try:
+                fast_stats = self._run_fast_transcribe(
+                    candidates=media_candidates,
+                    output_mode=output_mode,
+                    output_path=output_path,
+                    output_dir=output_dir,
+                )
+            except Exception as exc:
+                self.stats.setdefault("fast_transcribe_errors", []).append(str(exc))
+            if fast_stats and fast_stats.get("records"):
+                fast_transcribe_used = True
+            if fast_transcribe_used and not non_media_path:
+                transcribe_stats = {
+                    "records": fast_stats["records"],
+                    "input": str(input_path),
+                    "output_mode": output_mode,
+                    "performance_preset": (self.spec.performance_preset or "balanced"),
+                    "performance_preset_requested": requested_preset,
+                    "performance_preset_effective": effective_preset,
+                    "large_run": is_large_run,
+                    "fast_transcribe": True,
+                    "fast_stats": fast_stats,
+                }
+                self.stats["transcribe"] = transcribe_stats
+                output_target = output_dir if output_mode == "per-file" and output_dir else output_path
+                self._write_transcribe_marker(
+                    records=int(fast_stats["records"]),
+                    output_mode=output_mode,
+                    output=output_target,
+                    fast_transcribe=True,
+                )
+                return
+            if non_media_path:
+                input_path = non_media_path
+            if not (fast_stats and fast_stats.get("records")):
+                self.stats.setdefault("fast_transcribe_errors", []).append(
+                    "Fast transcriber produced no records."
+                )
         args = [
             "--input",
             str(input_path),
@@ -2100,6 +2565,8 @@ class DataCurationPipeline:
             args.append("--faster-whisper-vad-filter")
         if output_dir:
             args.extend(["--output-dir", str(output_dir)])
+        if fast_transcribe_used and output_mode == "single":
+            args.append("--resume")
         if self.spec.resume and (
             (output_mode == "single" and output_path.exists())
             or (output_mode == "per-file" and output_dir and output_dir.exists())
@@ -2150,6 +2617,13 @@ class DataCurationPipeline:
             self.outputs["transcribe_denylist"] = str(denylist_path)
             transcribe_stats["denylist"] = str(denylist_path)
         self.stats["transcribe"] = transcribe_stats
+        output_target = output_dir if output_mode == "per-file" and output_dir else output_path
+        self._write_transcribe_marker(
+            records=int(transcribe_stats.get("records") or 0),
+            output_mode=output_mode,
+            output=output_target,
+            fast_transcribe=False,
+        )
 
     def _run_teach_llm(self, *, input_path: Path, output_path: Path) -> None:
         script = ROOT / "scripts" / "refine_teaching_units.py"
@@ -2169,11 +2643,21 @@ class DataCurationPipeline:
             provider,
             "--max-new-tokens",
             str(self.spec.teach_llm_max_new_tokens),
+            "--max-output-chars",
+            str(self.spec.teach_llm_max_output_chars),
             "--temperature",
             str(self.spec.teach_llm_temperature),
             "--thinking-mode",
             self.spec.teach_llm_thinking_mode,
+            "--quote-min-words",
+            str(self.spec.teach_llm_quote_min_words),
+            "--max-retries",
+            str(self.spec.teach_llm_max_retries),
         ]
+        if self.spec.teach_llm_require_quote:
+            args.append("--require-quote")
+        else:
+            args.append("--allow-no-quote")
         if self.spec.teach_llm_languages:
             args.extend(["--languages", ",".join(self.spec.teach_llm_languages)])
         if self.spec.teach_llm_max_units:
@@ -2568,6 +3052,31 @@ class DataCurationPipeline:
                 parts.insert(0, path)
         env["LD_LIBRARY_PATH"] = ":".join(parts)
         return env
+
+    def _ensure_cuda_libs(self) -> None:
+        if self.spec.transcribe_device not in {"cuda", "auto"}:
+            return
+        if self.spec.transcribe_engine not in {"auto", "faster-whisper"}:
+            return
+        paths = self._collect_cuda_lib_paths()
+        if not paths:
+            return
+        existing = os.environ.get("LD_LIBRARY_PATH", "")
+        parts = [p for p in existing.split(":") if p]
+        updated = False
+        for path in reversed(paths):
+            if path not in parts:
+                parts.insert(0, path)
+                updated = True
+        if updated:
+            os.environ["LD_LIBRARY_PATH"] = ":".join(parts)
+        for path in paths:
+            cudnn_root = Path(path)
+            for candidate in cudnn_root.glob("libcudnn*.so.9"):
+                try:
+                    ctypes.CDLL(str(candidate))
+                except OSError:
+                    continue
 
     # ------------------------------------------------------------------
     # Transcribe helpers
@@ -4363,9 +4872,10 @@ class DataCurationPipeline:
         if step == "transcribe":
             input_path = self._resolve_transcribe_input_path()
             mode = self._resolve_transcribe_output_mode(input_path)
+            marker = self._transcribe_marker_path()
             if mode == "per-file":
-                return [self._transcribed_output_dir()]
-            return [self._transcribed_output_file()]
+                return [self._transcribed_output_dir(), marker]
+            return [self._transcribed_output_file(), marker]
         if step == "extract":
             candidate = self.outputs.get("extracted_text")
             if candidate:

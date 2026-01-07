@@ -162,8 +162,16 @@ Transkription:
 - Performance-Preset: `--pipeline-performance-preset` (balanced/max-performance/auto).
   Auto nutzt per-file Transcribe-Ausgabe bei grossen Runs (Schwelle via
   `--pipeline-performance-large-threshold`).
+- Auto-Denylist: `--pipeline-auto-deny` (default on, `--pipeline-no-auto-deny` zum Abschalten) baut aus `scan_index.jsonl` jede MP4-Datei einmal mit `ffprobe` um fehlerhafte Streams zu erkennen und schreibt `transcribe_denylist.txt` (inkl. Keyword-Patterns wie `onlyfans`, `porn`).
+- Auto-Tuning: `--pipeline-transcribe-auto-tune` passt faster-whisper batch/beam/cpu entsprechend der GPU und liefert mehr Durchsatz ohne manuelle Anpassungen.
+- Fast-Transcribe Preextract: `--pipeline-fast-transcribe-preextract` (ffmpeg Audio-Demux parallel, optional `--pipeline-fast-transcribe-preextract-hwaccel cuda` und `--pipeline-fast-transcribe-preextract-workers`).
 - Per-file Output schreibt nach `transcribed_text/` und wird fuer Downstream in
   `transcribed_text_merged.jsonl` zusammengefuehrt.
+- Benchmarking: `scripts/pipeline_speed_benchmark.py` orchestriert eine große Allowlist mit `max-performance`, Progression, Auto-Deny, Auto-Tuning (und ggf. Preextract) und protokolliert die Werte nach `storage/benchmarks/pipeline_speed.jsonl`; `--stop-after transcribe` kuerzt auf den Durchsatztest. Zur Analyse und Feinanpassung nutzt `scripts/throughput_tuner.py --summary storage/pipelines/<run_id>/pipeline_summary.json`. Vor einem Benchmark hilft `scripts/build_media_denylist.py` beim Vorfilter der Medien.
+
+Teach-LLM Refinement:
+- `scripts/refine_teaching_units.py` verwendet standardmaessig strikte Quote-Validierung (mind. ein direkter Auszug aus `source_excerpt`).
+- Pipeline-Flags: `--pipeline-teach-llm-require-quote`, `--pipeline-teach-llm-quote-min-words`, `--pipeline-teach-llm-max-retries`.
 
 Scan-Filter + Inbox:
 - Allow/Deny-Listen: `--pipeline-allow` / `--pipeline-deny` (oder File-Listen).
@@ -201,7 +209,7 @@ Lite-Mode:
   Fuer echtes Training im Lite-Mode: `--pipeline-train-real`.
 - Lite-Mode erzeugt `teaching_units.jsonl` und `training_ready_units.jsonl` aus lokalen Quellen,
   falls keine externen Curator-Skripte vorhanden sind.
-- Optionaler LLM-Refiner: `scripts/refine_teaching_units.py` (aktivierbar via `--pipeline-teach-llm`).
+- Optionaler LLM-Refiner: `scripts/refine_teaching_units.py` (aktivierbar via `--pipeline-teach-llm`, `--pipeline-teach-llm-max-output-chars`).
 - Teaching-Quality-Gate: `--pipeline-teach-quality` erzeugt `teaching_units_quality.jsonl`.
 - Curriculum-Ordering: `--pipeline-curriculum` sortiert `training_ready_units.jsonl` und
   schreibt `curriculum_index.json`.

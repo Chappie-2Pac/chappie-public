@@ -114,3 +114,8 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# Pipeline runtime artifacts (local)
+extracted_text.jsonl
+teaching_units.jsonl
+teaching_units_refined.jsonl
