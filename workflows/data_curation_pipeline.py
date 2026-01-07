@@ -1205,6 +1205,17 @@ class DataCurationPipeline:
             idx = event.get("step_index") or "-"
             reason = event.get("skip_reason") or "unknown"
             lines.append(f"{timestamp} STEP SKIP {step} ({idx}) reason={reason}")
+        elif label == "step_retry":
+            step = event.get("step") or "-"
+            idx = event.get("step_index") or "-"
+            attempt = event.get("attempt") or "-"
+            backoff = event.get("backoff_seconds")
+            suffix = f" backoff={backoff}s" if backoff is not None else ""
+            lines.append(f"{timestamp} STEP RETRY {step} ({idx}) attempt={attempt}{suffix}")
+        elif label == "step_parallel":
+            step = event.get("step") or "-"
+            idx = event.get("step_index") or "-"
+            lines.append(f"{timestamp} STEP PARALLEL {step} ({idx})")
         if not lines:
             return
         human_log = self.workspace / "human_log.txt"
