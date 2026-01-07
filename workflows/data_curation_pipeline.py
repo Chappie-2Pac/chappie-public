@@ -2287,6 +2287,7 @@ class DataCurationPipeline:
         }
         path = self._transcribe_marker_path()
         path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+        self.outputs["transcribe_marker"] = str(path)
 
     def _teaching_units_count(self) -> Optional[int]:
         db_path = self.workspace / "data_curator.db"
