@@ -1212,7 +1212,9 @@ class DataCurationPipeline:
         if label == "pipeline_start":
             steps = event.get("steps") or []
             resume = bool(event.get("resume"))
-            lines.append(f"{timestamp} PIPELINE START steps={len(steps)} resume={resume}")
+            lines.append(
+                f"{timestamp} PIPELINE START run_id={self.run_id} steps={len(steps)} resume={resume}"
+            )
         elif label == "pipeline_resume":
             steps_run = event.get("steps_run") or []
             steps_skipped = event.get("steps_skipped") or []
@@ -1228,7 +1230,10 @@ class DataCurationPipeline:
         elif label == "pipeline_error":
             step = event.get("step") or "-"
             error = event.get("error") or "unknown"
-            lines.append(f"{timestamp} PIPELINE ERROR step={step} error={error}")
+            error_id = event.get("error_id") or "-"
+            lines.append(
+                f"{timestamp} PIPELINE ERROR step={step} error={error} error_id={error_id}"
+            )
         elif label == "step_start":
             step = event.get("step") or "-"
             idx = event.get("step_index") or "-"
