@@ -191,6 +191,28 @@ def parse_args() -> argparse.Namespace:
         help="Task name for pipeline runs",
     )
     parser.add_argument(
+        "--run-id-prefix",
+        help="Prefix for pipeline run ids (default: timestamp)",
+    )
+    parser.add_argument(
+        "--pipeline-resume",
+        action="store_true",
+        help="Resume pipeline runs when manifests exist (requires --run-id-prefix)",
+    )
+    parser.add_argument(
+        "--pipeline-step",
+        action="append",
+        help="Run only specific pipeline steps (repeatable)",
+    )
+    parser.add_argument(
+        "--pipeline-start-at",
+        help="Start pipeline at a step name",
+    )
+    parser.add_argument(
+        "--pipeline-stop-after",
+        help="Stop pipeline after a step name",
+    )
+    parser.add_argument(
         "--transcribe-engine",
         default="faster-whisper",
         choices=["auto", "faster-whisper", "whisper", "vosk"],
@@ -914,6 +936,10 @@ def _run_pipeline(
     train_script: Optional[str],
     train_args: Optional[List[str]],
     allow_cpu: bool,
+    pipeline_resume: bool,
+    pipeline_step: Optional[List[str]],
+    pipeline_start_at: Optional[str],
+    pipeline_stop_after: Optional[str],
 ) -> None:
     script = Path("scripts") / "run_chappie.py"
     cmd = [
@@ -932,6 +958,15 @@ def _run_pipeline(
         "--pipeline-inbox-only",
         "--pipeline-auto-verify",
     ]
+    if pipeline_resume:
+        cmd.append("--pipeline-resume")
+    if pipeline_step:
+        for step in pipeline_step:
+            cmd.extend(["--pipeline-step", step])
+    if pipeline_start_at:
+        cmd.extend(["--pipeline-start-at", pipeline_start_at])
+    if pipeline_stop_after:
+        cmd.extend(["--pipeline-stop-after", pipeline_stop_after])
     if pipeline_full:
         cmd.append("--pipeline-full")
     elif pipeline_lite:
@@ -1027,6 +1062,9 @@ def main() -> None:
         if not source.exists():
             raise SystemExit(f"Source not found: {source}")
 
+    if args.pipeline_resume and not args.run_id_prefix:
+        raise SystemExit("--pipeline-resume requires --run-id-prefix.")
+
     if args.auto_install:
         log_router = LogRouter.from_settings(load_settings())
         log_router.log_security(
@@ -1045,7 +1083,9 @@ def main() -> None:
     if args.deny:
         deny.extend(args.deny)
 
-    run_id = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    run_id = (args.run_id_prefix or "").strip()
+    if not run_id:
+        run_id = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
     batch_index = 1
     max_batches = args.max_batches if args.max_batches and args.max_batches > 0 else None
     total_files = 0
@@ -1153,6 +1193,10 @@ def main() -> None:
                 train_script=args.train_script,
                 train_args=args.train_arg,
                 allow_cpu=args.allow_cpu,
+                pipeline_resume=args.pipeline_resume,
+                pipeline_step=args.pipeline_step,
+                pipeline_start_at=args.pipeline_start_at,
+                pipeline_stop_after=args.pipeline_stop_after,
             )
 
             workspace = Path("storage") / "pipelines" / pipeline_run_id

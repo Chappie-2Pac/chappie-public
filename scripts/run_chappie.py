@@ -3033,6 +3033,31 @@ def _compute_auto_batch_plan(
     }
 
 
+def _auto_batch_run_id_prefix(args: argparse.Namespace) -> str:
+    if args.pipeline_run_id:
+        return str(args.pipeline_run_id)
+    return datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+
+
+def _write_auto_batch_plan(
+    path: Path,
+    *,
+    payload: Dict[str, Any],
+    language: str,
+) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(payload, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+    except Exception as exc:
+        if language == "de":
+            print(f"[Auto-Batch] WARNUNG: Plan konnte nicht gespeichert werden: {exc}")
+        else:
+            print(f"[Auto-Batch] WARNING: Could not save plan: {exc}")
+
+
 def _is_within(path: Path, root: Path) -> bool:
     try:
         path.resolve().relative_to(root.resolve())
@@ -3051,10 +3076,9 @@ def _resolve_auto_batch_sources(args: argparse.Namespace) -> List[Path]:
             path = Path(text).expanduser()
             if path.exists():
                 sources.append(path)
-        return sources
     if args.pipeline_inbox:
         inbox = Path(args.pipeline_inbox).expanduser()
-        if inbox.exists():
+        if inbox.exists() and inbox not in sources:
             sources.append(inbox)
     return sources
 
@@ -3067,14 +3091,6 @@ def _should_auto_batch(args: argparse.Namespace) -> bool:
     threshold_bytes = _gb_to_bytes(args.pipeline_auto_batch_threshold_gb)
     if threshold_bytes <= 0:
         return False
-    if args.pipeline_resume or args.pipeline_run_id:
-        return False
-    if args.pipeline_step or args.pipeline_start_at or args.pipeline_stop_after:
-        return False
-    if args.pipeline_search_term:
-        return False
-    if args.pipeline_download or args.pipeline_download_search_results:
-        return False
     return True
 
 
@@ -3084,6 +3100,7 @@ def _run_auto_batch_curation(
     *,
     config_path: Optional[str],
     plan: Dict[str, Any],
+    run_id_prefix: str,
     rkc_enabled: bool,
     language: str,
 ) -> None:
@@ -3097,6 +3114,8 @@ def _run_auto_batch_curation(
     cmd.extend(["--mode", mode])
     cmd.extend(["--batch-size", str(plan["batch_size"])])
     cmd.extend(["--max-bytes", str(plan["max_bytes"])])
+    if run_id_prefix:
+        cmd.extend(["--run-id-prefix", run_id_prefix])
     if args.pipeline_auto_batch_max_batches and args.pipeline_auto_batch_max_batches > 0:
         cmd.extend(["--max-batches", str(args.pipeline_auto_batch_max_batches)])
     if config_path:
@@ -3107,6 +3126,15 @@ def _run_auto_batch_curation(
         cmd.append("--pipeline-full")
     elif args.pipeline_lite:
         cmd.append("--pipeline-lite")
+    if args.pipeline_resume:
+        cmd.append("--pipeline-resume")
+    if args.pipeline_step:
+        for step in args.pipeline_step:
+            cmd.extend(["--pipeline-step", step])
+    if args.pipeline_start_at:
+        cmd.extend(["--pipeline-start-at", args.pipeline_start_at])
+    if args.pipeline_stop_after:
+        cmd.extend(["--pipeline-stop-after", args.pipeline_stop_after])
     if args.allow_cpu:
         cmd.append("--allow-cpu")
     cmd.append("--keep-source")
@@ -3192,6 +3220,28 @@ def _run_auto_batch_curation(
         cmd.extend(["--deny-file", args.pipeline_deny_file])
     if not (args.pipeline_allow or args.pipeline_allow_file):
         cmd.extend(["--allow", "*"])
+
+    plan_path = Path(inbox_root).expanduser() / f"{run_id_prefix}_auto_batch_plan.json"
+    _write_auto_batch_plan(
+        plan_path,
+        payload={
+            "run_id_prefix": run_id_prefix,
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "sources": [str(source) for source in sources],
+            "total_files": plan.get("total_files"),
+            "total_bytes": plan.get("total_bytes"),
+            "total_gb": plan.get("total_gb"),
+            "largest_file_bytes": plan.get("largest_file"),
+            "threshold_gb": args.pipeline_auto_batch_threshold_gb,
+            "target_gb": args.pipeline_auto_batch_target_gb,
+            "batch_size": plan.get("batch_size"),
+            "max_bytes": plan.get("max_bytes"),
+            "batches": plan.get("batches"),
+            "inbox_root": inbox_root,
+            "mode": mode,
+        },
+        language=language,
+    )
 
     total_gb = plan.get("total_gb")
     if total_gb is None:
@@ -3908,6 +3958,8 @@ def _run_llm_pipeline(
     spec.network_policy = network_policy
     pipeline_defaults = get_pipeline_defaults(settings)
     _apply_pipeline_defaults(args, pipeline_defaults)
+    if args.pipeline_resume and not args.pipeline_run_id:
+        raise RuntimeError("--pipeline-resume requires --pipeline-run-id.")
     if _should_prompt_run_settings(args):
         pipeline_defaults, save_defaults = _prompt_pipeline_defaults(
             args,
@@ -3941,16 +3993,32 @@ def _run_llm_pipeline(
                 )
                 if plan:
                     plan["total_gb"] = total_bytes / (1024 ** 3)
+                    plan["total_files"] = total_files
+                    plan["total_bytes"] = total_bytes
+                    plan["largest_file"] = largest_file
+                    run_id_prefix = _auto_batch_run_id_prefix(args)
                     rkc_enabled = config.rkc.enabled
                     if args.pipeline_no_rkc:
                         rkc_enabled = False
                     elif args.pipeline_rkc:
                         rkc_enabled = True
+                    if args.pipeline_search_term or args.pipeline_download or args.pipeline_download_search_results:
+                        if language == "de":
+                            print(
+                                "[Auto-Batch] Hinweis: Search/Download-Flags werden ignoriert; "
+                                "auto-batch nutzt nur lokale Quellen."
+                            )
+                        else:
+                            print(
+                                "[Auto-Batch] Note: search/download flags are ignored; "
+                                "auto-batch uses local sources only."
+                            )
                     _run_auto_batch_curation(
                         args,
                         filtered_sources,
                         config_path=args.config,
                         plan=plan,
+                        run_id_prefix=run_id_prefix,
                         rkc_enabled=rkc_enabled,
                         language=language,
                     )
@@ -3976,8 +4044,6 @@ def _run_llm_pipeline(
         spec.inbox_dir = Path(args.pipeline_inbox)
     spec.inbox_only = args.pipeline_inbox_only
     if args.pipeline_resume:
-        if not args.pipeline_run_id:
-            raise RuntimeError("--pipeline-resume requires --pipeline-run-id.")
         spec.resume = True
     elif manifest_candidate and manifest_candidate.exists():
         if args.pipeline_no_auto_resume:
