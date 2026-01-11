@@ -1566,11 +1566,8 @@ def parse_args() -> argparse.Namespace:
     )
     pipeline.add_argument(
         "--pipeline-fast-transcribe-deny-keywords",
-        default="porn,sex,adult,onlyfans,orgy,xxx,nsfw,nude,teen,teenager",
-        help=(
-            "Comma-separated keywords to skip for fast transcribe "
-            "(default: porn,sex,adult,onlyfans,orgy,xxx,nsfw,nude,teen,teenager)"
-        ),
+        default="",
+        help="Comma-separated keywords to skip for fast transcribe (default: none)",
     )
     pipeline.add_argument(
         "--pipeline-fast-transcribe-preextract",

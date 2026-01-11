@@ -424,7 +424,6 @@ Fast Transcriber (neuer, GPU-first helper):
 python scripts/fast_transcriber.py --allowlist storage/tmp_video_allowlist_large3.txt \
   --output-dir storage/transcripts_fast --model-id small --device cuda \
   --compute-type float32 --beam-size 5 --chunk-length 30 --batch-size 3 \
-  --deny-keywords adult,sex,porn,onlyfans \
   --preextract-audio --preextract-hwaccel cuda --preextract-workers 2
 ```
 `fast_transcriber.py` keeps faster-whisper busy by chunking media, skipping keyword matches, dropping garbled transcripts, and writing per-file JSON results before any pipeline run; use it to warm-up the GPU + detect/suppress bad inputs (float32 retries are invoked only when necessary). Chappie now runs the fast transcriber automatically (`--pipeline-fast-transcribe`, on by default) before the built-in transcribe step so larger runs reuse the faster pipeline output by default.
@@ -437,7 +436,6 @@ Großer Durchsatz-Benchmark:
 python scripts/pipeline_speed_benchmark.py \
   --transcribe-device cuda \
   --allow-cpu \
-  --exclude-keywords "onlyfans,porn,sex,adult" \
   --fast-preextract --fast-preextract-hwaccel cuda --fast-preextract-workers 2 \
   --stop-after transcribe
 ```

@@ -162,7 +162,7 @@ Transkription:
 - Performance-Preset: `--pipeline-performance-preset` (balanced/max-performance/auto).
   Auto nutzt per-file Transcribe-Ausgabe bei grossen Runs (Schwelle via
   `--pipeline-performance-large-threshold`).
-- Auto-Denylist: `--pipeline-auto-deny` (default on, `--pipeline-no-auto-deny` zum Abschalten) baut aus `scan_index.jsonl` jede MP4-Datei einmal mit `ffprobe` um fehlerhafte Streams zu erkennen und schreibt `transcribe_denylist.txt` (inkl. Keyword-Patterns wie `onlyfans`, `porn`).
+- Auto-Denylist: `--pipeline-auto-deny` (default on, `--pipeline-no-auto-deny` zum Abschalten) baut aus `scan_index.jsonl` jede MP4-Datei einmal mit `ffprobe` um fehlerhafte Streams zu erkennen und schreibt `transcribe_denylist.txt`. Zusaetzliche Keyword-Patterns kannst du bei Bedarf via `--pipeline-fast-transcribe-deny-keywords` liefern.
 - Auto-Tuning: `--pipeline-transcribe-auto-tune` passt faster-whisper batch/beam/cpu entsprechend der GPU und liefert mehr Durchsatz ohne manuelle Anpassungen.
 - Fast-Transcribe Preextract: `--pipeline-fast-transcribe-preextract` (ffmpeg Audio-Demux parallel, optional `--pipeline-fast-transcribe-preextract-hwaccel cuda` und `--pipeline-fast-transcribe-preextract-workers`).
 - Per-file Output schreibt nach `transcribed_text/` und wird fuer Downstream in

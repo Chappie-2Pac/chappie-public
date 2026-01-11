@@ -1016,3 +1016,12 @@ Performance brainstorm (2026-01-04):
 - Use per-file outputs + merge-on-demand (done for transcribe/extract/chunk/dedup).
 - Cache + content hashes to skip unchanged sources; store lineage in dataset_version.
 - Consider Rust/C++ for heavy text chunk/dedup hashing (Shingles/Jaccard).
+
+Session handoff (2026-01-11):
+- CUDA/NVML error is resolved; GPU tests can fail if a pipeline is already using the GPU.
+- GitHub deploy works; USB deploy deferred. Jetson install is planned locally with a screen (no SSH).
+- Standard start is now `python scripts/run_chappie_tmux.py -- --mode cli` (sidecar enabled).
+- Bootstrap installer available: `python scripts/bootstrap_chappie.py` (system deps + venv + pip).
+- Fast-Transcribe deny keywords are now empty by default; adult-content filters removed by default.
+- Input data for full pipeline is now curated in `/home/christoph/Downloads/Pipeline_full`.
+- Remaining weekly todo: items 9-12 in final_plan.md; watchouts: Access Guard re-audit + custom-llm-lab path parameterization.

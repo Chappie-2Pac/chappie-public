@@ -15,13 +15,12 @@
 - Frontend-LLM bleibt deaktiviert, bis explizit anders entschieden.
 
 ## Known blockers (current)
-- CUDA/NVML not healthy on this host (torch.cuda.is_available=false; nvidia-smi NVML init failed).
-- Jetson reachable IP/user known, but SSH currently not reachable from laptop (likely WLAN isolation or sshd/firewall on Jetson).
-- Sync chappie-work -> chappie needed for USB deploy; earlier permission denied (user reports write test now works, verify).
+- No active blockers. GPU tests can fail if a pipeline is already using the GPU.
+- Jetson install works via GitHub; SSH not required (local screen install planned). USB deploy deferred.
 
 ## Potential gaps / watchouts (audit list)
-- PDF extraction in `custom-llm-lab/data_curator/extract_content.py` needs `pdfminer.six` in
-  requirements or preflight checks.
+- ~~PDF extraction in `custom-llm-lab/data_curator/extract_content.py` needs `pdfminer.six` in
+  requirements or preflight checks.~~ (done: added to requirements.txt)
 - ~~Per-file transcribe outputs must create parent dirs before writing.~~ (done: `scripts/transcribe_media.py`)
 - ~~Pipeline script runner must fall back when `sys.executable` is stale.~~
   (done: `workflows/data_curation_pipeline.py`)
@@ -102,9 +101,12 @@
   - ~~A6.2 Benchmark + Auto-Tuning pro Pipeline-Step.~~
     (done: per-step benchmark overrides wired via BenchmarkRunner)
 - A7 UI/UX
-  - A7.1 Startmenue als Hauptmenue (shortcuts aus Help integrieren).
-  - A7.2 Sidebar/Statusbar (Hardware + Status + Shortcuts).
-  - A7.3 Input-Router: CLI bleibt steuerbar waehrend Jobs laufen.
+  - ~~A7.1 Startmenue als Hauptmenue (shortcuts aus Help integrieren).~~
+    (done: `menu/menue` zeigt Start-Prompt + Quick Actions wie beim Start)
+  - ~~A7.2 Sidebar/Statusbar (Hardware + Status + Shortcuts).~~
+    (done: Sidebar mit System/Tasks/Prozessen + Sidecar-Viewer + GUI + tmux Mode)
+  - ~~A7.3 Input-Router: CLI bleibt steuerbar waehrend Jobs laufen.~~
+    (done: Background-Tasks + attach/send + SIGINT routing)
 
 ### Phase B (Beta)
 - B1 Visualer Pipeline/Workflow-Builder (TUI) + Presets + Auto-Preflight.
@@ -128,17 +130,19 @@
 - Einheitliche Prompt-Layouts fuer LLM-Front, Mistral, Booster.
 - Settings-UI pro Modul/Workflow (nur relevante Optionen anzeigen).
 - Onboarding-Flow fuer neue Nutzer (kurze Guided CLI).
-- Interface-Layer-Manager (Statusbar, Pipeline-Progress, Sidebar).
+- Interface-Layer-Manager (Statusbar, Pipeline-Progress, Sidebar). (done: interface_manager + layers)
+- Sidebar rechts: Hardware-Status + Prozessliste + Chappie-Status (langsam aktualisiert). (done: sidebar stats + processes + tasks)
+- Eingabe-Router: waehrend Scripts laufen bleibt CLI steuerbar (stdin wird abgefangen). (done: task manager attach/send + SIGINT)
 - Sidebar rechts: Hardware-Status + Prozessliste + Chappie-Status (langsam aktualisiert).
 - Eingabe-Router: waehrend Scripts laufen bleibt CLI steuerbar (stdin wird abgefangen).
 
 ### UI Runtime (Sidebar/Taskmanager)
-- Layout-Engine fuer 2 Spalten (links CLI, rechts Sidebar), Fallback bei zu schmalem Terminal.
-- Sidebar-Quellen: GPU/CPU/RAM (nvidia-smi/torch/proc), Prozessliste (ps/proc), Status-Events.
-- Status-Aggregator: gefilterte Meldungen aus Pipeline/Errors/Workflow.
-- Update-Throttling (z.B. 1-2s) fuer geringe Performance-Last.
-- Input-Router: Child-Process ohne stdin; Ctrl+C sendet SIGINT an Child.
-- Xbox-Style: gruene Header, dunkler Look, Lava-Lampen-Animation im Idle-Modus.
+- Layout-Engine fuer 2 Spalten (links CLI, rechts Sidebar), Fallback bei zu schmalem Terminal. (done: inline columns + merge fallback + sidecar)
+- Sidebar-Quellen: GPU/CPU/RAM (nvidia-smi/torch/proc), Prozessliste (ps/proc), Status-Events. (done)
+- Status-Aggregator: gefilterte Meldungen aus Pipeline/Errors/Workflow. (done: status_messages + pipeline events)
+- Update-Throttling (z.B. 1-2s) fuer geringe Performance-Last. (done)
+- Input-Router: Child-Process ohne stdin; Ctrl+C sendet SIGINT an Child. (done)
+- Xbox-Style: gruene Header, dunkler Look, Lava-Lampen-Animation im Idle-Modus. (done)
 
 ### workflows/
 - Modul-Registry: deklarative Metadaten fuer Optionen/Abhaengigkeiten.
@@ -155,6 +159,7 @@
 - Chatlog-Import: Standardpfad + Checks + Pipeline-Run.
 - Downloads-Batch: sicherer Dry-Run + Report + Freigabe-Check.
 - Jetson-Tools: Sync-Skripte (rsync) + Validierung.
+- Bootstrap: system deps + venv + pip install (done: install_system_deps.py + bootstrap_chappie.py).
 
 ### memory/ + reasoning/
 - Session-Summaries fuer Mensch/LLM konsistent formatieren.
@@ -192,11 +197,13 @@ Erledigt:
 - Pipeline Cleanup: scripts/pipeline_cleanup.py (dry-run by default, loescht nur completed Runs).
 - Pipeline Builder: Template "mistral-copilot-training" (Docs/Kurse + Stub-Training).
 - Performance: faster-whisper Tuning-Flags + Rust-Engine Hooks (Chunk/Dedup) + optional Parquet-Mirror.
+- UI: sidecar viewer (terminal + GUI) + tmux helper; menu shows startup prompt on demand.
+- Bootstrap: system deps installer + one-shot env setup (bootstrap_chappie.py).
+- Fast-Transcribe: default deny keywords entfernt (Filter jetzt opt-in).
 
 Offen (naechste Schritte):
-1) A7 UI/UX (Startmenue + Sidebar + Input-Router).
-2) Session handoff packen (Restart-Prompt + aktuelle Blocker) in LEARN_BOOK.
-3) USB Deploy: chappie-work -> chappie sync, USB mount, local transport deploy.
+1) Session handoff packen (Restart-Prompt + aktuelle Blocker) in LEARN_BOOK.
+2) USB Deploy: deferred (GitHub install ok; local screen install geplant).
 
 ## Aktuelle Kurz-ToDo (neu, Weekly Limit):
 9) Pro-Quelle Teaching-Units: pro Datei eigene Teaching-Units-Datei, inkl. Zitat/Original-Auszug
@@ -204,10 +211,10 @@ Offen (naechste Schritte):
 10) Code-/Script-Analyse erweitern (weitere Sprachen, kontextbewahrendes Chunking).
 11) Pipeline-Qualitaetsreport: Coverage + fehlende/geskipte Quellen klar listen.
 12) Transcribe-Qualitaet fuer Video bestaetigen (garbled retry + Resume-Run).
-13) Audit aller Netzwerkpfade ausserhalb der Pipeline (mistral_download, model_manager,
-    refine_teaching_units, custom-llm-lab LLM-Skripte) + Access Guard/Policy.
-14) Localhost/Ollama Policy klar definieren (explizite Zustimmung + Logging).
-15) Auto-Install in batch_curation (apt/pip) nur explizit + Security-Log.
+13) ~~Audit aller Netzwerkpfade ausserhalb der Pipeline (mistral_download, model_manager,
+    refine_teaching_units, custom-llm-lab LLM-Skripte) + Access Guard/Policy.~~ (done: A2.4)
+14) ~~Localhost/Ollama Policy klar definieren (explizite Zustimmung + Logging).~~ (done: A2.5)
+15) ~~Auto-Install in batch_curation (apt/pip) nur explizit + Security-Log.~~ (done: A2.6)
 
 ## Minimaler Ausfuehrungsplan (Reihenfolge)
 1) A1 Pipeline Reliability + A3 Observability (Stabilitaet zuerst).

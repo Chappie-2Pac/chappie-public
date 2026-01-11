@@ -279,8 +279,8 @@ def main() -> None:
     )
     parser.add_argument(
         "--exclude-keywords",
-        default="OnlyFans,porn,sex,adult",
-        help="Comma-separated keywords to skip when auto-building an allowlist.",
+        default="",
+        help="Comma-separated keywords to skip when auto-building an allowlist (default: none).",
     )
     args = parser.parse_args()
 

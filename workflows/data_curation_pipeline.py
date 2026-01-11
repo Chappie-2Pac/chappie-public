@@ -240,20 +240,7 @@ class PipelineSpec:
     fast_transcribe_temperature: float = 0.2
     fast_transcribe_chunk_length: float = 30.0
     fast_transcribe_batch_size: int = 3
-    fast_transcribe_deny_keywords: List[str] = field(
-        default_factory=lambda: [
-            "porn",
-            "sex",
-            "adult",
-            "onlyfans",
-            "orgy",
-            "xxx",
-            "nsfw",
-            "nude",
-            "teen",
-            "teenager",
-        ]
-    )
+    fast_transcribe_deny_keywords: List[str] = field(default_factory=list)
     fast_transcribe_preextract: Optional[bool] = None
     fast_transcribe_preextract_workers: int = 2
     fast_transcribe_preextract_hwaccel: str = "auto"

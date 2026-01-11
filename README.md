@@ -275,7 +275,6 @@ Run `scripts/pipeline_speed_benchmark.py` against a sizeable media set to confir
 python scripts/pipeline_speed_benchmark.py \
   --transcribe-device cuda \
   --allow-cpu \
-  --exclude-keywords "onlyfans,porn,sex,adult" \
   --fast-preextract --fast-preextract-hwaccel cuda --fast-preextract-workers 2 \
   --stop-after transcribe
 ```
