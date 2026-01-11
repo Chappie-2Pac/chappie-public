@@ -7,7 +7,7 @@ Scope:
 
 ## Summary
 - Plan is not fully completed; Phase A is mostly implemented in code, but several items remain partial or unvalidated on real data/GPU.
-- Phase B/C are largely unstarted (design-level only).
+- Phase B1-B3 implemented (builders + connectors + hub client/pairing); B4/C pending.
 - No active PATH_TO_/REPLACE_/TODO_/CHANGEME placeholders in configs or tasks; only doc references remain.
 - Network re-audit completed (Access Guard + policy checks verified for network scripts).
 
@@ -24,13 +24,14 @@ Scope:
 - A7 UI/UX: done in code (start menu, sidebar, input router, task manager).
 
 ## Phase B/C (final_plan.md)
-- B1-B4, C1-C3: not implemented (design targets only).
+- B1-B3: implemented (builders, connectors, multi-device hub tooling).
+- B4, C1-C3: not implemented (design targets only).
 
 ## User Notes (Anmerkungen_des_Benutzers-erst-READ_ME.md-lesen.md)
 - Quality summaries too shallow / teaching unit length: open (model tuning + chunk sizing).
 - PDF parsing via Firefox (OCR/render correctness): open (no Firefox-based extraction path).
 - Teaching units should include full-file citations per document: partial (per-file transcribe output supported, but per-doc unit grouping not enforced end-to-end).
-- Internet search + web server + docs kept current: partial (providers and hub implemented; full doc audit still pending).
+- Internet search + web server + docs kept current: partial (providers + hub client/pairing implemented; full doc audit still pending).
 - Task manager with foreground control + detailed ETA: partial (ETA estimates + attach log with /send; no true stdin TTY attach).
 - Sidebar CPU alignment: done.
 - Transcribe performance: partial (auto per-file output + max-performance for large runs enforced; still needs GPU utilization tuning).

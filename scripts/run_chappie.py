@@ -785,6 +785,16 @@ def parse_args() -> argparse.Namespace:
         "--ca-reason",
         help="Revocation reason",
     )
+    ca_group.add_argument(
+        "--ca-trust-score",
+        type=float,
+        help="Set trust score for subject (0.0 - 1.0)",
+    )
+    ca_group.add_argument(
+        "--ca-trust-delta",
+        type=float,
+        help="Adjust trust score for subject by delta",
+    )
     parser.add_argument(
         "--log-level",
         help="Logging level (e.g. INFO, DEBUG)",
@@ -2260,6 +2270,16 @@ def _run_access_guard_ca(args: argparse.Namespace, settings: Dict[str, Any]) -> 
         subject_id = args.ca_subject_id or str(settings.get("device_id") or "").strip()
         if not subject_id:
             raise RuntimeError("--ca-subject-id is required for trust action.")
+        if args.ca_trust_score is not None and args.ca_trust_delta is not None:
+            raise RuntimeError("--ca-trust-score and --ca-trust-delta are mutually exclusive.")
+        if args.ca_trust_score is not None:
+            score = ca.set_trust_score(subject_id, float(args.ca_trust_score))
+            print(f"[AG-CA] subject_id={subject_id} trust_score={score} (set)")
+            return
+        if args.ca_trust_delta is not None:
+            score = ca.adjust_trust_score(subject_id, float(args.ca_trust_delta))
+            print(f"[AG-CA] subject_id={subject_id} trust_score={score} (adjusted)")
+            return
         score = ca.trust_store.get(subject_id, ca.trust_default)
         print(f"[AG-CA] subject_id={subject_id} trust_score={score}")
         return

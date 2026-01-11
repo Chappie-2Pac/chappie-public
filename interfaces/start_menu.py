@@ -260,6 +260,24 @@ def build_start_menu() -> StartMenuItem:
                         action="hub",
                     ),
                     StartMenuItem(
+                        key="V",
+                        title={"de": "Chappie Hub Client", "en": "Chappie Hub Client"},
+                        description={
+                            "de": "Status/Jobs vom Hub abrufen.",
+                            "en": "Fetch hub status/jobs.",
+                        },
+                        action="hub_client",
+                    ),
+                    StartMenuItem(
+                        key="",
+                        title={"de": "Chappie Hub Pairing", "en": "Chappie Hub Pairing"},
+                        description={
+                            "de": "Device-Zertifikate fuer den Hub erstellen.",
+                            "en": "Create device certificates for the hub.",
+                        },
+                        action="hub_pair",
+                    ),
+                    StartMenuItem(
                         key="",
                         title={"de": "Beenden", "en": "Exit"},
                         description={"de": "Chappie beenden.", "en": "Exit Chappie."},

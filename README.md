@@ -13,6 +13,7 @@ Alpha phase completed: 11.01.26 20:00.
 - Runs YAML workflows for repeatable tasks and artifacts.
 - Provides TUI builders for pipeline + workflow presets with auto-preflight.
 - Runs connectors for filewatch/chatlog/webhook/web_search/torrent/email ingestion.
+- Runs a hub server/client with device pairing for multi-device orchestration.
 - Harvests internet sources (SearxNG / DuckDuckGo / qBittorrent / qBittorrent CLI / Archie / FTP-Auto / FTP / Veronica / Gopher) behind Access Guard.
 - Provides a deterministic LLM interface (template-only) with optional knowledge base hits.
 - LLM Front UI is currently disabled by policy (use the deterministic interface or Mistral).
@@ -100,6 +101,20 @@ In CLI, type `start` for the Windows-style start menu.
   python scripts/connectors.py --connector filewatch --execute
   ```
   Config: `storage/connectors.json`.
+- Hub server:
+  ```bash
+  python scripts/chappie_hub.py
+  ```
+- Hub client:
+  ```bash
+  python scripts/hub_client.py --action status --host <hub> --token <token> --cert <cert>
+  ```
+- Hub pairing (file-based):
+  ```bash
+  python scripts/hub_pair_device.py --action request --hub-host <hub>
+  python scripts/hub_pair_device.py --action approve --request <file>
+  python scripts/hub_pair_device.py --action import --cert <file> --apply-host --apply-port
+  ```
 - LLM Pipeline:
   ```bash
   python scripts/run_chappie.py --mode llm-pipeline --pipeline-source data/ --pipeline-auto-verify

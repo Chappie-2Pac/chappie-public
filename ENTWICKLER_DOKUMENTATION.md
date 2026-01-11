@@ -106,6 +106,16 @@ Pipeline Status/Resume:
 - Transport: `--transport local` erlaubt USB/Local Copy ohne SSH.
 - `scripts/hub_policy_check.py` prueft lokale Socket/Firewall-Policy fuer den Hub.
 
+### Hub (Multi-Device)
+- Server: `scripts/chappie_hub.py` (Token + Access Guard CA Pflicht).
+- Client: `scripts/hub_client.py` (Network Policy + Access Guard Gate).
+- Pairing: `scripts/hub_pair_device.py` (request/approve/import).
+- Default-Settings: `hub_client_host`, `hub_client_port`, `hub_client_token`,
+  `hub_client_cert`, `hub_client_scheme`, `hub_client_timeout`.
+- Trust-Updates: `run_chappie.py --mode access-guard-ca --ca-action trust`
+  mit `--ca-trust-score` oder `--ca-trust-delta`.
+- Pairing-Dateien: `storage/hub/pair_requests/` und `storage/hub/pair_certs/`.
+
 ### LLM Function Roadmap (current)
 - Deterministic layer: `chappie_core/llm_interface.py` (template-only, traceable).
 - Knowledge base: `chappie_core/llm_knowledge_base.py` (JSONL loader + search).

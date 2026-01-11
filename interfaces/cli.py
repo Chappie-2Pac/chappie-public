@@ -269,6 +269,12 @@ class ChappieCLI:
         if lowered in {"hub", "hub-server", "server"}:
             self._run_hub_server()
             return True
+        if lowered in {"hub-client", "hubclient", "hub-client-run", "hub-run"}:
+            self._run_hub_client()
+            return True
+        if lowered in {"hub-pair", "hubpair", "pair-device", "pair"}:
+            self._run_hub_pair()
+            return True
         if lowered in {"pipeline-builder", "pipeline_builder", "pipebuilder", "pipebuild"}:
             self._run_pipeline_builder()
             return True
@@ -519,6 +525,8 @@ class ChappieCLI:
             "venv": self._run_venv_tool,
             "docker": self._run_docker_tool,
             "hub": self._run_hub_server,
+            "hub_client": self._run_hub_client,
+            "hub_pair": self._run_hub_pair,
             "pipeline_builder": self._run_pipeline_builder,
             "workflow_builder": self._run_workflow_builder,
             "connectors": self._run_connectors,
@@ -584,6 +592,7 @@ class ChappieCLI:
             "O": self._run_connectors,
             "R": self._run_harvest_wizard,
             "T": self._run_todo,
+            "U": self._run_hub_server,
         }
         if letter not in list_help_keys():
             return False
@@ -903,6 +912,22 @@ class ChappieCLI:
         self._print_status_bar("hub")
         script = Path(__file__).resolve().parents[1] / "scripts" / "chappie_hub.py"
         self._run_background_task([sys.executable, str(script)], "hub_server")
+
+    def _run_hub_client(self) -> None:
+        self._print_status_bar("hub_client")
+        script = Path(__file__).resolve().parents[1] / "scripts" / "hub_client.py"
+        if sys.stdin.isatty():
+            subprocess.run([sys.executable, str(script), "--action", "status"], check=False)
+        else:
+            self._run_background_task([sys.executable, str(script), "--action", "status"], "hub_client")
+
+    def _run_hub_pair(self) -> None:
+        self._print_status_bar("hub_pair")
+        script = Path(__file__).resolve().parents[1] / "scripts" / "hub_pair_device.py"
+        if sys.stdin.isatty():
+            subprocess.run([sys.executable, str(script), "--help"], check=False)
+        else:
+            self._run_background_task([sys.executable, str(script), "--help"], "hub_pair")
 
     def _run_pipeline_builder(self) -> None:
         self._print_status_bar("pipeline_builder")

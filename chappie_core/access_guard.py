@@ -359,6 +359,10 @@ def _ensure_device_id(settings: Dict[str, Any], *, persist: bool = True) -> str:
     return device_id
 
 
+def ensure_device_id(settings: Dict[str, Any], *, persist: bool = True) -> str:
+    return _ensure_device_id(settings, persist=persist)
+
+
 def _maybe_issue_access_guard_cert(
     settings: Dict[str, Any],
     guard_mode: str,

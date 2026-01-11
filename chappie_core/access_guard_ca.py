@@ -97,6 +97,13 @@ class TrustStore:
         self.save(scores)
         return updated
 
+    def set(self, subject_id: str, score: float, *, floor: float = 0.0, ceil: float = 1.0) -> float:
+        scores = self.load()
+        updated = max(floor, min(ceil, float(score)))
+        scores[subject_id] = updated
+        self.save(scores)
+        return updated
+
 
 class CertStore:
     def __init__(self, path: Path = DEFAULT_CERTS) -> None:
@@ -318,6 +325,43 @@ class AccessGuardCA:
                 "context": context or {},
             }
         )
+
+    def set_trust_score(
+        self,
+        subject_id: str,
+        score: float,
+        *,
+        floor: float = 0.0,
+        ceil: float = 1.0,
+    ) -> float:
+        updated = self.trust_store.set(subject_id, score, floor=floor, ceil=ceil)
+        log_security_event(
+            {
+                "event": "trust_set",
+                "subject_id": subject_id,
+                "score": updated,
+            }
+        )
+        return updated
+
+    def adjust_trust_score(
+        self,
+        subject_id: str,
+        delta: float,
+        *,
+        floor: float = 0.0,
+        ceil: float = 1.0,
+    ) -> float:
+        updated = self.trust_store.update(subject_id, delta, floor=floor, ceil=ceil)
+        log_security_event(
+            {
+                "event": "trust_updated",
+                "subject_id": subject_id,
+                "delta": delta,
+                "score": updated,
+            }
+        )
+        return updated
 
 
 def _scope_allowed(action: str, scopes: Iterable[str]) -> bool:

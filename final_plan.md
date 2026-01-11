@@ -115,7 +115,8 @@
   (done: TUI for pipeline_builder + workflow_builder with presets + auto-preflight)
 - ~~B2 Connector-Library (Webhooks, Filewatch, Email, Torrent, Web-Search, Chatlog).~~
   (done: connectors runner + filewatch/chatlog/webhook/web_search/torrent/email)
-- B3 Multi-Device Hub (Laptop/Jetson/Server) mit Zertifikaten + Trust.
+- ~~B3 Multi-Device Hub (Laptop/Jetson/Server) mit Zertifikaten + Trust.~~
+  (done: hub client + device pairing + trust updates + hub client defaults)
 - B4 Dataset-Lineage + Versionierung (Input -> Units -> Train -> Deploy).
 
 ### Phase C (Post-Beta)
@@ -217,9 +218,10 @@ Erledigt:
 - Phase B1: TUI Pipeline/Workflow Builder + Presets + Auto-Preflight.
 - Phase B2: Connector-Library (filewatch/chatlog/webhook/web_search/torrent/email).
 - Connectors: Runner + Registry + Config (storage/connectors.json).
+- Phase B3: Hub client + device pairing + trust updates (multi-device).
 
 Offen (naechste Schritte):
-1) B3 Multi-Device Hub starten.
+1) B4 Dataset-Lineage + Versionierung starten.
 2) USB Deploy: deferred (GitHub install ok; local screen install geplant).
 
 ## Aktuelle Kurz-ToDo (neu, Weekly Limit):

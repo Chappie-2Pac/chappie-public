@@ -102,6 +102,18 @@ um PDF Dokumente zu transkribieren.
 - Rekey nach Code-Aenderungen: `CHAPPIE_ACCESS_REKEY=1` oder `access_guard_allow_rekey=true`.
 - Wenn Access Guard auf Localhost-only faellt: Rekey erlauben und Chappie neu starten.
 
+### Hub (Multi-Device)
+- Optionaler Hub-Server fuer remote Jobs und Status.
+- Server: `python scripts/chappie_hub.py` (Token wird in `storage/settings.json` gesetzt).
+- Client: `python scripts/hub_client.py --action status --host <hub> --token <token> --cert <cert>`
+- Pairing (Datei-basiert):
+  - Device: `python scripts/hub_pair_device.py --action request --hub-host <hub>`
+  - Hub: `python scripts/hub_pair_device.py --action approve --request <file>`
+  - Device: `python scripts/hub_pair_device.py --action import --cert <file> --apply-host --apply-port`
+- Client Defaults: `hub_client_host`, `hub_client_port`, `hub_client_token`, `hub_client_cert`,
+  `hub_client_scheme`, `hub_client_timeout` in `storage/settings.json`.
+- Hinweis: Network Policy muss Hub-Host/Port erlauben (private Netze ggf. aktivieren).
+
 ### Boost (LLM-Enhancer)
 Der Boost-Modus ergaenzt Prompts mit Kontext, um LLM-Schwaechen zu reduzieren
 (z.B. Kontext-Limit, Halluzinationen, veraltete Infos).

@@ -375,6 +375,8 @@ Phase 3 (DAG + resumption):
 - CLI entry: python scripts/chappie_hub.py (separate from run_chappie).
 - Test coverage added: tests/test_hub_server.py (config + arg filter + payload redaction).
 - Settings keys: hub_host, hub_port, hub_token, hub_require_token, hub_allow_remote, hub_log_requests.
+- Hub client added: scripts/hub_client.py (status/jobs/run/stop) with Access Guard + network policy.
+- Hub pairing added: scripts/hub_pair_device.py (request/approve/import) + settings hub_client_* + trust updates.
 
 ## Pipeline Builder
 
