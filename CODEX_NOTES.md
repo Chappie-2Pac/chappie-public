@@ -71,6 +71,12 @@ Last updated: 2026-01-11
 - Adapter layer: `chappie_core/training_adapter.py` (stub/unsloth/transformers/nemo).
 - Training scripts: `scripts/train_stub.py`, `scripts/train_unsloth.py`,
   `scripts/train_transformers.py`, `scripts/train_nemo_stub.py`.
+- Training outputs now include `training_report.json` + `training_export.json` for status/export.
+- Transformers backend runs a minimal fine-tune when deps are present (GPU-first).
+
+## Jetson profile
+- Jetson GPU-only preflight now covers training engines in addition to transcribe/teach.
+- Benchmark runner applies per-step overrides (transcribe/teach) after GPU overload signals.
 
 ## Automation & utilities
 - Pipeline builder + preflight: `scripts/pipeline_builder.py`, `chappie_core/pipeline_preflight.py`.
@@ -140,6 +146,11 @@ Last updated: 2026-01-11
 - [x] A3.2: Human/event logs consistent across pipeline/workflow/hub.
 - [x] A4.1: KB profile selection per setting/context (CLI overrides + settings example).
 - [x] A4.2: KB refresh + verification tasks seeded in todo runner + ticket check.
+- [x] A5.1: Training adapter interface with status/export reporting.
+- [x] A5.2: Transformers/Unsloth backend wired with GPU-first gate.
+- [x] A5.3: NeMo stub registered.
+- [x] A6.1: Jetson GPU-only preflight (includes training engines).
+- [x] A6.2: Benchmark + auto-tuning per pipeline step.
 - [x] A2.4: Add Access Guard + NetworkPolicy to `chappie_core/model_manager.py` downloads
   (align `download_model` signature with `scripts/run_chappie.py` usage).
 - [x] A2.4: Add Access Guard + NetworkPolicy to `scripts/mistral_download.py`.

@@ -14,9 +14,9 @@ Scope:
 - A1 Pipeline Reliability: done in code (locks, resume summary, GPU-first gate, auto-verify). Needs real-world runs to confirm.
 - A2 Security Gates: mostly done (Access Guard coverage + AG-CA in hub). Requires audit of any new network edges.
 - A3 Observability + Recovery: done (fatal policy, log router, step snapshots, recovery state).
-- A4 Deterministic LLM Interface: partial. KB profile switching is implemented; KB refresh/automation is still manual.
-- A5 Training Engine Adapter: partial. Adapter wiring + stubs exist; real backends still TODO.
-- A6 Jetson GPU-Only Profile: mostly done (preflight + benchmark overrides). Needs Jetson validation.
+- A4 Deterministic LLM Interface: done (KB profile switching + CLI overrides + todo runner KB refresh/verify tasks).
+- A5 Training Engine Adapter: done (training adapter status/export + transformers backend + GPU-first gate).
+- A6 Jetson GPU-Only Profile: done (Jetson GPU-only preflight includes training + per-step benchmark overrides).
 - A7 UI/UX: done in code (start menu, sidebar, input router, task manager).
 
 ## Phase B/C (final_plan.md)

@@ -15,6 +15,7 @@ from chappie_core.download_backends import available_backends
 from chappie_core.pipeline_builder import PipelinePlan
 from chappie_core.settings_store import get_pipeline_defaults, get_search_module
 from chappie_core.network_policy import NetworkPolicy, load_network_policy
+from chappie_core.training_adapter import resolve_engine
 
 
 @dataclass
@@ -65,12 +66,13 @@ class PipelinePreflight:
         report = PreflightReport()
         defaults = get_pipeline_defaults(self.settings)
 
-        if self._is_jetson_profile() and (plan.features.get("transcribe") or plan.features.get("teach")):
-            if not self._gpu_checker():
+        if self._is_jetson_profile():
+            reasons = self._jetson_gpu_reasons(plan, defaults)
+            if reasons and not self._gpu_checker():
                 report.add(
                     "error",
                     "gpu.jetson",
-                    "Jetson profile requires GPU for transcribe/teach steps.",
+                    f"Jetson profile requires GPU for: {', '.join(reasons)}.",
                     "Ensure CUDA/Torch are available or run with --allow-cpu if needed.",
                 )
 
@@ -93,6 +95,52 @@ class PipelinePreflight:
             self._check_teach_llm(report)
 
         return report
+
+    @staticmethod
+    def _has_flag(args: List[str], flag: str) -> bool:
+        return flag in args
+
+    @staticmethod
+    def _arg_value(args: List[str], flag: str) -> Optional[str]:
+        try:
+            idx = args.index(flag)
+        except ValueError:
+            return None
+        if idx + 1 >= len(args):
+            return None
+        value = args[idx + 1]
+        return value if value and not value.startswith("--") else None
+
+    def _resolve_training_engine(self, plan: PipelinePlan, defaults: Dict[str, Any]) -> str:
+        args = list(plan.args or [])
+        if self._has_flag(args, "--pipeline-train-stub"):
+            return "stub"
+        if self._has_flag(args, "--pipeline-train-real"):
+            return "unsloth"
+        value = self._arg_value(args, "--pipeline-train-engine")
+        if value:
+            return value
+        if self._has_flag(args, "--pipeline-train-script"):
+            return "script"
+        if plan.mode == "lite":
+            return "stub"
+        if bool(defaults.get("train_stub", False)):
+            return "stub"
+        return str(defaults.get("train_engine", "auto") or "auto").strip().lower()
+
+    def _jetson_gpu_reasons(self, plan: PipelinePlan, defaults: Dict[str, Any]) -> List[str]:
+        reasons: List[str] = []
+        if plan.features.get("transcribe") or plan.features.get("teach"):
+            reasons.append("transcribe/teach")
+        engine_name = self._resolve_training_engine(plan, defaults)
+        if engine_name and engine_name != "stub":
+            if engine_name == "script":
+                reasons.append("train(script)")
+            else:
+                engine = resolve_engine(engine_name)
+                if engine.requires_gpu:
+                    reasons.append(f"train({engine.name})")
+        return reasons
 
     def _is_jetson_profile(self) -> bool:
         profile = str(self.settings.get("profile") or "").strip().lower()

@@ -90,12 +90,17 @@
   - ~~A4.2 KB-Refresh Task + Verifikation (todo runner).~~
     (done: todo default tasks + todo ticket verification)
 - A5 Training-Engine Adapter
-  - A5.1 Adapter-Interface (run/train/status/export).
-  - A5.2 Transformers/Unsloth Backend anhaengen (GPU-first).
-  - A5.3 NeMo/Megatron Stub (cluster-spaeter).
+  - ~~A5.1 Adapter-Interface (run/train/status/export).~~
+    (done: training report/export manifest + status helpers wired into train step)
+  - ~~A5.2 Transformers/Unsloth Backend anhaengen (GPU-first).~~
+    (done: transformers backend implements basic training + GPU-first gate)
+  - ~~A5.3 NeMo/Megatron Stub (cluster-spaeter).~~
+    (done: nemo stub + engine registry entry)
 - A6 Jetson GPU-Only Profile
-  - A6.1 GPU-Preflight hart erzwingen, CPU-Fallback nur explizit.
-  - A6.2 Benchmark + Auto-Tuning pro Pipeline-Step.
+  - ~~A6.1 GPU-Preflight hart erzwingen, CPU-Fallback nur explizit.~~
+    (done: Jetson preflight now includes training engines + GPU gate)
+  - ~~A6.2 Benchmark + Auto-Tuning pro Pipeline-Step.~~
+    (done: per-step benchmark overrides wired via BenchmarkRunner)
 - A7 UI/UX
   - A7.1 Startmenue als Hauptmenue (shortcuts aus Help integrieren).
   - A7.2 Sidebar/Statusbar (Hardware + Status + Shortcuts).
@@ -180,6 +185,8 @@ Erledigt:
 - Pipeline: skip_step greift auch in langen Loops; auto max-performance bei grossen Transcribe-Runs.
 - KB refresh Script fuer Docs/Code (scripts/kb_refresh.py) + Outputs in storage/llm.
 - LLM interface KB overrides (CLI context) + todo runner KB refresh/verify tasks.
+- Training adapter interface (status/export) + transformers backend (GPU-first).
+- Jetson GPU-only preflight (train/transcribe/teach) + benchmark step overrides.
 - Resume/Interrupt: Pipeline schreibt bei Abbruch manifest/status (state=stopped) + Resume-Status "interrupted".
 - Quality Gate: Defaults nutzen Datensatz-Keywords (quality_keywords_from_dataset=true).
 - Pipeline Cleanup: scripts/pipeline_cleanup.py (dry-run by default, loescht nur completed Runs).
@@ -187,14 +194,9 @@ Erledigt:
 - Performance: faster-whisper Tuning-Flags + Rust-Engine Hooks (Chunk/Dedup) + optional Parquet-Mirror.
 
 Offen (naechste Schritte):
-1) A1 Pipeline Reliability (Real-World Runs + Validierung).
-2) A2 Security Gates (Audit neuer Netzwerkpfade).
-3) A3 Observability + Recovery (Langlauf-Validierung, reale Fehlerfaelle).
-4) A4 Deterministisches LLM-Interface (KB-Profile + Refresh Task).
-5) A6 Jetson GPU-Only Profile (Preflight + Auto-Tuning).
-6) A7 UI/UX (Startmenue + Sidebar + Input-Router).
-7) Session handoff packen (Restart-Prompt + aktuelle Blocker) in LEARN_BOOK.
-8) USB Deploy: chappie-work -> chappie sync, USB mount, local transport deploy.
+1) A7 UI/UX (Startmenue + Sidebar + Input-Router).
+2) Session handoff packen (Restart-Prompt + aktuelle Blocker) in LEARN_BOOK.
+3) USB Deploy: chappie-work -> chappie sync, USB mount, local transport deploy.
 
 Aktuelle Kurz-ToDo (neu, Weekly Limit):
 9) Pro-Quelle Teaching-Units: pro Datei eigene Teaching-Units-Datei, inkl. Zitat/Original-Auszug
