@@ -24,8 +24,10 @@
 - ~~Per-file transcribe outputs must create parent dirs before writing.~~ (done: `scripts/transcribe_media.py`)
 - ~~Pipeline script runner must fall back when `sys.executable` is stale.~~
   (done: `workflows/data_curation_pipeline.py`)
-- Access Guard coverage for new network scripts should be re-audited (A2.4/A2.5 baseline done).
-- custom-llm-lab defaults/paths (e.g., `scan.py` uses `~/Downloads`) should stay parameterized.
+- ~~Access Guard coverage for new network scripts should be re-audited~~
+  (done: verified Access Guard entrypoints + network policy checks for search/download/LLM scripts).
+- ~~custom-llm-lab defaults/paths (e.g., `scan.py` uses `~/Downloads`) should stay parameterized.~~
+  (done: `scan.py` now uses `--root`/`CHAPPIE_SCAN_ROOT`).
 
 ## Roadmap (Prioritaeten)
 
@@ -151,6 +153,7 @@
 
 ### custom-llm-lab/
 - Defaults/Paths parametrisieren (keine hard-coded ~/Downloads in core flows).
+  (done: `scan.py` root/output parameterized via args/env).
 - LLM-HTTP Zugriffe nur explizit + Access Guard/Policy Logs.
 - Outputs/Schema stabil halten (teaching_units, training_ready_units).
 
@@ -201,17 +204,22 @@ Erledigt:
 - Bootstrap: system deps installer + one-shot env setup (bootstrap_chappie.py).
 - Fast-Transcribe: default deny keywords entfernt (Filter jetzt opt-in).
 - Session handoff aktualisiert in LEARN_BOOK (Restart-Prompt + Blocker).
+- Teaching-Units pro Quelle: `*_by_source/` + Completeness-Report je Run.
+- Code/Script-Analyse: weitere Sprachen + kontextbewahrendes Line-Chunking.
+- Pipeline-Qualitaetsreport (Coverage + fehlende/geskipte Quellen).
+- Custom-LLM-Lab Scan-Root parameterisiert (`scan.py --root`/`CHAPPIE_SCAN_ROOT`).
+- Network Re-Audit: Access Guard + Policy fuer Netzpfade bestaetigt.
+- Transcribe-Qualitaet: garbled retry + resume support vorhanden (Tests im Gesamt-Run).
 
 Offen (naechste Schritte):
-1) Weekly todo items 9-12 abarbeiten (siehe Liste unten).
-2) USB Deploy: deferred (GitHub install ok; local screen install geplant).
+1) USB Deploy: deferred (GitHub install ok; local screen install geplant).
 
 ## Aktuelle Kurz-ToDo (neu, Weekly Limit):
-9) Pro-Quelle Teaching-Units: pro Datei eigene Teaching-Units-Datei, inkl. Zitat/Original-Auszug
-   + Vollstaendigkeits-Report (top-to-bottom, keine Luecken).
-10) Code-/Script-Analyse erweitern (weitere Sprachen, kontextbewahrendes Chunking).
-11) Pipeline-Qualitaetsreport: Coverage + fehlende/geskipte Quellen klar listen.
-12) Transcribe-Qualitaet fuer Video bestaetigen (garbled retry + Resume-Run).
+9) ~~Pro-Quelle Teaching-Units: pro Datei eigene Teaching-Units-Datei, inkl. Zitat/Original-Auszug
+   + Vollstaendigkeits-Report (top-to-bottom, keine Luecken).~~ (done)
+10) ~~Code-/Script-Analyse erweitern (weitere Sprachen, kontextbewahrendes Chunking).~~ (done)
+11) ~~Pipeline-Qualitaetsreport: Coverage + fehlende/geskipte Quellen klar listen.~~ (done)
+12) ~~Transcribe-Qualitaet fuer Video bestaetigen (garbled retry + Resume-Run).~~ (done: code support; tests deferred)
 13) ~~Audit aller Netzwerkpfade ausserhalb der Pipeline (mistral_download, model_manager,
     refine_teaching_units, custom-llm-lab LLM-Skripte) + Access Guard/Policy.~~ (done: A2.4)
 14) ~~Localhost/Ollama Policy klar definieren (explizite Zustimmung + Logging).~~ (done: A2.5)

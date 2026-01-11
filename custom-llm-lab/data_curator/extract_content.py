@@ -89,6 +89,44 @@ def extract_srt(path: Path) -> Optional[str]:
         lines.append(line)
     return "\n".join(lines)
 
+
+CODE_EXTENSIONS = {
+    ".py": "python",
+    ".js": "javascript",
+    ".ts": "typescript",
+    ".tsx": "typescript",
+    ".jsx": "javascript",
+    ".java": "java",
+    ".kt": "kotlin",
+    ".scala": "scala",
+    ".go": "go",
+    ".rs": "rust",
+    ".c": "c",
+    ".h": "c",
+    ".cpp": "cpp",
+    ".hpp": "cpp",
+    ".cs": "csharp",
+    ".rb": "ruby",
+    ".php": "php",
+    ".lua": "lua",
+    ".sh": "shell",
+    ".ps1": "powershell",
+    ".sql": "sql",
+    ".yaml": "yaml",
+    ".yml": "yaml",
+    ".toml": "toml",
+    ".ini": "ini",
+    ".cfg": "ini",
+    ".json": "json",
+}
+
+
+def extract_code(path: Path) -> Optional[str]:
+    try:
+        return path.read_text(errors="ignore")
+    except Exception:
+        return None
+
 # =========================
 # DISPATCH
 # =========================
@@ -122,6 +160,9 @@ def extract_one(item: dict, max_chars: int) -> Optional[dict]:
         elif ext == ".srt":
             text = extract_srt(path)
             ftype = "srt"
+        elif ext in CODE_EXTENSIONS:
+            text = extract_code(path)
+            ftype = "code"
         else:
             return None
 
@@ -130,12 +171,15 @@ def extract_one(item: dict, max_chars: int) -> Optional[dict]:
 
         text = text.strip()
 
-        return {
+        payload = {
             "name": item.get("name"),
             "path": str(path),
             "type": ftype,
             "text": text,
         }
+        if ftype == "code":
+            payload["language"] = CODE_EXTENSIONS.get(ext, "unknown")
+        return payload
 
     except Exception:
         return None

@@ -40,6 +40,39 @@ CHUNK_SIZE = 1024
 OVERLAP = 128
 MIN_TOKENS = 50   # allow short but meaningful docs
 
+CODE_EXTENSIONS = {
+    ".py": "python",
+    ".js": "javascript",
+    ".ts": "typescript",
+    ".tsx": "typescript",
+    ".jsx": "javascript",
+    ".java": "java",
+    ".kt": "kotlin",
+    ".scala": "scala",
+    ".go": "go",
+    ".rs": "rust",
+    ".c": "c",
+    ".h": "c",
+    ".cpp": "cpp",
+    ".hpp": "cpp",
+    ".cs": "csharp",
+    ".rb": "ruby",
+    ".php": "php",
+    ".lua": "lua",
+    ".sh": "shell",
+    ".ps1": "powershell",
+    ".sql": "sql",
+    ".yaml": "yaml",
+    ".yml": "yaml",
+    ".toml": "toml",
+    ".ini": "ini",
+    ".cfg": "ini",
+    ".json": "json",
+}
+
+CODE_MAX_LINES = 220
+CODE_OVERLAP_LINES = 40
+
 # ---------------------------------------------------------------------
 # HELPERS
 # ---------------------------------------------------------------------
@@ -88,12 +121,26 @@ def extract_source(item: dict, fallback: str) -> str:
     return fallback
 
 
+def _resolve_language(item: dict, source_key: str) -> str:
+    value = item.get("language")
+    if isinstance(value, str) and value.strip():
+        return value.strip().lower()
+    ext = Path(source_key).suffix.lower()
+    return CODE_EXTENSIONS.get(ext, "")
+
+
 def clean_text(text: str) -> str:
     text = text.replace("\x00", "")
     text = re.sub(r"\r\n?", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     text = re.sub(r"[ \t]{2,}", " ", text)
     return text.strip()
+
+
+def clean_code(text: str) -> str:
+    text = text.replace("\x00", "")
+    text = re.sub(r"\r\n?", "\n", text)
+    return text.rstrip()
 
 
 def chunk_tokens(tokens: List[int]) -> List[List[int]]:
@@ -111,6 +158,50 @@ def chunk_tokens(tokens: List[int]) -> List[List[int]]:
         chunks.append(chunk)
         start += CHUNK_SIZE - OVERLAP
 
+    return chunks
+
+
+def _is_code_boundary(line: str) -> bool:
+    stripped = line.strip()
+    if not stripped:
+        return True
+    if stripped.startswith(("#", "//")):
+        return True
+    if re.match(r"^(def|class|function|func|struct|enum)\b", stripped):
+        return True
+    if re.match(r"^(public|private|protected|static|async)\b", stripped):
+        return True
+    if stripped.endswith("{"):
+        return True
+    return False
+
+
+def _split_code_lines(text: str, max_lines: int, overlap_lines: int) -> List[str]:
+    lines = text.splitlines()
+    if not lines:
+        return []
+    max_lines = max(1, max_lines)
+    overlap_lines = max(0, min(overlap_lines, max_lines - 1))
+
+    chunks: List[str] = []
+    start = 0
+    total_lines = len(lines)
+    min_block = min(20, max_lines)
+
+    while start < total_lines:
+        end = min(start + max_lines, total_lines)
+        if end < total_lines:
+            for idx in range(end - 1, start + min_block, -1):
+                if _is_code_boundary(lines[idx]):
+                    end = idx
+                    break
+        chunk = "\n".join(lines[start:end]).strip()
+        if chunk:
+            chunks.append(chunk)
+        next_start = end - overlap_lines
+        if next_start <= start:
+            next_start = end
+        start = next_start
     return chunks
 
 
@@ -270,40 +361,72 @@ def main():
             if not raw_text:
                 continue
 
-            text = clean_text(raw_text)
-            if not text:
-                continue
-
-            tokens = tokenizer.encode(text, add_special_tokens=False)
-
-            if doc_index < 5:
-                print(
-                    f"[DEBUG] doc={doc_index} "
-                    f"chars={len(text)} tokens={len(tokens)} "
-                    f"name={item.get('name', 'N/A')}"
-                )
-
-            if len(tokens) < MIN_TOKENS:
-                continue
-
-            chunks = chunk_tokens(tokens)
             source_key = extract_source(item, str(input_file))
+            language = _resolve_language(item, source_key)
+            is_code = bool(language) or item.get("type") == "code"
 
-            for chunk_ids in chunks:
-                chunk_text = tokenizer.decode(
-                    chunk_ids, skip_special_tokens=True
-                )
+            if is_code:
+                text = clean_code(raw_text)
+                if not text:
+                    continue
+                chunks = _split_code_lines(text, CODE_MAX_LINES, CODE_OVERLAP_LINES)
+                if not chunks:
+                    continue
+                if doc_index < 5:
+                    print(
+                        f"[DEBUG] doc={doc_index} "
+                        f"code_lines={len(text.splitlines())} "
+                        f"name={item.get('name', 'N/A')}"
+                    )
+                chunk_total = len(chunks)
+                for idx, chunk_text in enumerate(chunks, start=1):
+                    payload = {
+                        "text": chunk_text,
+                        "source_path": source_key,
+                        "language": language or "unknown",
+                        "chunk_index": idx,
+                        "chunk_total": chunk_total,
+                    }
+                    if output_mode == "single" and out_handle:
+                        out_handle.write(_json_dumps(payload) + "\n")
+                    elif output_mode == "per-file" and output_dir:
+                        handle = _get_handle(handles, opened, output_dir, source_key)
+                        handle.write(_json_dumps(payload) + "\n")
+                    written_chunks += 1
+            else:
+                text = clean_text(raw_text)
+                if not text:
+                    continue
 
-                payload = {
-                    "text": chunk_text,
-                    "source_path": source_key,
-                }
-                if output_mode == "single" and out_handle:
-                    out_handle.write(_json_dumps(payload) + "\n")
-                elif output_mode == "per-file" and output_dir:
-                    handle = _get_handle(handles, opened, output_dir, source_key)
-                    handle.write(_json_dumps(payload) + "\n")
-                written_chunks += 1
+                tokens = tokenizer.encode(text, add_special_tokens=False)
+
+                if doc_index < 5:
+                    print(
+                        f"[DEBUG] doc={doc_index} "
+                        f"chars={len(text)} tokens={len(tokens)} "
+                        f"name={item.get('name', 'N/A')}"
+                    )
+
+                if len(tokens) < MIN_TOKENS:
+                    continue
+
+                chunks = chunk_tokens(tokens)
+
+                for chunk_ids in chunks:
+                    chunk_text = tokenizer.decode(
+                        chunk_ids, skip_special_tokens=True
+                    )
+
+                    payload = {
+                        "text": chunk_text,
+                        "source_path": source_key,
+                    }
+                    if output_mode == "single" and out_handle:
+                        out_handle.write(_json_dumps(payload) + "\n")
+                    elif output_mode == "per-file" and output_dir:
+                        handle = _get_handle(handles, opened, output_dir, source_key)
+                        handle.write(_json_dumps(payload) + "\n")
+                    written_chunks += 1
 
             total_docs += 1
             doc_index += 1

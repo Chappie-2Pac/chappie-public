@@ -301,9 +301,8 @@ def build_units(
                 "section": section.title,
                 "source_excerpt": window,
             }
-            if chunk_total > 1:
-                record["chunk_index"] = idx
-                record["chunk_total"] = chunk_total
+            record["chunk_index"] = idx
+            record["chunk_total"] = chunk_total
             units.append(record)
             if max_units and len(units) >= max_units:
                 break

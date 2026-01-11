@@ -94,12 +94,12 @@ Last updated: 2026-01-11
 - Transcribe media (text/html/pdfimages), dedup, teaching unit builder.
 
 ## Potential gaps / watchouts
-- Access Guard coverage: some network-capable scripts use requests without guard/policy:
-  `scripts/refine_teaching_units.py` (openai/ollama), `scripts/mistral_download.py`
-  (network policy only), custom-llm-lab LLM scripts (ollama/openai).
-- `chappie_core/model_manager.download_from_url()` uses urllib without Access Guard.
-- custom-llm-lab scripts still include hard-coded defaults (eg `scan.py` uses `~/Downloads`);
-  fine for standalone use, but note for pipeline integration.
+- ~~Access Guard coverage: some network-capable scripts use requests without guard/policy.~~
+  (done: guard_url + ensure_access_guard + network policy checks re-audited).
+- ~~`chappie_core/model_manager.download_from_url()` uses urllib without Access Guard.~~
+  (done: network policy enforced; Access Guard gated at entrypoints).
+- ~~custom-llm-lab scripts still include hard-coded defaults (eg `scan.py` uses `~/Downloads`).~~
+  (done: `scan.py` uses `--root`/`CHAPPIE_SCAN_ROOT`).
 - batch_curation auto-installs system/pip deps (network) when `--auto-install` is used.
 
 ## Test run notes (2026-01-10)

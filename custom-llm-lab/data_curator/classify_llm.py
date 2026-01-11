@@ -35,7 +35,12 @@ VIDEO_EXT = {
 DOC_EXT = {
     ".pdf", ".html", ".htm", ".md", ".ipynb",
     ".pptx", ".ppt", ".docx", ".xlsx", ".csv",
-    ".srt", ".vtt"
+    ".srt", ".vtt",
+    ".py", ".js", ".ts", ".tsx", ".jsx",
+    ".java", ".kt", ".scala", ".go", ".rs",
+    ".c", ".h", ".cpp", ".hpp", ".cs",
+    ".rb", ".php", ".lua", ".sh", ".ps1",
+    ".sql", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".json",
 }
 
 ARCHIVE_EXT = {

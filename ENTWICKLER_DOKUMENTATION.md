@@ -149,6 +149,9 @@ Wichtige Schritte:
 - `scan` -> `classify` -> `verify` -> `build` -> `transcribe` -> `extract`
 - `chunk` -> `dedup` -> `teach` -> `init_db` -> `ingest_units` -> `export_ready`
 - optional `wrap` + `train`
+Scan-Tool:
+- `custom-llm-lab/data_curator/scan.py` nutzt `--root/--output` (oder `CHAPPIE_SCAN_ROOT`/`CHAPPIE_SCAN_OUTPUT`)
+  statt festem `~/Downloads`.
 
 Transkription:
 - Script: `scripts/transcribe_media.py`
@@ -168,6 +171,7 @@ Transkription:
 - Per-file Output schreibt nach `transcribed_text/` und wird fuer Downstream in
   `transcribed_text_merged.jsonl` zusammengefuehrt.
 - Benchmarking: `scripts/pipeline_speed_benchmark.py` orchestriert eine große Allowlist mit `max-performance`, Progression, Auto-Deny, Auto-Tuning (und ggf. Preextract) und protokolliert die Werte nach `storage/benchmarks/pipeline_speed.jsonl`; `--stop-after transcribe` kuerzt auf den Durchsatztest. Zur Analyse und Feinanpassung nutzt `scripts/throughput_tuner.py --summary storage/pipelines/<run_id>/pipeline_summary.json`. Vor einem Benchmark hilft `scripts/build_media_denylist.py` beim Vorfilter der Medien.
+- Code-Analyse: `extract_content.py` akzeptiert Code/Config-Dateien (z.B. .py/.js/.ts/.go/.rs/.c/.cpp/.java/.sh/.sql/.yaml/.json) und `clean_and_chunk.py` nutzt line-basiertes Chunking mit Overlap fuer Kontext.
 
 Teach-LLM Refinement:
 - `scripts/refine_teaching_units.py` verwendet standardmaessig strikte Quote-Validierung (mind. ein direkter Auszug aus `source_excerpt`).
@@ -190,6 +194,7 @@ Quality-Gate:
 
 Dataset-Manifest:
 - `dataset_manifest.json` im Workspace, inkl. Hashes (Limit via `--pipeline-manifest-hash-limit`)
+- `pipeline_quality_report.json` (Coverage + fehlende/geskipte Quellen pro Step)
 
 Dataset-Versionierung:
 - `dataset_version.json` pro Run, inkl. Lineage und Diff zur vorherigen Version.
@@ -209,6 +214,8 @@ Lite-Mode:
   Fuer echtes Training im Lite-Mode: `--pipeline-train-real`.
 - Lite-Mode erzeugt `teaching_units.jsonl` und `training_ready_units.jsonl` aus lokalen Quellen,
   falls keine externen Curator-Skripte vorhanden sind.
+- Pro Quelle werden Teaching-Units nach `teaching_units_by_source/` aufgeteilt, plus
+  `teaching_units_completeness.json` fuer die Vollstaendigkeit (refined Varianten analog).
 - Optionaler LLM-Refiner: `scripts/refine_teaching_units.py` (aktivierbar via `--pipeline-teach-llm`, `--pipeline-teach-llm-max-output-chars`).
 - Teaching-Quality-Gate: `--pipeline-teach-quality` erzeugt `teaching_units_quality.jsonl`.
 - Curriculum-Ordering: `--pipeline-curriculum` sortiert `training_ready_units.jsonl` und

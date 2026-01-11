@@ -341,6 +341,9 @@ Optional kann man vorab Teaching-Units bauen:
 ```
 python scripts/build_teaching_units.py --source assistants/chappie_trainer --output storage/teaching_units.jsonl
 ```
+Pipeline schreibt pro Quelle eigene Teaching-Units-Dateien nach `storage/pipelines/<run_id>/teaching_units_by_source/`
+und einen Vollstaendigkeits-Report (`teaching_units_completeness.json`).
+Zusaetzlich schreibt die Pipeline `pipeline_quality_report.json` (Coverage + fehlende/geskipte Quellen).
 Optional orchestriert Chappie externe Curations-Skripte in
 `./custom-llm-lab/data_curator` (falls vorhanden). Alternativ via `--pipeline-curator-root`.
 ```

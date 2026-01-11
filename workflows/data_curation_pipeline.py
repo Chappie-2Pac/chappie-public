@@ -786,6 +786,7 @@ class DataCurationPipeline:
 
             dataset_version_path = self._write_dataset_version()
             self._register_trained_model(dataset_version_path)
+            self._write_pipeline_quality_report()
             summary_path = self._write_pipeline_summary()
 
             artifact = Artifact(
@@ -2306,6 +2307,9 @@ class DataCurationPipeline:
             if not output_path.exists():
                 self.stats["teach"] = {"records": 0}
 
+        if output_path.exists():
+            self._split_teaching_units(output_path, label="teaching_units")
+
         if output_path.exists() and self.spec.teach_llm_enabled:
             refined_path = self.workspace / "teaching_units_refined.jsonl"
             if self.spec.resume and refined_path.exists() and self._count_jsonl(refined_path) > 0:
@@ -2314,6 +2318,8 @@ class DataCurationPipeline:
                 self._run_teach_llm(input_path=output_path, output_path=refined_path)
                 if refined_path.exists():
                     self.outputs["teaching_units_refined"] = str(refined_path)
+            if refined_path.exists():
+                self._split_teaching_units(refined_path, label="teaching_units_refined")
         teach_outputs = [output_path]
         if self.spec.teach_llm_enabled:
             teach_outputs.append(self.workspace / "teaching_units_refined.jsonl")
@@ -2322,6 +2328,39 @@ class DataCurationPipeline:
     def step_init_db(self) -> None:
         self._run_script(self._script_path("init_db.py"), step_name="init_db")
         self.outputs["curator_db"] = str(self.workspace / "data_curator.db")
+
+    def _split_teaching_units(self, source_path: Path, *, label: str) -> None:
+        if not source_path.exists() or self._count_jsonl(source_path) == 0:
+            return
+        script = ROOT / "scripts" / "split_teaching_units.py"
+        if not script.exists():
+            raise FileNotFoundError(f"Missing teaching unit splitter: {script}")
+        output_dir = self.workspace / f"{label}_by_source"
+        report_path = self.workspace / f"{label}_completeness.json"
+        args = [
+            "--input",
+            str(source_path),
+            "--output-dir",
+            str(output_dir),
+            "--report",
+            str(report_path),
+        ]
+        scan_index = self.workspace / "scan_index.jsonl"
+        if scan_index.exists():
+            args.extend(["--scan-index", str(scan_index)])
+        self._run_script(script, extra_args=args, step_name="teach")
+        self.outputs[f"{label}_by_source"] = str(output_dir)
+        self.outputs[f"{label}_completeness"] = str(report_path)
+
+    def _write_pipeline_quality_report(self) -> None:
+        script = ROOT / "scripts" / "pipeline_quality_report.py"
+        if not script.exists():
+            raise FileNotFoundError(f"Missing pipeline quality report script: {script}")
+        output_path = self.workspace / "pipeline_quality_report.json"
+        args = ["--workspace", str(self.workspace), "--output", str(output_path)]
+        self._run_script(script, extra_args=args, step_name="quality_report")
+        if output_path.exists():
+            self.outputs["pipeline_quality_report"] = str(output_path)
 
     def step_ingest_units(self) -> None:
         marker = self._ingest_marker_path()

@@ -265,6 +265,9 @@ Pipeline status + resume:
 - `pipeline_manifest.json`: persistent state + outputs (checkpointed per step).
 - `pipeline_status.json`: current step snapshot for live UI/status.
 - `pipeline_summary.json`: written on completion and on failure.
+- `pipeline_quality_report.json`: coverage + missing/skipped sources per step.
+- Teaching units per source: `teaching_units_by_source/` + `teaching_units_completeness.json` (and refined equivalents).
+- Code sources: extract_content handles common code/config files; chunking preserves context via line overlap.
 - Auto-resume: if `--pipeline-run-id` points to an existing manifest, Chappie resumes unless `--pipeline-no-auto-resume` is set.
 
 ## Performance benchmarking
