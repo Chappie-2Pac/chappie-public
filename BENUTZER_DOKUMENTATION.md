@@ -182,6 +182,15 @@ python scripts/pipeline_builder.py
 ```
 Der Builder erzeugt einen Pipeline-Plan, fuehrt Preflight durch und kann sofort starten.
 
+### Connectors (filewatch/chatlog/webhook/web_search/torrent/email)
+Connector-Runner fuer Datei- und Netzwerkquellen:
+```
+python scripts/connectors.py --list
+python scripts/connectors.py --connector filewatch --execute
+```
+Config liegt in `storage/connectors.json` (Connector-Name -> Config). Netzwerk-Connectoren
+brauchen Access Guard + Network Policy.
+
 ### LLM Download (optional)
 ```
 python scripts/run_chappie.py --mode llm-download \
@@ -358,6 +367,7 @@ python scripts/build_teaching_units.py --source assistants/chappie_trainer --out
 Pipeline schreibt pro Quelle eigene Teaching-Units-Dateien nach `storage/pipelines/<run_id>/teaching_units_by_source/`
 und einen Vollstaendigkeits-Report (`teaching_units_completeness.json`).
 Zusaetzlich schreibt die Pipeline `pipeline_quality_report.json` (Coverage + fehlende/geskipte Quellen).
+Der Vollstaendigkeits-Report enthaelt die jeweilige JSONL-Datei je Quelle.
 Optional orchestriert Chappie externe Curations-Skripte in
 `./custom-llm-lab/data_curator` (falls vorhanden). Alternativ via `--pipeline-curator-root`.
 ```

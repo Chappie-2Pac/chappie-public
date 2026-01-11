@@ -9,6 +9,10 @@ Scope:
 - Plan is not fully completed; Phase A is mostly implemented in code, but several items remain partial or unvalidated on real data/GPU.
 - Phase B/C are largely unstarted (design-level only).
 - No active PATH_TO_/REPLACE_/TODO_/CHANGEME placeholders in configs or tasks; only doc references remain.
+- Network re-audit completed (Access Guard + policy checks verified for network scripts).
+
+## Update (2026-01-11)
+- Network re-audit confirmed: Access Guard + policy checks cover search/download/LLM scripts.
 
 ## Phase A (final_plan.md)
 - A1 Pipeline Reliability: done in code (locks, resume summary, GPU-first gate, auto-verify). Needs real-world runs to confirm.

@@ -250,6 +250,8 @@ class PipelineSpec:
     chunk_engine: str = "rust"
     chunk_engine_bin: Optional[Path] = None
     chunk_tokenizer_json: Optional[Path] = None
+    code_max_lines: Optional[int] = None
+    code_overlap_lines: Optional[int] = None
     dedup_engine: str = "rust"
     dedup_engine_bin: Optional[Path] = None
     parquet_mirror: bool = False
@@ -2161,6 +2163,10 @@ class DataCurationPipeline:
             self.outputs["train_chunks"] = str(output_dir)
         else:
             self.outputs["train_chunks"] = str(output_path)
+        if self.spec.code_max_lines is not None:
+            args.extend(["--code-max-lines", str(self.spec.code_max_lines)])
+        if self.spec.code_overlap_lines is not None:
+            args.extend(["--code-overlap-lines", str(self.spec.code_overlap_lines)])
         engine = (self.spec.chunk_engine or "python").strip().lower()
         bin_path = self.spec.chunk_engine_bin
         if engine == "rust" and not bin_path:

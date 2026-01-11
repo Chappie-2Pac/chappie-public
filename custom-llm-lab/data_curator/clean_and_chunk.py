@@ -241,6 +241,18 @@ def parse_args() -> argparse.Namespace:
         default="",
         help="Path to external chunk engine binary",
     )
+    parser.add_argument(
+        "--code-max-lines",
+        type=int,
+        default=CODE_MAX_LINES,
+        help="Max lines per code chunk (default: 220)",
+    )
+    parser.add_argument(
+        "--code-overlap-lines",
+        type=int,
+        default=CODE_OVERLAP_LINES,
+        help="Line overlap between code chunks (default: 40)",
+    )
     return parser.parse_args()
 
 
@@ -350,6 +362,8 @@ def main():
     opened: set[str] = set()
 
     input_files = _iter_inputs(input_path)
+    code_max_lines = int(args.code_max_lines or CODE_MAX_LINES)
+    code_overlap_lines = int(args.code_overlap_lines or CODE_OVERLAP_LINES)
     doc_index = 0
     for input_file in input_files:
         for item in load_jsonl(input_file):
@@ -369,7 +383,7 @@ def main():
                 text = clean_code(raw_text)
                 if not text:
                     continue
-                chunks = _split_code_lines(text, CODE_MAX_LINES, CODE_OVERLAP_LINES)
+                chunks = _split_code_lines(text, code_max_lines, code_overlap_lines)
                 if not chunks:
                     continue
                 if doc_index < 5:

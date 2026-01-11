@@ -113,7 +113,8 @@
 ### Phase B (Beta)
 - ~~B1 Visualer Pipeline/Workflow-Builder (TUI) + Presets + Auto-Preflight.~~
   (done: TUI for pipeline_builder + workflow_builder with presets + auto-preflight)
-- B2 Connector-Library (Webhooks, Filewatch, Email, Torrent, Web-Search, Chatlog).
+- ~~B2 Connector-Library (Webhooks, Filewatch, Email, Torrent, Web-Search, Chatlog).~~
+  (done: connectors runner + filewatch/chatlog/webhook/web_search/torrent/email)
 - B3 Multi-Device Hub (Laptop/Jetson/Server) mit Zertifikaten + Trust.
 - B4 Dataset-Lineage + Versionierung (Input -> Units -> Train -> Deploy).
 
@@ -128,6 +129,7 @@
 - Run-Defaults: `workflow_defaults` + `pipeline_defaults` weiter ausbauen.
 - Reasoning-Profile je Modul (fast/adaptive/deep) konsolidieren.
 - Settings-Migrationen robust halten (Merge + Defaults).
+- Connectors: Registry + Base + Network-Policy Hooks (done).
 
 ### interfaces/
 - Einheitliche Prompt-Layouts fuer LLM-Front, Mistral, Booster.
@@ -164,6 +166,7 @@
 - Downloads-Batch: sicherer Dry-Run + Report + Freigabe-Check.
 - Jetson-Tools: Sync-Skripte (rsync) + Validierung.
 - Bootstrap: system deps + venv + pip install (done: install_system_deps.py + bootstrap_chappie.py).
+- Connectors Runner: `scripts/connectors.py` (done).
 
 ### memory/ + reasoning/
 - Session-Summaries fuer Mensch/LLM konsistent formatieren.
@@ -212,9 +215,11 @@ Erledigt:
 - Network Re-Audit: Access Guard + Policy fuer Netzpfade bestaetigt.
 - Transcribe-Qualitaet: garbled retry + resume support vorhanden (Tests im Gesamt-Run).
 - Phase B1: TUI Pipeline/Workflow Builder + Presets + Auto-Preflight.
+- Phase B2: Connector-Library (filewatch/chatlog/webhook/web_search/torrent/email).
+- Connectors: Runner + Registry + Config (storage/connectors.json).
 
 Offen (naechste Schritte):
-1) B2 Connector-Library starten (Webhooks/Filewatch/Email/Torrent/Web-Search/Chatlog).
+1) B3 Multi-Device Hub starten.
 2) USB Deploy: deferred (GitHub install ok; local screen install geplant).
 
 ## Aktuelle Kurz-ToDo (neu, Weekly Limit):

@@ -124,13 +124,16 @@ def main() -> int:
     total_units = 0
 
     per_source_stats: Dict[str, Dict[str, object]] = {}
+    source_filenames: Dict[str, str] = {}
 
     for item in _iter_jsonl(input_path):
         source = _source_key(item)
         sources_with_units.add(source)
         total_units += 1
 
-        output_path = output_dir / _safe_output_name(source)
+        output_name = _safe_output_name(source)
+        output_path = output_dir / output_name
+        source_filenames.setdefault(source, output_name)
         with output_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(item, ensure_ascii=False) + "\n")
 
@@ -157,6 +160,7 @@ def main() -> int:
             "units": stats.get("units", 0),
             "sections": sections,
             "missing_chunks": missing_chunks,
+            "filename": source_filenames.get(source, ""),
         }
 
     sources_missing_units = sorted(scan_sources - sources_with_units) if scan_sources else []

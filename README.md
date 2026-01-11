@@ -12,6 +12,7 @@ Alpha phase completed: 11.01.26 20:00.
 - Executes the LLM data pipeline (lite/full) for scan -> transcribe -> curate -> teach.
 - Runs YAML workflows for repeatable tasks and artifacts.
 - Provides TUI builders for pipeline + workflow presets with auto-preflight.
+- Runs connectors for filewatch/chatlog/webhook/web_search/torrent/email ingestion.
 - Harvests internet sources (SearxNG / DuckDuckGo / qBittorrent / qBittorrent CLI / Archie / FTP-Auto / FTP / Veronica / Gopher) behind Access Guard.
 - Provides a deterministic LLM interface (template-only) with optional knowledge base hits.
 - LLM Front UI is currently disabled by policy (use the deterministic interface or Mistral).
@@ -93,6 +94,12 @@ In CLI, type `start` for the Windows-style start menu.
   ```bash
   python scripts/workflow_builder.py
   ```
+- Connectors (filewatch/chatlog/webhook/web_search/torrent/email):
+  ```bash
+  python scripts/connectors.py --list
+  python scripts/connectors.py --connector filewatch --execute
+  ```
+  Config: `storage/connectors.json`.
 - LLM Pipeline:
   ```bash
   python scripts/run_chappie.py --mode llm-pipeline --pipeline-source data/ --pipeline-auto-verify
@@ -276,8 +283,8 @@ Pipeline status + resume:
 - `pipeline_status.json`: current step snapshot for live UI/status.
 - `pipeline_summary.json`: written on completion and on failure.
 - `pipeline_quality_report.json`: coverage + missing/skipped sources per step.
-- Teaching units per source: `teaching_units_by_source/` + `teaching_units_completeness.json` (and refined equivalents).
-- Code sources: extract_content handles common code/config files; chunking preserves context via line overlap.
+- Teaching units per source: `teaching_units_by_source/` + `teaching_units_completeness.json` (includes filename mapping).
+- Code sources: extract_content handles common code/config files; chunking preserves context via line overlap (tunable via `--pipeline-code-max-lines` / `--pipeline-code-overlap-lines`).
 - Auto-resume: if `--pipeline-run-id` points to an existing manifest, Chappie resumes unless `--pipeline-no-auto-resume` is set.
 
 ## Performance benchmarking

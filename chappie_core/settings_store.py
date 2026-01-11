@@ -65,6 +65,8 @@ PIPELINE_DEFAULTS: Dict[str, Any] = {
     "chunk_engine": "rust",
     "chunk_engine_bin": "",
     "chunk_tokenizer_json": "storage/tokenizers/mistral-7b-instruct-v0.3/tokenizer.json",
+    "code_max_lines": 220,
+    "code_overlap_lines": 40,
     "dedup_engine": "rust",
     "dedup_engine_bin": "",
     "parquet_mirror": False,

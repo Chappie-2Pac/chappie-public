@@ -73,6 +73,8 @@ def build_pipeline_command(
     fast_preextract_hwaccel: str = "auto",
     fast_preextract_allow_fallback: bool = False,
     stop_after: str | None = None,
+    code_max_lines: int | None = None,
+    code_overlap_lines: int | None = None,
 ) -> list[str]:
     cmd = [
         sys.executable,
@@ -123,6 +125,10 @@ def build_pipeline_command(
         cmd.extend(["--pipeline-allow-file", str(allowlist_path)])
     if stop_after:
         cmd.extend(["--pipeline-stop-after", stop_after])
+    if code_max_lines is not None:
+        cmd.extend(["--pipeline-code-max-lines", str(code_max_lines)])
+    if code_overlap_lines is not None:
+        cmd.extend(["--pipeline-code-overlap-lines", str(code_overlap_lines)])
     if fast_preextract:
         cmd.append("--pipeline-fast-transcribe-preextract")
         cmd.extend(
@@ -282,6 +288,16 @@ def main() -> None:
         default="",
         help="Comma-separated keywords to skip when auto-building an allowlist (default: none).",
     )
+    parser.add_argument(
+        "--code-max-lines",
+        type=int,
+        help="Override code chunk max lines (pipeline flag).",
+    )
+    parser.add_argument(
+        "--code-overlap-lines",
+        type=int,
+        help="Override code chunk overlap lines (pipeline flag).",
+    )
     args = parser.parse_args()
 
     source = args.source.expanduser().resolve()
@@ -340,6 +356,8 @@ def main() -> None:
         fast_preextract_hwaccel=args.fast_preextract_hwaccel,
         fast_preextract_allow_fallback=args.fast_preextract_allow_fallback,
         stop_after=args.stop_after,
+        code_max_lines=args.code_max_lines,
+        code_overlap_lines=args.code_overlap_lines,
     )
 
     print(f"[benchmark] Running pipeline {run_id} -> source={source}")

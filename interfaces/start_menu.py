@@ -196,6 +196,15 @@ def build_start_menu() -> StartMenuItem:
                         action="kb_refresh",
                     ),
                     StartMenuItem(
+                        key="O",
+                        title={"de": "Connectors", "en": "Connectors"},
+                        description={
+                            "de": "Datei-/Netz-Connectoren starten.",
+                            "en": "Run file/network connectors.",
+                        },
+                        action="connectors",
+                    ),
+                    StartMenuItem(
                         key="W",
                         title={"de": "Workflow Registry", "en": "Workflow Registry"},
                         description={

@@ -1438,6 +1438,16 @@ def parse_args() -> argparse.Namespace:
         help="Tokenizer JSON path for rust chunk engine",
     )
     pipeline.add_argument(
+        "--pipeline-code-max-lines",
+        type=int,
+        help="Max lines per code chunk (default from settings)",
+    )
+    pipeline.add_argument(
+        "--pipeline-code-overlap-lines",
+        type=int,
+        help="Line overlap between code chunks (default from settings)",
+    )
+    pipeline.add_argument(
         "--pipeline-dedup-engine",
         choices=["python", "rust"],
         default="python",
@@ -2712,6 +2722,14 @@ def _apply_pipeline_defaults(
         tokenizer_json = str(defaults.get("chunk_tokenizer_json", "") or "").strip()
         if tokenizer_json:
             args.pipeline_chunk_tokenizer_json = tokenizer_json
+    if force or args.pipeline_code_max_lines is None:
+        value = defaults.get("code_max_lines")
+        if isinstance(value, int) and value > 0:
+            args.pipeline_code_max_lines = value
+    if force or args.pipeline_code_overlap_lines is None:
+        value = defaults.get("code_overlap_lines")
+        if isinstance(value, int) and value >= 0:
+            args.pipeline_code_overlap_lines = value
     if force or args.pipeline_dedup_engine == "python":
         dedup_engine = str(defaults.get("dedup_engine", "") or "").strip().lower()
         if dedup_engine in {"python", "rust"}:
@@ -3933,6 +3951,10 @@ def _run_llm_pipeline(
         spec.chunk_engine_bin = Path(args.pipeline_chunk_engine_bin).expanduser()
     if args.pipeline_chunk_tokenizer_json:
         spec.chunk_tokenizer_json = Path(args.pipeline_chunk_tokenizer_json).expanduser()
+    if args.pipeline_code_max_lines is not None:
+        spec.code_max_lines = args.pipeline_code_max_lines
+    if args.pipeline_code_overlap_lines is not None:
+        spec.code_overlap_lines = args.pipeline_code_overlap_lines
     spec.dedup_engine = args.pipeline_dedup_engine
     if args.pipeline_dedup_engine_bin:
         spec.dedup_engine_bin = Path(args.pipeline_dedup_engine_bin).expanduser()

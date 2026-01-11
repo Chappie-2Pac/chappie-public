@@ -149,13 +149,18 @@ Builder (TUI):
 - `scripts/pipeline_builder.py`: interaktive Pipeline-Presets + Auto-Preflight.
 - `scripts/workflow_builder.py`: Workflow-Auswahl + Validate-Only Preflight.
 
+Connectors:
+- `scripts/connectors.py` fuehrt Connectoren aus (filewatch/chatlog/webhook/web_search/torrent/email).
+- Config: `storage/connectors.json` (Connector-Name -> Config).
+
 Wichtige Schritte:
 - `scan` -> `classify` -> `verify` -> `build` -> `transcribe` -> `extract`
 - `chunk` -> `dedup` -> `teach` -> `init_db` -> `ingest_units` -> `export_ready`
 - optional `wrap` + `train`
 Scan-Tool:
 - `custom-llm-lab/data_curator/scan.py` nutzt `--root/--output` (oder `CHAPPIE_SCAN_ROOT`/`CHAPPIE_SCAN_OUTPUT`)
-  statt festem `~/Downloads`.
+  statt festem `~/Downloads` (Default jetzt `storage/inbox`).
+- Fuer grosse Ordner: `scripts/batch_curation.py` staged in Batches (copy/move) nach `storage/inbox`.
 
 Transkription:
 - Script: `scripts/transcribe_media.py`
@@ -175,7 +180,7 @@ Transkription:
 - Per-file Output schreibt nach `transcribed_text/` und wird fuer Downstream in
   `transcribed_text_merged.jsonl` zusammengefuehrt.
 - Benchmarking: `scripts/pipeline_speed_benchmark.py` orchestriert eine große Allowlist mit `max-performance`, Progression, Auto-Deny, Auto-Tuning (und ggf. Preextract) und protokolliert die Werte nach `storage/benchmarks/pipeline_speed.jsonl`; `--stop-after transcribe` kuerzt auf den Durchsatztest. Zur Analyse und Feinanpassung nutzt `scripts/throughput_tuner.py --summary storage/pipelines/<run_id>/pipeline_summary.json`. Vor einem Benchmark hilft `scripts/build_media_denylist.py` beim Vorfilter der Medien.
-- Code-Analyse: `extract_content.py` akzeptiert Code/Config-Dateien (z.B. .py/.js/.ts/.go/.rs/.c/.cpp/.java/.sh/.sql/.yaml/.json) und `clean_and_chunk.py` nutzt line-basiertes Chunking mit Overlap fuer Kontext.
+- Code-Analyse: `extract_content.py` akzeptiert Code/Config-Dateien (z.B. .py/.js/.ts/.go/.rs/.c/.cpp/.java/.sh/.sql/.yaml/.json) und `clean_and_chunk.py` nutzt line-basiertes Chunking mit Overlap fuer Kontext. Steuerbar via `--pipeline-code-max-lines` / `--pipeline-code-overlap-lines`.
 
 Teach-LLM Refinement:
 - `scripts/refine_teaching_units.py` verwendet standardmaessig strikte Quote-Validierung (mind. ein direkter Auszug aus `source_excerpt`).

@@ -8,7 +8,7 @@ from typing import Iterable, Set
 # ---------------- CONFIG ----------------
 
 DEFAULT_ROOT = Path(
-    os.environ.get("CHAPPIE_SCAN_ROOT") or (Path.home() / "Downloads")
+    os.environ.get("CHAPPIE_SCAN_ROOT") or (Path("storage") / "inbox")
 )
 DEFAULT_OUTPUT = os.environ.get("CHAPPIE_SCAN_OUTPUT") or "scan_index.jsonl"
 
@@ -57,7 +57,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--root",
         default=str(DEFAULT_ROOT),
-        help="Root directory to scan (default: CHAPPIE_SCAN_ROOT or ~/Downloads)",
+        help="Root directory to scan (default: CHAPPIE_SCAN_ROOT or storage/inbox)",
     )
     parser.add_argument(
         "--output",
