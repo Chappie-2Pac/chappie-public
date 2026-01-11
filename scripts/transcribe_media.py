@@ -615,11 +615,13 @@ class Transcriber:
                 filtered = {key: value for key, value in kwargs.items() if key in params}
                 dropped = set(kwargs) - set(filtered)
                 if dropped and not self._fw_arg_warning_printed:
-                    dropped_list = ", ".join(sorted(dropped))
-                    print(
-                        f"[Transcribe] faster-whisper ignores unsupported args: {dropped_list}",
-                        file=sys.stderr,
-                    )
+                    log_level = os.environ.get("CHAPPIE_LOG_LEVEL", "INFO").upper()
+                    if log_level in {"DEBUG", "TRACE"}:
+                        dropped_list = ", ".join(sorted(dropped))
+                        print(
+                            f"[Transcribe] faster-whisper ignores unsupported args: {dropped_list}",
+                            file=sys.stderr,
+                        )
                     self._fw_arg_warning_printed = True
                 kwargs = filtered
         except (TypeError, ValueError):

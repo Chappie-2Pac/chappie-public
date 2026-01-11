@@ -120,6 +120,11 @@ def _ensure_ffmpeg_available(binary: str) -> None:
         return
 
 
+def _is_verbose_logging() -> bool:
+    level = os.environ.get("CHAPPIE_LOG_LEVEL", "INFO").upper()
+    return level in {"DEBUG", "TRACE"}
+
+
 _HWACCEL_CACHE: Dict[Tuple[str, str], bool] = {}
 
 
@@ -511,10 +516,13 @@ def transcribe_candidates(
                     if preextract_allow_fallback:
                         preextract_source_fallbacks += 1
                         media_input = path
-                        print(
-                            f"[fast_transcribe] Pre-extract failed for {path.name}; using source file.",
-                            file=sys.stderr,
-                        )
+                        if _is_verbose_logging():
+                            reason = str(preextract_error).strip()
+                            suffix = f" ({reason})" if reason else ""
+                            print(
+                                f"[fast_transcribe] Pre-extract failed for {path.name}; using source file.{suffix}",
+                                file=sys.stderr,
+                            )
                     else:
                         _append_denylist(path, denylist_path, "pre-extract failed")
                         continue

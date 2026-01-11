@@ -8,8 +8,10 @@ Extracts text from training candidate files.
 import argparse
 import hashlib
 import json
+import logging
 import re
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 
@@ -35,9 +37,24 @@ def _json_dumps(payload: dict) -> str:
     return json.dumps(payload, ensure_ascii=False)
 
 
+@contextmanager
+def _suppress_pdfminer_warnings() -> None:
+    logger = logging.getLogger("pdfminer")
+    previous_level = logger.level
+    previous_propagate = logger.propagate
+    logger.setLevel(logging.ERROR)
+    logger.propagate = False
+    try:
+        yield
+    finally:
+        logger.setLevel(previous_level)
+        logger.propagate = previous_propagate
+
+
 def extract_pdf(path: Path) -> Optional[str]:
     from pdfminer.high_level import extract_text
-    return extract_text(path)
+    with _suppress_pdfminer_warnings():
+        return extract_text(path)
 
 def extract_html(path: Path) -> Optional[str]:
     from bs4 import BeautifulSoup
