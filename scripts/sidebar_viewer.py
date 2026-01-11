@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Sidecar viewer for the Chappie sidebar state file.
-Run in a second terminal to get a dedicated status monitor.
+Run in a second terminal (or with --gui) to get a dedicated status monitor.
 """
 
 from __future__ import annotations
@@ -83,6 +83,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Disable local lava animation",
     )
+    parser.add_argument(
+        "--gui",
+        action="store_true",
+        help="Render in a Tkinter window instead of the terminal",
+    )
     return parser.parse_args()
 
 
@@ -149,6 +154,104 @@ def _render(lines: List[str], width: int, *, border: bool) -> str:
     return "\n".join([top] + body + [bottom])
 
 
+def _render_lines(lines: List[str], width: int, *, border: bool) -> List[str]:
+    if width <= 0:
+        width = max([len(_strip_ansi(line)) for line in lines] or [50])
+    width = max(20, width)
+    inner_width = width - 2 if border else width
+    fitted = [_fit_line(line, inner_width) for line in lines]
+    if not border:
+        return fitted
+    top = "+" + "-" * inner_width + "+"
+    body = [f"|{line}|" for line in fitted]
+    bottom = "+" + "-" * inner_width + "+"
+    return [top] + body + [bottom]
+
+
+def _run_terminal(
+    *, state_path: Path, interval: float, width: int, border: bool, no_lava: bool
+) -> int:
+    frame_index = 0
+    while True:
+        lines, timestamp = _read_state(state_path)
+        if not no_lava:
+            lines = _apply_lava(lines, frame_index)
+        header = f"Chappie Sidebar (updated {timestamp})"
+        rendered = _render([header, ""] + lines, width, border=border)
+        sys.stdout.write(ANSI_CLEAR)
+        sys.stdout.write(rendered)
+        sys.stdout.write("\n")
+        sys.stdout.flush()
+        frame_index += 1
+        time.sleep(interval)
+
+
+def _run_gui(
+    *, state_path: Path, interval: float, width: int, border: bool, no_lava: bool
+) -> int:
+    try:
+        import tkinter as tk
+        import tkinter.font as tkfont
+    except Exception as exc:
+        sys.stderr.write(f"Tkinter is not available: {exc}\n")
+        sys.stderr.write("Hint: install python3-tk or use terminal mode.\n")
+        return 1
+
+    root = tk.Tk()
+    root.title("Chappie Sidebar")
+    root.configure(bg="#f7f2e9")
+
+    header_var = tk.StringVar(value="Chappie Sidebar")
+    header = tk.Label(
+        root,
+        textvariable=header_var,
+        bg="#f7f2e9",
+        fg="#1f7a3b",
+        font=("TkDefaultFont", 11, "bold"),
+        anchor="w",
+        padx=10,
+        pady=6,
+    )
+    header.pack(fill="x")
+
+    text_font = tkfont.nametofont("TkFixedFont")
+    render_width = width if width > 0 else 52
+    text = tk.Text(
+        root,
+        wrap="none",
+        height=28,
+        width=render_width,
+        bg="#f7f2e9",
+        fg="#1b1b1b",
+        font=text_font,
+        padx=10,
+        pady=6,
+        bd=0,
+        highlightthickness=0,
+    )
+    text.pack(fill="both", expand=True)
+
+    frame_index = 0
+
+    def refresh() -> None:
+        nonlocal frame_index
+        lines, timestamp = _read_state(state_path)
+        if not no_lava:
+            lines = _apply_lava(lines, frame_index)
+        frame_index += 1
+        header_var.set(f"Chappie Sidebar | Updated {timestamp}")
+        rendered_lines = _render_lines(lines, render_width, border=border)
+        text.configure(state="normal")
+        text.delete("1.0", "end")
+        text.insert("1.0", "\n".join(rendered_lines))
+        text.configure(state="disabled")
+        root.after(int(interval * 1000), refresh)
+
+    refresh()
+    root.mainloop()
+    return 0
+
+
 def _resolve_state_path(raw: str) -> Path:
     candidate = Path(raw).expanduser()
     if candidate.is_absolute():
@@ -160,20 +263,21 @@ def main() -> int:
     args = parse_args()
     state_path = _resolve_state_path(str(args.state))
     interval = max(0.2, float(args.interval or 1.0))
-    frame_index = 0
-
-    while True:
-        lines, timestamp = _read_state(state_path)
-        if not args.no_lava:
-            lines = _apply_lava(lines, frame_index)
-        header = f"Chappie Sidebar (updated {timestamp})"
-        rendered = _render([header, ""] + lines, args.width, border=not args.no_border)
-        sys.stdout.write(ANSI_CLEAR)
-        sys.stdout.write(rendered)
-        sys.stdout.write("\n")
-        sys.stdout.flush()
-        frame_index += 1
-        time.sleep(interval)
+    if args.gui:
+        return _run_gui(
+            state_path=state_path,
+            interval=interval,
+            width=args.width,
+            border=not args.no_border,
+            no_lava=args.no_lava,
+        )
+    return _run_terminal(
+        state_path=state_path,
+        interval=interval,
+        width=args.width,
+        border=not args.no_border,
+        no_lava=args.no_lava,
+    )
 
 
 if __name__ == "__main__":

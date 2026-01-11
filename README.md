@@ -379,7 +379,8 @@ Safe first run (no network):
   - Optional overrides: `--llm-kb-profile docs|code|custom` + `--llm-kb-path <file>`
 - Sidecar UI (second terminal):
   - `python scripts/run_chappie.py --mode cli --ui-sidebar-mode sidecar`
-  - `python scripts/sidebar_viewer.py`
+  - `python scripts/sidebar_viewer.py` (terminal) or `python scripts/sidebar_viewer.py --gui`
+  - tmux helper: `python scripts/run_chappie_tmux.py -- --mode cli`
   - Tip: use a split terminal (tmux/wezterm/kitty) for a glued side-by-side view.
 
 60-minute checklist:

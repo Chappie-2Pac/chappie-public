@@ -73,7 +73,8 @@ um PDF Dokumente zu transkribieren.
 - UI-Presets: `preset human|llm|balanced` (stellt Ausgabe/Boost/Hilfen ein).
 - Sidebar als Sidecar (zweites Terminal):
   - `python scripts/run_chappie.py --mode cli --ui-sidebar-mode sidecar`
-  - `python scripts/sidebar_viewer.py`
+  - `python scripts/sidebar_viewer.py` (Terminal) oder `python scripts/sidebar_viewer.py --gui`
+  - tmux Helfer: `python scripts/run_chappie_tmux.py -- --mode cli`
   - Tipp: nutze einen Terminal-Split (tmux/wezterm/kitty), damit es "geklebt" wirkt.
 - LLM-Front ist derzeit deaktiviert (Policy). Wenn reaktiviert, gelten:
   `orchestrate on/off` (Tool-Calls mit Bestaetigung) und `tools` (Tool-Liste).
