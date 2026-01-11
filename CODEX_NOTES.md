@@ -121,6 +121,8 @@ Last updated: 2026-01-11
   completed transcribe, and merge updated `extract.done` with transcribe marker metadata.
 - Fixed async transcribe resume failure: removed stray `event` reference in `_wait_async_step`
   that caused `pipeline_error` after async step completion.
+- A1.3 GPU-first resume: `--allow-cpu` now persisted in resume args so `run_chappie_continue.py`
+  honors CPU allowance when resuming.
 - Desktop logs noted prior failures: per-file transcribe output path missing dirs,
   and run_chappie_continue using stale venv path `/home/christoph/Dokumente/chappie/.venv/bin/python`.
 

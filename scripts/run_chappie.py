@@ -4078,6 +4078,8 @@ def _run_llm_pipeline(
         resume_args.append("--pipeline-full")
     elif args.pipeline_lite:
         resume_args.append("--pipeline-lite")
+    if args.allow_cpu:
+        resume_args.append("--allow-cpu")
 
     set_resume_entry(
         {

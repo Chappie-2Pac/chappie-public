@@ -63,7 +63,8 @@
   lock acquire/release/fail events + lock stats in pipeline_status + manifest checkpoints for lock events +
   extract per-file overwrite on rerun + extract merge tracking for transcribe resume).
   - ~~A1.2 Resume-Status in Pipeline-Summary + session_state.~~ (done: `pipeline_summary.json` + `session_state.json`)
-  - A1.3 Auto-Verify + GPU-first Gate (CPU nur mit --allow-cpu; partial: auto_verify defaults wired + batch_curation allow-cpu passthrough).
+  - ~~A1.3 Auto-Verify + GPU-first Gate~~
+    (done: auto_verify defaults wired + batch_curation allow-cpu passthrough + resume persists --allow-cpu).
 - A2 Security Gates
   - A2.1 Access Guard Coverage fuer alle Netzwerkpfade (fetch/pipeline/hub/qbt-cli).
   - A2.2 AG-CA Enforcement fuer Hub + Multi-Device Handshake.
