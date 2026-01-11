@@ -195,6 +195,7 @@ def _run_gui(
     except Exception as exc:
         sys.stderr.write(f"Tkinter is not available: {exc}\n")
         sys.stderr.write("Hint: install python3-tk or use terminal mode.\n")
+        sys.stderr.write("Try: python scripts/install_system_deps.py\n")
         return 1
 
     root = tk.Tk()

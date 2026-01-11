@@ -1,6 +1,3 @@
-# System dependencies (install via OS package manager, not pip):
-# - tmux (recommended default CLI mode: scripts/run_chappie_tmux.py)
-
 # Core runtime
 python-dotenv>=1.0.0
 

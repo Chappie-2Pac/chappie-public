@@ -4,6 +4,11 @@
 Chappie ist ein nicht-autonomes KI-Kernsystem zum Strukturieren, Vergleichen
 und Verbessern technischer Systeme. Es trifft keine eigenen Entscheidungen.
 
+## Setup (vollautomatisch)
+```
+python scripts/bootstrap_chappie.py
+```
+
 ## Schnellstart (Standard mit Sidecar)
 ```
 python scripts/run_chappie_tmux.py -- --mode cli

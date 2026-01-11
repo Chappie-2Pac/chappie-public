@@ -110,6 +110,7 @@ def _check_tmux() -> bool:
     if shutil.which("tmux"):
         return True
     sys.stderr.write("tmux is not installed or not on PATH.\n")
+    sys.stderr.write("Run: python scripts/install_system_deps.py\n")
     return False
 
 

@@ -31,7 +31,13 @@ alpha, so interfaces and pipelines can still evolve.
 
 ## Quick start
 
-Create a venv and install dependencies:
+Automatic setup (system deps + venv + pip):
+
+```bash
+python scripts/bootstrap_chappie.py
+```
+
+Manual setup:
 
 ```bash
 python -m venv .venv
