@@ -66,9 +66,12 @@
   - ~~A1.3 Auto-Verify + GPU-first Gate~~
     (done: auto_verify defaults wired + batch_curation allow-cpu passthrough + resume persists --allow-cpu).
 - A2 Security Gates
-  - A2.1 Access Guard Coverage fuer alle Netzwerkpfade (fetch/pipeline/hub/qbt-cli).
-  - A2.2 AG-CA Enforcement fuer Hub + Multi-Device Handshake.
-  - A2.3 Network-Policy Default-Profile + Allowlist-UI.
+  - ~~A2.1 Access Guard Coverage fuer alle Netzwerkpfade~~
+    (done: ensure_access_guard in run_chappie/chappie_fetch/assistant_cli + hub access guard check).
+  - ~~A2.2 AG-CA Enforcement fuer Hub + Multi-Device Handshake~~
+    (done: AccessGuardCA issue/verify/revoke + hub cert enforcement).
+  - ~~A2.3 Network-Policy Default-Profile + Allowlist-UI.~~
+    (done: network policy profiles + CLI UI in interfaces/cli.py).
   - ~~A2.4 Access Guard + Network-Policy fuer alle externen Scripts mit Netzwerkzugriff~~
     (done: mistral_download, model_manager download_from_url, refine_teaching_units openai/ollama,
     custom-llm-lab teaching_unit_extractor/teaching_unit_critic/validate_llm/llm_instruction_builder).

@@ -123,10 +123,15 @@ Last updated: 2026-01-11
   that caused `pipeline_error` after async step completion.
 - A1.3 GPU-first resume: `--allow-cpu` now persisted in resume args so `run_chappie_continue.py`
   honors CPU allowance when resuming.
+- A2.1 Access Guard coverage: assistant CLI now gates network runs; todo tickets
+  a2-1/a2-2/a2-3 pass.
 - Desktop logs noted prior failures: per-file transcribe output path missing dirs,
   and run_chappie_continue using stale venv path `/home/christoph/Dokumente/chappie/.venv/bin/python`.
 
 ## Phase A sequential checklist (persistent)
+- [x] A2.1: Access Guard coverage for fetch/pipeline/hub/qb-cli.
+- [x] A2.2: AG-CA enforcement for hub + cert lifecycle checks.
+- [x] A2.3: Network policy profiles + CLI allowlist UI.
 - [x] A2.4: Add Access Guard + NetworkPolicy to `chappie_core/model_manager.py` downloads
   (align `download_model` signature with `scripts/run_chappie.py` usage).
 - [x] A2.4: Add Access Guard + NetworkPolicy to `scripts/mistral_download.py`.

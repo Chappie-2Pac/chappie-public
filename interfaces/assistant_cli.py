@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional
 
+from chappie_core.access_guard import ensure_access_guard
 from chappie_core.settings_store import (
     SETTINGS_PATH,
     get_pipeline_defaults,
@@ -120,6 +121,18 @@ def _append_optional(args: List[str], flag: str, value: Optional[object]) -> Non
     text = str(value).strip()
     if text:
         args.extend([flag, text])
+
+
+def _internet_enabled_for_provider(provider: Optional[str]) -> bool:
+    value = str(provider or "").strip().lower()
+    return value not in {"", "none"}
+
+
+def _ensure_access_guard_for_provider(provider: Optional[str]) -> None:
+    if not _internet_enabled_for_provider(provider):
+        return
+    settings = load_settings(SETTINGS_PATH)
+    ensure_access_guard(settings=settings, internet_enabled=True)
 
 
 def _append_int(args: List[str], flag: str, value: Optional[int]) -> None:
@@ -1507,6 +1520,7 @@ def run_harvest_pipeline(plan: HarvestPlan, run_id: Optional[str] = None) -> Opt
     if plan.search_provider in {"none", "", None}:
         print("[Harvest] Kein Search-Provider konfiguriert.")
         return None
+    _ensure_access_guard_for_provider(plan.search_provider)
     run_id = run_id or _make_run_id()
     lite_mode = _resolve_lite_mode(plan.use_full_pipeline, "[Harvest]")
     args = _base_pipeline_args(plan.task, run_id, lite_mode=lite_mode)
@@ -1725,6 +1739,7 @@ def run_internet_pipeline(plan: AssistantPlan, run_id: str) -> Optional[dict]:
     if plan.search_provider in {"none", "", None}:
         return None
 
+    _ensure_access_guard_for_provider(plan.search_provider)
     search_terms = plan.topics if plan.topics else ([plan.request] if plan.request else [])
     lite_mode = _resolve_lite_mode(plan.use_full_pipeline, "[Internet]")
     args = _base_pipeline_args(f"{plan.task} (internet)", run_id, lite_mode=lite_mode)
