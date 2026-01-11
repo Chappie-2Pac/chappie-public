@@ -200,9 +200,10 @@ Erledigt:
 - UI: sidecar viewer (terminal + GUI) + tmux helper; menu shows startup prompt on demand.
 - Bootstrap: system deps installer + one-shot env setup (bootstrap_chappie.py).
 - Fast-Transcribe: default deny keywords entfernt (Filter jetzt opt-in).
+- Session handoff aktualisiert in LEARN_BOOK (Restart-Prompt + Blocker).
 
 Offen (naechste Schritte):
-1) Session handoff packen (Restart-Prompt + aktuelle Blocker) in LEARN_BOOK.
+1) Weekly todo items 9-12 abarbeiten (siehe Liste unten).
 2) USB Deploy: deferred (GitHub install ok; local screen install geplant).
 
 ## Aktuelle Kurz-ToDo (neu, Weekly Limit):

@@ -971,11 +971,11 @@ Pipelines: lite/full, resumable, status files (pipeline_manifest/status/summary)
 LLM: deterministic interface + KB (storage/llm/knowledge_base*.jsonl).
 Frontend LLM: disabled by policy (llm_front_enabled=false).
 Access Guard: persistent derived passphrase, AG-CA certs with TTL/trust.
-Known blockers: CUDA/NVML not healthy on host, hub sockets blocked by OS policy, Jetson SSH not reachable.
-Deploy: jetson_deploy.py supports --transport local for USB copy.
+Known blockers: none; GPU tests can fail if a pipeline already uses the GPU.
+Deploy: GitHub install confirmed; USB deploy deferred; Jetson install planned locally (no SSH).
 Todo: storage/todo/pipeline_todo.json (max-performance, GPU tasks optional).
 Dont: run GPU tests while pipeline is active; no autonomous external actions.
-Next: verify chappie folder write perms, sync chappie-work -> chappie, run USB deploy plan.
+Next: review final_plan weekly todo (9-12) and run pipeline on /home/christoph/Downloads/Pipeline_full.
 ```
 
 Doc update note (2025-12-30):
