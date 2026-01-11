@@ -80,6 +80,10 @@ um PDF Dokumente zu transkribieren.
 - Run/Workflow-Defaults: im `settings`-Menue; interaktive Runs zeigen die Settings vor Start
   (abschaltbar mit `--no-run-settings`).
 - UI-Presets: `preset human|llm|balanced` (stellt Ausgabe/Boost/Hilfen ein).
+- Auto-Batch (grosse Ordner): Wenn `--pipeline-source` (oder `--pipeline-inbox`) groesser
+  als die Schwelle ist, nutzt Chappie automatisch `scripts/batch_curation.py`.
+  Flags: `--pipeline-auto-batch-threshold-gb`, `--pipeline-auto-batch-target-gb`,
+  `--pipeline-no-auto-batch`.
 - Sidebar als Sidecar (zweites Terminal):
   - `python scripts/run_chappie.py --mode cli --ui-sidebar-mode sidecar`
   - `python scripts/sidebar_viewer.py` (Terminal) oder `python scripts/sidebar_viewer.py --gui`

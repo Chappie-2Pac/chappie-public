@@ -119,6 +119,11 @@ In CLI, type `start` for the Windows-style start menu.
   ```bash
   python scripts/run_chappie.py --mode llm-pipeline --pipeline-source data/ --pipeline-auto-verify
   ```
+  Auto-batch (large sources):
+  ```bash
+  python scripts/run_chappie.py --mode llm-pipeline --pipeline-source data/ \
+    --pipeline-auto-batch-threshold-gb 5 --pipeline-auto-batch-target-gb 2
+  ```
 - LLM Interface (deterministic, no model):
   ```bash
   python scripts/run_chappie.py --mode llm-interface --llm-prompt "Status?"

@@ -97,6 +97,16 @@ DEFAULT_RKC_MAX_BYTES = 2 * 1024 * 1024
 DEFAULT_CONFIG_PATH = Path("storage") / "config.json"
 DEFAULT_LLM_PROVIDER_PATH = Path("storage") / "config.llm.provider"
 DEFAULT_LLM_PROVIDER = "transformers"
+AUTO_BATCH_BASE_BYTES = 2 * 1024 * 1024 * 1024
+AUTO_BATCH_MIN_BATCHES = 2
+AUTO_BATCH_MAX_BATCHES = 12
+AUTO_BATCH_SKIP_DIRS = {
+    ".git",
+    ".cache",
+    ".venv",
+    "__pycache__",
+    "node_modules",
+}
 DIAGNOSTICS_STATE_PATH = Path("storage") / "diagnostics_state.json"
 DIAGNOSTICS_LOG_DIR = Path("storage") / "diagnostics"
 LLM_DOCTOR_STATE_PATH = Path("storage") / "llm_doctor_state.json"
@@ -898,6 +908,44 @@ def parse_args() -> argparse.Namespace:
         "--pipeline-inbox-only",
         action="store_true",
         help="Scan only the inbox directory (ignore other sources)",
+    )
+    auto_batch_group = pipeline.add_mutually_exclusive_group()
+    auto_batch_group.add_argument(
+        "--pipeline-auto-batch",
+        dest="pipeline_auto_batch",
+        action="store_true",
+        help="Auto-batch large local sources with batch_curation",
+    )
+    auto_batch_group.add_argument(
+        "--pipeline-no-auto-batch",
+        dest="pipeline_auto_batch",
+        action="store_false",
+        help="Disable auto-batch for large local sources",
+    )
+    pipeline.set_defaults(pipeline_auto_batch=None)
+    pipeline.add_argument(
+        "--pipeline-auto-batch-threshold-gb",
+        type=float,
+        help="Auto-batch threshold in GB (default from settings)",
+    )
+    pipeline.add_argument(
+        "--pipeline-auto-batch-target-gb",
+        type=float,
+        help="Target batch size in GB (0 = auto-tune)",
+    )
+    pipeline.add_argument(
+        "--pipeline-auto-batch-inbox-root",
+        help="Inbox root for auto batches (default from settings)",
+    )
+    pipeline.add_argument(
+        "--pipeline-auto-batch-mode",
+        choices=["copy", "move", "symlink"],
+        help="Staging mode for auto batches (default from settings)",
+    )
+    pipeline.add_argument(
+        "--pipeline-auto-batch-max-batches",
+        type=int,
+        help="Maximum auto-batch count (0 = no limit)",
     )
     pipeline.add_argument(
         "--pipeline-run-id",
@@ -2690,6 +2738,30 @@ def _apply_pipeline_defaults(
         source = str(defaults.get("pipeline_source", "") or "").strip()
         if source:
             args.pipeline_source = [source]
+    if force or args.pipeline_auto_batch is None:
+        auto_batch = defaults.get("auto_batch")
+        if isinstance(auto_batch, bool):
+            args.pipeline_auto_batch = auto_batch
+    if force or args.pipeline_auto_batch_threshold_gb is None:
+        threshold = defaults.get("auto_batch_threshold_gb")
+        if isinstance(threshold, (int, float)):
+            args.pipeline_auto_batch_threshold_gb = float(threshold)
+    if force or args.pipeline_auto_batch_target_gb is None:
+        target = defaults.get("auto_batch_target_gb")
+        if isinstance(target, (int, float)):
+            args.pipeline_auto_batch_target_gb = float(target)
+    if force or not args.pipeline_auto_batch_inbox_root:
+        inbox_root = str(defaults.get("auto_batch_inbox_root", "") or "").strip()
+        if inbox_root:
+            args.pipeline_auto_batch_inbox_root = inbox_root
+    if force or not args.pipeline_auto_batch_mode:
+        mode = str(defaults.get("auto_batch_mode", "") or "").strip().lower()
+        if mode in {"copy", "move", "symlink"}:
+            args.pipeline_auto_batch_mode = mode
+    if force or args.pipeline_auto_batch_max_batches is None:
+        max_batches = defaults.get("auto_batch_max_batches")
+        if isinstance(max_batches, int):
+            args.pipeline_auto_batch_max_batches = max_batches
     if force:
         args.pipeline_transcribe_pdf_images = bool(defaults.get("transcribe_pdf_images", False))
     elif not args.pipeline_transcribe_pdf_images:
@@ -2884,6 +2956,261 @@ def _apply_pipeline_defaults(
             args.pipeline_curriculum = bool(defaults.get("curriculum", True))
 
 
+def _gb_to_bytes(value: Optional[float]) -> int:
+    if value is None:
+        return 0
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return 0
+    if parsed <= 0:
+        return 0
+    return int(parsed * 1024 * 1024 * 1024)
+
+
+def _scan_source_stats(sources: List[Path]) -> Tuple[int, int, int]:
+    total_files = 0
+    total_bytes = 0
+    largest_file = 0
+    for source in sources:
+        if not source.exists():
+            continue
+        if source.is_file():
+            try:
+                size = source.stat().st_size
+            except Exception:
+                size = 0
+            total_files += 1
+            total_bytes += size
+            if size > largest_file:
+                largest_file = size
+            continue
+        if not source.is_dir():
+            continue
+        for dirpath, dirnames, filenames in os.walk(source):
+            dirnames[:] = [d for d in dirnames if d.lower() not in AUTO_BATCH_SKIP_DIRS]
+            for name in filenames:
+                path = Path(dirpath) / name
+                try:
+                    size = path.stat().st_size
+                except Exception:
+                    size = 0
+                total_files += 1
+                total_bytes += size
+                if size > largest_file:
+                    largest_file = size
+    return total_files, total_bytes, largest_file
+
+
+def _compute_auto_batch_plan(
+    total_files: int,
+    total_bytes: int,
+    largest_file: int,
+    *,
+    target_gb: Optional[float],
+) -> Optional[Dict[str, int]]:
+    if total_files <= 0 or total_bytes <= 0:
+        return None
+    target_bytes = _gb_to_bytes(target_gb)
+    if target_bytes > 0:
+        desired_batches = max(1, (total_bytes + target_bytes - 1) // target_bytes)
+    else:
+        desired_batches = total_bytes // AUTO_BATCH_BASE_BYTES
+        if desired_batches < AUTO_BATCH_MIN_BATCHES:
+            desired_batches = AUTO_BATCH_MIN_BATCHES
+        if desired_batches > AUTO_BATCH_MAX_BATCHES:
+            desired_batches = AUTO_BATCH_MAX_BATCHES
+        target_bytes = (total_bytes + desired_batches - 1) // desired_batches
+    if largest_file > target_bytes:
+        target_bytes = largest_file
+    batch_size = (total_files + desired_batches - 1) // desired_batches
+    if batch_size < 1:
+        batch_size = 1
+    return {
+        "batch_size": int(batch_size),
+        "max_bytes": int(target_bytes),
+        "batches": int(desired_batches),
+    }
+
+
+def _is_within(path: Path, root: Path) -> bool:
+    try:
+        path.resolve().relative_to(root.resolve())
+    except Exception:
+        return False
+    return True
+
+
+def _resolve_auto_batch_sources(args: argparse.Namespace) -> List[Path]:
+    sources: List[Path] = []
+    if args.pipeline_source:
+        for item in args.pipeline_source:
+            text = str(item or "").strip()
+            if not text:
+                continue
+            path = Path(text).expanduser()
+            if path.exists():
+                sources.append(path)
+        return sources
+    if args.pipeline_inbox:
+        inbox = Path(args.pipeline_inbox).expanduser()
+        if inbox.exists():
+            sources.append(inbox)
+    return sources
+
+
+def _should_auto_batch(args: argparse.Namespace) -> bool:
+    if os.environ.get("CHAPPIE_DISABLE_AUTO_BATCH") == "1":
+        return False
+    if args.pipeline_auto_batch is False:
+        return False
+    threshold_bytes = _gb_to_bytes(args.pipeline_auto_batch_threshold_gb)
+    if threshold_bytes <= 0:
+        return False
+    if args.pipeline_resume or args.pipeline_run_id:
+        return False
+    if args.pipeline_step or args.pipeline_start_at or args.pipeline_stop_after:
+        return False
+    if args.pipeline_search_term:
+        return False
+    if args.pipeline_download or args.pipeline_download_search_results:
+        return False
+    return True
+
+
+def _run_auto_batch_curation(
+    args: argparse.Namespace,
+    sources: List[Path],
+    *,
+    config_path: Optional[str],
+    plan: Dict[str, Any],
+    rkc_enabled: bool,
+    language: str,
+) -> None:
+    script = Path("scripts") / "batch_curation.py"
+    cmd = [sys.executable, str(script)]
+    for source in sources:
+        cmd.extend(["--source", str(source)])
+    inbox_root = args.pipeline_auto_batch_inbox_root or "storage/inbox/auto_batches"
+    cmd.extend(["--inbox-root", inbox_root])
+    mode = args.pipeline_auto_batch_mode or "copy"
+    cmd.extend(["--mode", mode])
+    cmd.extend(["--batch-size", str(plan["batch_size"])])
+    cmd.extend(["--max-bytes", str(plan["max_bytes"])])
+    if args.pipeline_auto_batch_max_batches and args.pipeline_auto_batch_max_batches > 0:
+        cmd.extend(["--max-batches", str(args.pipeline_auto_batch_max_batches)])
+    if config_path:
+        cmd.extend(["--config", config_path])
+    task = args.pipeline_task or "Auto Batch"
+    cmd.extend(["--pipeline-task", task])
+    if args.pipeline_full:
+        cmd.append("--pipeline-full")
+    elif args.pipeline_lite:
+        cmd.append("--pipeline-lite")
+    if args.allow_cpu:
+        cmd.append("--allow-cpu")
+    cmd.append("--keep-source")
+    if not args.pipeline_transcribe:
+        cmd.append("--skip-transcribe")
+    if not args.pipeline_transcribe_ocr_pdf:
+        cmd.append("--skip-ocr")
+    if args.pipeline_transcribe_engine:
+        cmd.extend(["--transcribe-engine", args.pipeline_transcribe_engine])
+    if args.pipeline_transcribe_model:
+        cmd.extend(["--transcribe-model", args.pipeline_transcribe_model])
+    if args.pipeline_transcribe_device:
+        cmd.extend(["--transcribe-device", args.pipeline_transcribe_device])
+    if args.pipeline_transcribe_auto_language:
+        cmd.append("--auto-language")
+    if args.pipeline_transcribe_ocr_engine:
+        cmd.extend(["--ocr-engine", args.pipeline_transcribe_ocr_engine])
+    if args.pipeline_transcribe_ocr_lang:
+        cmd.extend(["--ocr-lang", args.pipeline_transcribe_ocr_lang])
+    if args.pipeline_transcribe_ocr_tessdata:
+        cmd.extend(["--ocr-tessdata-prefix", args.pipeline_transcribe_ocr_tessdata])
+    if not args.pipeline_quality and not args.pipeline_evaluate:
+        cmd.append("--skip-analysis")
+    if args.pipeline_teach_llm:
+        cmd.append("--teach-llm")
+        cmd.extend(["--teach-llm-thinking-mode", args.pipeline_teach_llm_thinking_mode])
+        cmd.extend(["--teach-llm-languages", args.pipeline_teach_llm_languages])
+        if args.pipeline_teach_llm_provider:
+            cmd.extend(["--teach-llm-provider", args.pipeline_teach_llm_provider])
+        if args.pipeline_teach_llm_model_path:
+            cmd.extend(["--teach-llm-model-path", args.pipeline_teach_llm_model_path])
+        if args.pipeline_teach_llm_model_id:
+            cmd.extend(["--teach-llm-model-id", args.pipeline_teach_llm_model_id])
+        if args.pipeline_teach_llm_max_tokens is not None:
+            cmd.extend(["--teach-llm-max-tokens", str(args.pipeline_teach_llm_max_tokens)])
+        if args.pipeline_teach_llm_temperature is not None:
+            cmd.extend(["--teach-llm-temperature", str(args.pipeline_teach_llm_temperature)])
+        if args.pipeline_teach_llm_quantization:
+            cmd.extend(["--teach-llm-quantization", args.pipeline_teach_llm_quantization])
+        if args.pipeline_teach_llm_max_gpu_memory is not None:
+            cmd.extend(["--teach-llm-max-gpu-memory", str(args.pipeline_teach_llm_max_gpu_memory)])
+        if args.pipeline_teach_llm_boost_mode:
+            cmd.extend(["--teach-llm-boost-mode", args.pipeline_teach_llm_boost_mode])
+        if args.pipeline_teach_llm_boost_use_llm:
+            cmd.append("--teach-llm-boost-use-llm")
+        if args.pipeline_teach_llm_boost_language:
+            cmd.extend(["--teach-llm-boost-language", args.pipeline_teach_llm_boost_language])
+    if args.pipeline_teach_quality:
+        cmd.append("--teach-quality")
+    else:
+        cmd.append("--no-teach-quality")
+    if rkc_enabled:
+        cmd.append("--use-rkc")
+    else:
+        cmd.append("--no-rkc")
+    if args.pipeline_curriculum is not None:
+        if args.pipeline_curriculum:
+            cmd.append("--curriculum")
+        else:
+            cmd.append("--no-curriculum")
+    if args.pipeline_train_real:
+        cmd.append("--train-real")
+    else:
+        cmd.append("--train-stub")
+    if args.pipeline_train_model_id:
+        cmd.extend(["--train-model-id", args.pipeline_train_model_id])
+    if args.pipeline_train_output_dir:
+        cmd.extend(["--train-output-dir", args.pipeline_train_output_dir])
+    if args.pipeline_train_script:
+        cmd.extend(["--train-script", args.pipeline_train_script])
+    if args.pipeline_train_arg:
+        for arg in args.pipeline_train_arg:
+            cmd.extend(["--train-arg", arg])
+    if args.pipeline_allow:
+        for pattern in args.pipeline_allow:
+            cmd.extend(["--allow", pattern])
+    if args.pipeline_deny:
+        for pattern in args.pipeline_deny:
+            cmd.extend(["--deny", pattern])
+    if args.pipeline_allow_file:
+        cmd.extend(["--allow-file", args.pipeline_allow_file])
+    if args.pipeline_deny_file:
+        cmd.extend(["--deny-file", args.pipeline_deny_file])
+    if not (args.pipeline_allow or args.pipeline_allow_file):
+        cmd.extend(["--allow", "*"])
+
+    total_gb = plan.get("total_gb")
+    if total_gb is None:
+        total_gb = 0.0
+    if language == "de":
+        print(
+            "[Auto-Batch] Datenmenge erkannt: "
+            f"{total_gb:.2f} GB -> batch_curation wird genutzt "
+            f"(batch_size={plan.get('batch_size')} max_bytes={plan.get('max_bytes')})."
+        )
+    else:
+        print(
+            "[Auto-Batch] Data size detected: "
+            f"{total_gb:.2f} GB -> using batch_curation "
+            f"(batch_size={plan.get('batch_size')} max_bytes={plan.get('max_bytes')})."
+        )
+    subprocess.run(cmd, check=True)
+
+
 def _apply_pipeline_overrides(spec: PipelineSpec, overrides: Dict[str, Any]) -> Dict[str, Any]:
     applied: Dict[str, Any] = {}
     for key, value in overrides.items():
@@ -2922,6 +3249,11 @@ def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) ->
         lines.append("Pipeline-Settings (Run)")
         lines.append(f"- Mode: {mode}")
         lines.append(f"- Source: {_format_optional_str(source_text)}")
+        lines.append(
+            f"- Auto-Batch: {_flag(bool(args.pipeline_auto_batch))} | "
+            f"threshold_gb={_format_optional_float(args.pipeline_auto_batch_threshold_gb)} | "
+            f"target_gb={_format_optional_float(args.pipeline_auto_batch_target_gb)}"
+        )
         lines.append(
             f"- Search Score: mode={args.pipeline_search_score_mode} | "
             f"min={_format_optional_float(args.pipeline_search_score_min)} | "
@@ -3001,6 +3333,11 @@ def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) ->
         lines.append("Pipeline settings (run)")
         lines.append(f"- Mode: {mode}")
         lines.append(f"- Source: {_format_optional_str(source_text)}")
+        lines.append(
+            f"- Auto batch: {_flag(bool(args.pipeline_auto_batch))} | "
+            f"threshold_gb={_format_optional_float(args.pipeline_auto_batch_threshold_gb)} | "
+            f"target_gb={_format_optional_float(args.pipeline_auto_batch_target_gb)}"
+        )
         lines.append(
             f"- Search score: mode={args.pipeline_search_score_mode} | "
             f"min={_format_optional_float(args.pipeline_search_score_min)} | "
@@ -3580,6 +3917,44 @@ def _run_llm_pipeline(
         if save_defaults:
             settings["pipeline_defaults"] = pipeline_defaults
             save_settings(settings, SETTINGS_PATH)
+
+    auto_batch_sources = _resolve_auto_batch_sources(args)
+    if _should_auto_batch(args) and auto_batch_sources:
+        inbox_root = Path(
+            args.pipeline_auto_batch_inbox_root or "storage/inbox/auto_batches"
+        ).expanduser()
+        filtered_sources: List[Path] = []
+        for source in auto_batch_sources:
+            resolved = source.expanduser().resolve()
+            if _is_within(resolved, inbox_root):
+                continue
+            filtered_sources.append(resolved)
+        if filtered_sources:
+            total_files, total_bytes, largest_file = _scan_source_stats(filtered_sources)
+            threshold_bytes = _gb_to_bytes(args.pipeline_auto_batch_threshold_gb)
+            if total_bytes >= threshold_bytes:
+                plan = _compute_auto_batch_plan(
+                    total_files,
+                    total_bytes,
+                    largest_file,
+                    target_gb=args.pipeline_auto_batch_target_gb,
+                )
+                if plan:
+                    plan["total_gb"] = total_bytes / (1024 ** 3)
+                    rkc_enabled = config.rkc.enabled
+                    if args.pipeline_no_rkc:
+                        rkc_enabled = False
+                    elif args.pipeline_rkc:
+                        rkc_enabled = True
+                    _run_auto_batch_curation(
+                        args,
+                        filtered_sources,
+                        config_path=args.config,
+                        plan=plan,
+                        rkc_enabled=rkc_enabled,
+                        language=language,
+                    )
+                    return
     default_workspace_root = settings.get("pipeline_workspace_root")
     if not args.pipeline_workspace_root and default_workspace_root:
         spec.workspace_root = Path(str(default_workspace_root))

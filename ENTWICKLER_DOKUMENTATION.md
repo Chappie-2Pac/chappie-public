@@ -201,6 +201,10 @@ Scan-Filter + Inbox:
 - Inbox-Only: `--pipeline-inbox <pfad>` + `--pipeline-inbox-only`.
 - Staging-Tool: `scripts/curation_inbox.py`.
 - Cleanup-Tool: `scripts/cleanup_sources.py` (nur mit `--confirm`).
+- Auto-Batch fuer grosse Quellen: `run_chappie.py --mode llm-pipeline` scannt lokale Quellen
+  und nutzt ab Schwelle automatisch `scripts/batch_curation.py`.
+  Settings: `pipeline_defaults.auto_batch`, `auto_batch_threshold_gb`, `auto_batch_target_gb`,
+  `auto_batch_inbox_root`, `auto_batch_mode`, `auto_batch_max_batches`.
 
 Review-Tool:
 - `scripts/review_classification.py` fuer interaktives Review von `classified.jsonl`

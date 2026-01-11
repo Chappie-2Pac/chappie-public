@@ -4,6 +4,7 @@ Batch-curate a source directory into inbox batches and run the pipeline per batc
 
 Default behavior:
 - Move files from the source into timestamped inbox batches (200 files per batch)
+- Supports multiple --source entries (default: ~/Downloads)
 - Include documents + PDFs + audio + video
 - Run transcription (audio/video + PDF OCR), quality/eval, teaching units,
   teaching-quality filtering, and curriculum ordering
@@ -31,6 +32,8 @@ if str(ROOT) not in sys.path:
 
 from chappie_core.log_router import LogRouter
 from chappie_core.settings_store import load_settings
+
+DEFAULT_SOURCE = Path.home() / "Downloads"
 
 DEFAULT_ALLOW = [
     "*.pdf",
@@ -68,8 +71,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Batch-curate downloads and run pipeline")
     parser.add_argument(
         "--source",
-        default=str(Path.home() / "Downloads"),
-        help="Source directory (default: ~/Downloads)",
+        action="append",
+        help="Source file or directory (repeatable, default: ~/Downloads)",
     )
     parser.add_argument(
         "--config",
@@ -157,6 +160,17 @@ def parse_args() -> argparse.Namespace:
         "--no-pipeline",
         action="store_true",
         help="Do not run the pipeline after staging",
+    )
+    pipeline_mode = parser.add_mutually_exclusive_group()
+    pipeline_mode.add_argument(
+        "--pipeline-full",
+        action="store_true",
+        help="Run full pipeline (external curator steps)",
+    )
+    pipeline_mode.add_argument(
+        "--pipeline-lite",
+        action="store_true",
+        help="Run lite pipeline (internal-only steps)",
     )
     parser.add_argument(
         "--purge-source",
@@ -818,7 +832,7 @@ def _purge_source_dir(source: Path, except_markers: List[str]) -> Tuple[int, int
 
 def _run_curation(
     *,
-    source: Path,
+    sources: List[Path],
     inbox_dir: Path,
     mode: str,
     batch_size: int,
@@ -834,8 +848,6 @@ def _run_curation(
     cmd = [
         sys.executable,
         str(script),
-        "--source",
-        str(source),
         "--inbox",
         str(inbox_dir),
         "--mode",
@@ -843,6 +855,8 @@ def _run_curation(
         "--max-files",
         str(batch_size),
     ]
+    for source in sources:
+        cmd.extend(["--source", str(source)])
     if max_bytes:
         cmd.extend(["--max-bytes", str(max_bytes)])
     for pattern in allow:
@@ -866,6 +880,8 @@ def _run_pipeline(
     run_id: str,
     task: str,
     config_path: Optional[str],
+    pipeline_full: bool,
+    pipeline_lite: bool,
     transcribe_engine: str,
     transcribe_model: str,
     transcribe_device: str,
@@ -916,6 +932,10 @@ def _run_pipeline(
         "--pipeline-inbox-only",
         "--pipeline-auto-verify",
     ]
+    if pipeline_full:
+        cmd.append("--pipeline-full")
+    elif pipeline_lite:
+        cmd.append("--pipeline-lite")
     if allow_cpu:
         cmd.append("--allow-cpu")
     if not skip_transcribe:
@@ -1000,9 +1020,12 @@ def _run_pipeline(
 
 def main() -> None:
     args = parse_args()
-    source = Path(args.source).expanduser()
-    if not source.exists():
-        raise SystemExit(f"Source not found: {source}")
+    sources = [Path(value).expanduser() for value in (args.source or [])]
+    if not sources:
+        sources = [DEFAULT_SOURCE]
+    for source in sources:
+        if not source.exists():
+            raise SystemExit(f"Source not found: {source}")
 
     if args.auto_install:
         log_router = LogRouter.from_settings(load_settings())
@@ -1010,7 +1033,7 @@ def main() -> None:
             {
                 "event": "deps_auto_install_enabled",
                 "script": "batch_curation",
-                "source": str(source),
+                "source": ",".join(str(src) for src in sources),
             }
         )
 
@@ -1060,7 +1083,7 @@ def main() -> None:
         if args.skip_processed:
             _write_skip_list(skip_list_path, processed_sources)
         _run_curation(
-            source=source,
+            sources=sources,
             inbox_dir=inbox_dir,
             mode=args.mode,
             batch_size=args.batch_size,
@@ -1096,6 +1119,8 @@ def main() -> None:
                 run_id=pipeline_run_id,
                 task=args.pipeline_task,
                 config_path=args.config,
+                pipeline_full=args.pipeline_full,
+                pipeline_lite=args.pipeline_lite,
                 transcribe_engine=args.transcribe_engine,
                 transcribe_model=args.transcribe_model,
                 transcribe_device=args.transcribe_device,
@@ -1164,10 +1189,15 @@ def main() -> None:
         batch_index += 1
 
     if args.purge_source and not args.dry_run:
-        purged_items, purged_bytes = _purge_source_dir(
-            source=source,
-            except_markers=args.delete_except,
-        )
+        for source in sources:
+            if not source.exists() or not source.is_dir():
+                continue
+            deleted_items, deleted_bytes = _purge_source_dir(
+                source=source,
+                except_markers=args.delete_except,
+            )
+            purged_items += deleted_items
+            purged_bytes += deleted_bytes
 
     print("[Batch] Summary")
     print(f"[Batch] Total files staged: {total_files}")

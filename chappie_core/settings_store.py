@@ -22,6 +22,12 @@ WORKFLOW_DEFAULTS: Dict[str, Any] = {
 PIPELINE_DEFAULTS: Dict[str, Any] = {
     "mode": "lite",
     "pipeline_source": "",
+    "auto_batch": True,
+    "auto_batch_threshold_gb": 5.0,
+    "auto_batch_target_gb": 0.0,
+    "auto_batch_inbox_root": "storage/inbox/auto_batches",
+    "auto_batch_mode": "copy",
+    "auto_batch_max_batches": 0,
     "search_score_mode": "rank",
     "search_score_min": 0.0,
     "search_score_top_k": 0,
