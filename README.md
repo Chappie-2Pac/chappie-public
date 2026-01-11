@@ -377,6 +377,10 @@ Safe first run (no network):
 - `python scripts/run_chappie.py --mode cli` then `start` for menu
 - `python scripts/run_chappie.py --mode llm-interface --llm-prompt "Status?"`
   - Optional overrides: `--llm-kb-profile docs|code|custom` + `--llm-kb-path <file>`
+- Sidecar UI (second terminal):
+  - `python scripts/run_chappie.py --mode cli --ui-sidebar-mode sidecar`
+  - `python scripts/sidebar_viewer.py`
+  - Tip: use a split terminal (tmux/wezterm/kitty) for a glued side-by-side view.
 
 60-minute checklist:
 1) Inspect `storage/settings.json` (LLM front disabled, network policy, pipeline defaults).

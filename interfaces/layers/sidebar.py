@@ -13,7 +13,7 @@ from chappie_core.system_probe import (
     format_memory_line,
 )
 from interfaces.layers.base import InterfaceLayer
-from interfaces.ui_theme import xbox_title, style, ANSI_GREEN
+from interfaces.ui_theme import xbox_title, style, ANSI_GREEN, format_progress_bar
 
 
 class SidebarLayer(InterfaceLayer):
@@ -42,6 +42,7 @@ class SidebarLayer(InterfaceLayer):
     def _render_pipeline_sidebar(self, ctx) -> List[str]:
         lines: List[str] = [xbox_title("Pipeline")]
         pipeline_state = getattr(ctx, "pipeline_state", {}) or {}
+        payload = getattr(ctx, "status_payload", {}) or {}
         run_id = pipeline_state.get("run_id") or "-"
         step = pipeline_state.get("step") or "-"
         step_index = int(pipeline_state.get("step_index") or 0)
@@ -52,9 +53,19 @@ class SidebarLayer(InterfaceLayer):
             step_count = None
         if step_count:
             lines.append(f"Step: {step} ({step_index}/{step_count})")
+            lines.append(
+                f"Progress: {format_progress_bar(current=step_index, total=step_count, width=24)}"
+            )
         else:
             lines.append(f"Step: {step} ({step_index})")
         lines.append(f"Run: {run_id}")
+        lines.append("")
+        lines.append(xbox_title("Session"))
+        lines.append(f"LLM: {payload.get('llm_provider') or '-'}/{payload.get('llm_device') or '-'}")
+        lines.append(f"Preset: {payload.get('ui_preset') or '-'}")
+        last_error = payload.get("last_error") or "-"
+        if last_error and last_error != "-":
+            lines.append(f"Last error: {_trim_line(str(last_error), 38)}")
         lines.append("")
         lines.append(xbox_title("System"))
         cpu_line = format_cpu_load_line()
@@ -71,6 +82,7 @@ class SidebarLayer(InterfaceLayer):
         lines.append(xbox_title("Chappie Tasks"))
         running_tasks = list(getattr(ctx, "running_tasks", []) or [])
         if running_tasks:
+            lines.append(f"Active: {len(running_tasks)}")
             lines.extend(_trim_lines(running_tasks, 38))
         else:
             lines.append("none")
@@ -92,7 +104,20 @@ class SidebarLayer(InterfaceLayer):
 
     def _render_idle_sidebar(self, ctx) -> List[str]:
         lines: List[str] = [xbox_title("Chappie")]
+        payload = getattr(ctx, "status_payload", {}) or {}
         lines.append("Mode: idle")
+        lines.append("")
+        lines.append(xbox_title("Session"))
+        lines.append(f"LLM: {payload.get('llm_provider') or '-'}/{payload.get('llm_device') or '-'}")
+        lines.append(f"Preset: {payload.get('ui_preset') or '-'}")
+        lines.append("")
+        lines.append(xbox_title("System"))
+        cpu_line = format_cpu_load_line()
+        if cpu_line:
+            lines.append(cpu_line)
+        mem_line = format_memory_line()
+        if mem_line:
+            lines.append(mem_line)
         gpu_line = format_gpu_line()
         if gpu_line:
             lines.append(gpu_line)

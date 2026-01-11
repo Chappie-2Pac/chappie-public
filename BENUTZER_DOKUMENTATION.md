@@ -71,6 +71,10 @@ um PDF Dokumente zu transkribieren.
 - Run/Workflow-Defaults: im `settings`-Menue; interaktive Runs zeigen die Settings vor Start
   (abschaltbar mit `--no-run-settings`).
 - UI-Presets: `preset human|llm|balanced` (stellt Ausgabe/Boost/Hilfen ein).
+- Sidebar als Sidecar (zweites Terminal):
+  - `python scripts/run_chappie.py --mode cli --ui-sidebar-mode sidecar`
+  - `python scripts/sidebar_viewer.py`
+  - Tipp: nutze einen Terminal-Split (tmux/wezterm/kitty), damit es "geklebt" wirkt.
 - LLM-Front ist derzeit deaktiviert (Policy). Wenn reaktiviert, gelten:
   `orchestrate on/off` (Tool-Calls mit Bestaetigung) und `tools` (Tool-Liste).
   LLM-Front Tool-Calls max (Advanced Mode) steuert die maximale Tool-Loop.
