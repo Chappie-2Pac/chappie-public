@@ -198,7 +198,7 @@ Offen (naechste Schritte):
 2) Session handoff packen (Restart-Prompt + aktuelle Blocker) in LEARN_BOOK.
 3) USB Deploy: chappie-work -> chappie sync, USB mount, local transport deploy.
 
-Aktuelle Kurz-ToDo (neu, Weekly Limit):
+## Aktuelle Kurz-ToDo (neu, Weekly Limit):
 9) Pro-Quelle Teaching-Units: pro Datei eigene Teaching-Units-Datei, inkl. Zitat/Original-Auszug
    + Vollstaendigkeits-Report (top-to-bottom, keine Luecken).
 10) Code-/Script-Analyse erweitern (weitere Sprachen, kontextbewahrendes Chunking).

@@ -33,14 +33,15 @@ network actions through Access Guard.
 - Example configs live as storage/*.example.json.
 
 ## Common commands
+- python scripts/run_chappie_tmux.py -- --mode cli
 - python scripts/run_chappie.py --mode cli
 - python scripts/run_chappie.py --mode workflow
 - python scripts/run_chappie.py --mode llm-pipeline --pipeline-source data/ --pipeline-auto-verify
 - python scripts/diagnostics.py
 
 ## Onboarding quickstart (3 commands)
-- python -m venv .venv && source .venv/bin/activate
-- pip install -r requirements.txt
+- python scripts/bootstrap_chappie.py
+- source .venv/bin/activate
 - python scripts/diagnostics.py
 
 ## Docs map (read order)

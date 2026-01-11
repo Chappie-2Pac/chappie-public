@@ -115,6 +115,7 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+*.kate-swp
 
 # Pipeline runtime artifacts (local)
 extracted_text.jsonl
