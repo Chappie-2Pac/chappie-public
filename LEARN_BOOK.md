@@ -314,7 +314,7 @@ Understanding status (subjective): 94 / 100
 - GPU check now uses torch only for transformers; nvidia-smi/llama-cli otherwise.
 - Diagnostics GPU check skips torch when provider != transformers.
 - teach_llm now passes device to refine script; pipeline enforces cuda when allow_cpu is false.
-- curator root defaults to ./custom-llm-lab/data_curator if present, else ~/Downloads path.
+- curator root defaults to ./custom-llm-lab/data_curator (project path); override via --pipeline-curator-root.
 - CLI status bar (5 lines) shows context + shortcuts.
 - Added testsuite.py (pytest runner) and help entry.
 - Live status monitor for pipeline/workflow (`--live-status`, auto-benchmark refresh).

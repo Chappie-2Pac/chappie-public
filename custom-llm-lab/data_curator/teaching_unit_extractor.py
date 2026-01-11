@@ -5,6 +5,8 @@ import requests
 from pathlib import Path
 from tqdm import tqdm
 
+from network_guard import guard_url
+
 # ==============================
 # CONFIG
 # ==============================
@@ -93,6 +95,10 @@ def valid_unit(u):
 # ==============================
 def main():
     assert INPUT_FILE.exists(), "Missing extracted_text.jsonl"
+    global OLLAMA_URL
+    OLLAMA_URL = guard_url(
+        OLLAMA_URL, context="custom_llm_lab_teaching_unit_extractor"
+    )
 
     processed_sources = set()
     if OUTPUT_FILE.exists():

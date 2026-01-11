@@ -1758,6 +1758,7 @@ def main() -> None:
 
             target_handle = output_handle
             if output_mode == "per-file" and per_file_path:
+                per_file_path.parent.mkdir(parents=True, exist_ok=True)
                 target_handle = per_file_path.open("w", encoding="utf-8")
 
             try:

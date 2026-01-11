@@ -36,9 +36,6 @@ def _resolve_root(raw: Optional[str]) -> Path:
     local = ROOT / "custom-llm-lab" / "data_curator"
     if local.exists():
         return local
-    fallback = Path.home() / "Downloads" / "custom-llm-lab" / "data_curator"
-    if fallback.exists():
-        return fallback
     raise FileNotFoundError("custom-llm-lab/data_curator not found.")
 
 
@@ -61,7 +58,10 @@ def _match_any(path: Path, patterns: List[str]) -> bool:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Offline tests for data_curator")
-    parser.add_argument("--root", help="Path to data_curator (defaults to local/Downloads)")
+    parser.add_argument(
+        "--root",
+        help="Path to data_curator (default: custom-llm-lab/data_curator)",
+    )
     parser.add_argument(
         "--include",
         action="append",

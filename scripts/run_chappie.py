@@ -890,7 +890,7 @@ def parse_args() -> argparse.Namespace:
     )
     pipeline.add_argument(
         "--pipeline-curator-root",
-        help="Path to data_curator scripts (default: custom-llm-lab/data_curator or ~/Downloads/custom-llm-lab/data_curator)",
+        help="Path to data_curator scripts (default: custom-llm-lab/data_curator)",
     )
     pipeline.add_argument(
         "--pipeline-workspace-root",
@@ -2396,6 +2396,8 @@ def _internet_features_enabled(args: argparse.Namespace, settings: Dict[str, Any
     provider = str(settings.get("search_provider", "none") or "none").lower()
     if provider not in {"none", ""}:
         return True
+    if args.mode == "llm-download":
+        return True
     if args.mode == "llm-pipeline":
         pipeline_provider = str(args.pipeline_search_provider or "").lower()
         if pipeline_provider and pipeline_provider not in {"none", ""}:
@@ -2434,6 +2436,8 @@ def _ensure_access_guard(args: argparse.Namespace, settings: Dict[str, Any]) -> 
     mode = args.access_guard_mode
     if args.access_guard_session:
         mode = "session"
+    if args.access_pass:
+        os.environ["CHAPPIE_ACCESS_PASS"] = args.access_pass
     ensure_access_guard(
         settings=settings,
         internet_enabled=_internet_features_enabled(args, settings),
@@ -5774,7 +5778,7 @@ def _run_project_overview(
     if args.pipeline_curator_root:
         curator_path = Path(args.pipeline_curator_root)
     else:
-        curator_path = Path.home() / "Downloads" / "custom-llm-lab" / "data_curator"
+        curator_path = ROOT / "custom-llm-lab" / "data_curator"
 
     overview = {
         "root": str(ROOT),

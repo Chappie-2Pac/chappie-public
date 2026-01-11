@@ -22,6 +22,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from chappie_core.access_guard import ensure_access_guard
+from chappie_core.access_guard_ca import build_usage_callback
+from chappie_core.log_router import LogRouter
+from chappie_core.network_policy import load_network_policy
 from chappie_core.settings_store import load_settings, normalize_language
 from interfaces.llama_cpp_llm import LlamaCppLLM
 from interfaces.llm_booster import run_booster
@@ -38,6 +42,15 @@ OPENAI_DEFAULT_BASE_URL = "https://api.openai.com/v1"
 OPENAI_DEFAULT_SYSTEM_PROMPT = "You are a strict technical note taker."
 OPENAI_DEFAULT_API = "responses"
 OPENAI_DEFAULT_TIMEOUT = 600
+
+
+def _resolve_openai_base_url(args: argparse.Namespace) -> str:
+    return (
+        args.openai_api_base
+        or os.getenv("OPENAI_BASE_URL")
+        or os.getenv("OPENAI_API_BASE")
+        or OPENAI_DEFAULT_BASE_URL
+    )
 
 
 def _maybe_set_pytorch_cuda_alloc_conf(provider: str, device: str) -> None:
@@ -157,6 +170,12 @@ def parse_args() -> argparse.Namespace:
         type=float,
         default=2.0,
         help="Backoff base seconds for OpenAI request retries (default: 2.0)",
+    )
+    parser.add_argument("--access-pass", help="Access guard passphrase")
+    parser.add_argument(
+        "--access-guard-mode",
+        choices=["persistent", "session"],
+        help="Access guard mode (persistent/session)",
     )
     parser.add_argument(
         "--require-quote",
@@ -490,12 +509,7 @@ def _build_llm(args: argparse.Namespace):
         api_key = os.getenv("OPENAI_API_KEY")
         if not api_key:
             raise SystemExit("Missing OPENAI_API_KEY for openai provider.")
-        base_url = (
-            args.openai_api_base
-            or os.getenv("OPENAI_BASE_URL")
-            or os.getenv("OPENAI_API_BASE")
-            or OPENAI_DEFAULT_BASE_URL
-        )
+        base_url = _resolve_openai_base_url(args)
         return OpenAILLM(
             model_id=args.model_id,
             api_key=api_key,
@@ -796,6 +810,43 @@ def main() -> None:
     if not input_path.exists():
         raise FileNotFoundError(input_path)
 
+    settings = load_settings()
+    provider = (args.provider or "").strip().lower()
+    if provider in {"ollama", "openai"}:
+        log_router = LogRouter.from_settings(settings)
+        ensure_access_guard(
+            settings=settings,
+            internet_enabled=True,
+            passphrase=args.access_pass,
+            mode=args.access_guard_mode,
+        )
+        cert_id = os.environ.get("CHAPPIE_ACCESS_CERT")
+        usage_callback = build_usage_callback(settings, cert_id)
+        policy = load_network_policy(
+            settings,
+            security_logger=log_router.log_security,
+            usage_callback=usage_callback,
+        )
+        if provider == "ollama":
+            safe_url, reason = policy.check_url(
+                args.ollama_url,
+                context="refine_teaching_units_ollama",
+                action="network.request",
+            )
+            if not safe_url:
+                raise SystemExit(f"Ollama URL blocked by network policy: {reason}")
+            args.ollama_url = safe_url
+        else:
+            base_url = _resolve_openai_base_url(args)
+            safe_url, reason = policy.check_url(
+                base_url,
+                context="refine_teaching_units_openai",
+                action="network.request",
+            )
+            if not safe_url:
+                raise SystemExit(f"OpenAI base URL blocked by network policy: {reason}")
+            args.openai_api_base = safe_url
+
     llm = _build_llm(args)
     languages = _split_languages(args.languages)
     workers = max(1, args.workers)
@@ -805,7 +856,6 @@ def main() -> None:
             file=sys.stderr,
         )
         workers = 1
-    settings = load_settings()
     boost_mode = _resolve_boost_mode(args.boost_mode, args.boost_use_llm)
     boost_language = normalize_language(args.boost_language or settings.get("language", "de"))
     boost_settings = _boost_settings_for_mode(boost_mode, settings)

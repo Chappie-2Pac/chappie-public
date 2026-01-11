@@ -12,6 +12,8 @@ import requests
 from uuid import uuid4
 from datetime import datetime, UTC
 
+from network_guard import guard_url
+
 DB_PATH = "data_curator.db"
 BATCH_SIZE = 50
 
@@ -75,6 +77,10 @@ Teaching unit text:
 # ---------------------------------------------------------------------
 
 def main():
+    global OLLAMA_URL
+    OLLAMA_URL = guard_url(
+        OLLAMA_URL, context="custom_llm_lab_teaching_unit_critic_llm_local"
+    )
     con = duckdb.connect(DB_PATH)
 
     units = con.execute(

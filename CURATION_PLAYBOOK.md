@@ -8,7 +8,7 @@
 ## Vorbereitung
 - Stelle sicher, dass `.venv/bin/python` genutzt wird.
 - Optionaler Workspace-Root: `storage/settings.json` -> `pipeline_workspace_root`.
-- Externer Curator (Full-Pipeline): `./custom-llm-lab/data_curator` (falls vorhanden), sonst `~/Downloads/custom-llm-lab/data_curator`.
+- Externer Curator (Full-Pipeline): `./custom-llm-lab/data_curator` (falls vorhanden). Alternativ via `--pipeline-curator-root`.
 
 ## Chat Logs -> Teaching Units
 1) Exportiere den Chat-Log als Text oder JSON (Role-Prefix Format):

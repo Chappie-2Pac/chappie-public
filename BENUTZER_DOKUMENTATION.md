@@ -270,7 +270,7 @@ Batch-Downloads (200er Schritte, move, inkl. OCR/Transcribe fuer Audio/Video/PDF
 python scripts/batch_curation.py --source ~/Downloads --mode move
 ```
 Playbook: `CURATION_PLAYBOOK.md`.
-Standard: installiert fehlende Abhaengigkeiten automatisch und loescht
+Standard: kein Auto-Install (nutze `--auto-install` fuer Abhaengigkeiten) und loescht
 gestagte Dateien nach dem Pipeline-Run (Ausnahme: `custom-llm-lab`).
 Danach werden verbleibende Inhalte im Source-Ordner geloescht (ausser `custom-llm-lab`).
 Teaching-Units werden standardmaessig qualitaetsgefiltert und als Curriculum sortiert.
@@ -323,7 +323,7 @@ Optional kann man vorab Teaching-Units bauen:
 python scripts/build_teaching_units.py --source assistants/chappie_trainer --output storage/teaching_units.jsonl
 ```
 Optional orchestriert Chappie externe Curations-Skripte in
-`./custom-llm-lab/data_curator` (falls vorhanden), sonst `~/Downloads/custom-llm-lab/data_curator`.
+`./custom-llm-lab/data_curator` (falls vorhanden). Alternativ via `--pipeline-curator-root`.
 ```
 python scripts/run_chappie.py --mode llm-pipeline \
   --pipeline-task "Edge AI Notes" \

@@ -13,6 +13,8 @@ import sys
 from pathlib import Path
 from typing import Optional
 
+from chappie_core.access_guard import ensure_access_guard
+from chappie_core.log_router import LogRouter
 from chappie_core.settings_store import load_settings
 from chappie_core.network_policy import load_network_policy
 from chappie_core.access_guard_ca import build_usage_callback
@@ -50,6 +52,15 @@ def _install_llm_deps(auto_install: bool) -> None:
 def _default_dest(model_id: str) -> Path:
     safe = model_id.replace("/", "__")
     return Path("storage") / "models" / safe
+
+
+def _resolve_hf_endpoint() -> str:
+    return str(
+        os.environ.get("HF_ENDPOINT")
+        or os.environ.get("HUGGINGFACE_HUB_ENDPOINT")
+        or os.environ.get("HUGGINGFACE_HUB_BASE_URL")
+        or "https://huggingface.co"
+    )
 
 
 def _update_config(config_path: Path, model_path: Path) -> bool:
@@ -118,13 +129,35 @@ def main() -> None:
         action="store_true",
         help="Do not reach the network; use local files only",
     )
+    parser.add_argument("--access-pass", help="Access guard passphrase")
+    parser.add_argument(
+        "--access-guard-mode",
+        choices=["persistent", "session"],
+        help="Access guard mode (persistent/session)",
+    )
     args = parser.parse_args()
     settings = load_settings()
+    log_router = LogRouter.from_settings(settings)
+    internet_enabled = not args.local_only or not args.no_install_deps or args.install_llm_deps
+    ensure_access_guard(
+        settings=settings,
+        internet_enabled=internet_enabled,
+        passphrase=args.access_pass,
+        mode=args.access_guard_mode,
+    )
     cert_id = os.environ.get("CHAPPIE_ACCESS_CERT")
     usage_callback = build_usage_callback(settings, cert_id)
-    policy = load_network_policy(settings, usage_callback=usage_callback)
+    policy = load_network_policy(
+        settings,
+        security_logger=log_router.log_security,
+        usage_callback=usage_callback,
+    )
     if not args.local_only:
-        safe_url, reason = policy.check_url("https://huggingface.co", context="mistral_download")
+        safe_url, reason = policy.check_url(
+            _resolve_hf_endpoint(),
+            context="mistral_download",
+            action="network.download",
+        )
         if not safe_url:
             raise RuntimeError(f"Download blocked by network policy: {reason}")
 

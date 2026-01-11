@@ -5,6 +5,8 @@ import requests
 from pathlib import Path
 from typing import Dict
 
+from network_guard import guard_url
+
 # =========================
 # CONFIG
 # =========================
@@ -109,6 +111,8 @@ def call_ollama(prompt: str) -> str:
 # MAIN
 # =========================
 def main():
+    global OLLAMA_URL
+    OLLAMA_URL = guard_url(OLLAMA_URL, context="custom_llm_lab_instruction_builder")
     cache = load_cache()
     processed = 0
     skipped = 0

@@ -91,10 +91,7 @@ def _pipeline_workspace_root() -> Path:
 
 
 def _resolve_curator_root() -> Path:
-    local_root = ROOT / "custom-llm-lab" / "data_curator"
-    if local_root.exists():
-        return local_root
-    return Path.home() / "Downloads" / "custom-llm-lab" / "data_curator"
+    return ROOT / "custom-llm-lab" / "data_curator"
 
 
 def _resolve_lite_mode(use_full_pipeline: bool, label: str) -> bool:
@@ -1068,15 +1065,12 @@ def interactive_harvest_plan() -> HarvestPlan:
     report = _load_diagnostics_report()
     recommendations = _build_recommendations(report)
 
-    curator_root = Path("custom-llm-lab") / "data_curator"
-    fallback_root = Path.home() / "Downloads" / "custom-llm-lab" / "data_curator"
-    if not curator_root.exists():
-        curator_root = fallback_root
+    curator_root = ROOT / "custom-llm-lab" / "data_curator"
     full_available = curator_root.exists()
     if not full_available:
         recommendations["use_full_pipeline"] = {
             "value": False,
-            "reason": "custom-llm-lab fehlt (Projekt oder Downloads)",
+            "reason": "custom-llm-lab fehlt im Projekt (custom-llm-lab/data_curator)",
         }
 
     task = _prompt_with_recommendation(

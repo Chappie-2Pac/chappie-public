@@ -16,6 +16,8 @@ import requests
 from pathlib import Path
 from typing import Optional
 
+from network_guard import guard_url
+
 # =========================
 # CONFIG
 # =========================
@@ -118,6 +120,8 @@ def parse_response(text: str, current: str) -> str:
 
 def main():
     init_cache()
+    global OLLAMA_URL
+    OLLAMA_URL = guard_url(OLLAMA_URL, context="custom_llm_lab_validate_llm")
 
     total = 0
     validated = 0

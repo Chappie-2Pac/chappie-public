@@ -97,8 +97,9 @@ Offline Teaching-Units:
 - `scripts/build_teaching_units.py` erzeugt JSONL-Daten aus lokalen Markdown/TXT-Quellen.
 Batch-Downloads:
 - `scripts/batch_curation.py` staged Downloads in 200er Batches und startet die Pipeline.
-  Standard: Auto-Install von Abhaengigkeiten, Transkription + OCR, anschliessendes Loeschen
-  gestagter Dateien (Ausnahme: `custom-llm-lab`, abschaltbar) und Loeschen
+  Standard: Kein Auto-Install; nutze `--auto-install` fuer Abhaengigkeiten.
+  Transkription + OCR, anschliessendes Loeschen gestagter Dateien
+  (Ausnahme: `custom-llm-lab`, abschaltbar) und Loeschen
   verbleibender Inhalte im Source-Ordner nach Abschluss.
 Playbook: `CURATION_PLAYBOOK.md`.
   Optional: LLM-Refinement fuer Teaching-Units (`--teach-llm`) und RKC-Gating.

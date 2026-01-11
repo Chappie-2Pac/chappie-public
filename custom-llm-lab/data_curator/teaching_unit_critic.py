@@ -5,6 +5,8 @@ import requests
 from pathlib import Path
 from tqdm import tqdm
 
+from network_guard import guard_url
+
 # ==============================
 # CONFIG
 # ==============================
@@ -79,6 +81,8 @@ def safe_json(text):
 # ==============================
 def main():
     assert INPUT_FILE.exists(), "Missing teaching_units.jsonl"
+    global OLLAMA_URL
+    OLLAMA_URL = guard_url(OLLAMA_URL, context="custom_llm_lab_teaching_unit_critic")
 
     seen_ids = set()
     if OUTPUT_FILE.exists():

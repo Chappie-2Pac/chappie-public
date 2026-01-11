@@ -19,6 +19,15 @@
 - Jetson reachable IP/user known, but SSH currently not reachable from laptop (likely WLAN isolation or sshd/firewall on Jetson).
 - Sync chappie-work -> chappie needed for USB deploy; earlier permission denied (user reports write test now works, verify).
 
+## Potential gaps / watchouts (audit list)
+- PDF extraction in `custom-llm-lab/data_curator/extract_content.py` needs `pdfminer.six` in
+  requirements or preflight checks.
+- ~~Per-file transcribe outputs must create parent dirs before writing.~~ (done: `scripts/transcribe_media.py`)
+- ~~Pipeline script runner must fall back when `sys.executable` is stale.~~
+  (done: `workflows/data_curation_pipeline.py`)
+- Access Guard coverage for new network scripts should be re-audited (A2.4/A2.5 baseline done).
+- custom-llm-lab defaults/paths (e.g., `scan.py` uses `~/Downloads`) should stay parameterized.
+
 ## Roadmap (Prioritaeten)
 
 ### Must (Alpha-Exit, GPU-first + stabil)
@@ -49,13 +58,23 @@
 
 ### Phase A (Alpha-Exit)
 - A1 Pipeline Reliability
-  - A1.1 Step-Idempotenz + Locking konsolidieren (parallel safe; partial: Teach-LLM resume skip + teach output checks + extract/build/chunk/dedup/teach markers + lock acquire/release events + lock acquire fail events + lock release status + lock names in stats + lock names in human_log + lock stats in pipeline_status + manifest checkpoint on events).
+- ~~A1.1 Step-Idempotenz + Locking konsolidieren~~
+  (done: Teach-LLM resume skip + teach output checks + extract/build/chunk/dedup/teach markers +
+  lock acquire/release/fail events + lock stats in pipeline_status + manifest checkpoints for lock events +
+  extract per-file overwrite on rerun + extract merge tracking for transcribe resume).
   - ~~A1.2 Resume-Status in Pipeline-Summary + session_state.~~ (done: `pipeline_summary.json` + `session_state.json`)
   - A1.3 Auto-Verify + GPU-first Gate (CPU nur mit --allow-cpu; partial: auto_verify defaults wired + batch_curation allow-cpu passthrough).
 - A2 Security Gates
   - A2.1 Access Guard Coverage fuer alle Netzwerkpfade (fetch/pipeline/hub/qbt-cli).
   - A2.2 AG-CA Enforcement fuer Hub + Multi-Device Handshake.
   - A2.3 Network-Policy Default-Profile + Allowlist-UI.
+  - ~~A2.4 Access Guard + Network-Policy fuer alle externen Scripts mit Netzwerkzugriff~~
+    (done: mistral_download, model_manager download_from_url, refine_teaching_units openai/ollama,
+    custom-llm-lab teaching_unit_extractor/teaching_unit_critic/validate_llm/llm_instruction_builder).
+  - ~~A2.5 Localhost-Policy definieren (Ollama/HTTP): explizite User-Intent Gate + Logging.~~
+    (done: network policy checks + Access Guard in refine_teaching_units + custom-llm-lab LLM scripts)
+  - ~~A2.6 Auto-Install (apt/pip in batch_curation) nur mit explizitem Flag + Security-Log.~~
+    (done: auto-install opt-in + security log in batch_curation)
 - A3 Observability + Recovery
   - A3.1 Fatal-Error-Policy (retry, backoff, GPU-overload handling).
   - A3.2 Human-Log + Event-Log konsistent (Pipeline/Workflow/Hub; partial: pipeline human_log.txt includes retries/parallel).
@@ -114,6 +133,11 @@
 - Pre-Run-Checks fuer Modul-Symbiosen (z.B. Transcribe + OCR + Quality).
 - Workflow-Templates fuer Chatlog/Downloads/Jetson-Sync.
 
+### custom-llm-lab/
+- Defaults/Paths parametrisieren (keine hard-coded ~/Downloads in core flows).
+- LLM-HTTP Zugriffe nur explizit + Access Guard/Policy Logs.
+- Outputs/Schema stabil halten (teaching_units, training_ready_units).
+
 ### scripts/
 - Test-Suite erweitern (Auswahl + Quick + Full + Pipeline).
 - Chatlog-Import: Standardpfad + Checks + Pipeline-Run.
@@ -170,6 +194,10 @@ Aktuelle Kurz-ToDo (neu, Weekly Limit):
 10) Code-/Script-Analyse erweitern (weitere Sprachen, kontextbewahrendes Chunking).
 11) Pipeline-Qualitaetsreport: Coverage + fehlende/geskipte Quellen klar listen.
 12) Transcribe-Qualitaet fuer Video bestaetigen (garbled retry + Resume-Run).
+13) Audit aller Netzwerkpfade ausserhalb der Pipeline (mistral_download, model_manager,
+    refine_teaching_units, custom-llm-lab LLM-Skripte) + Access Guard/Policy.
+14) Localhost/Ollama Policy klar definieren (explizite Zustimmung + Logging).
+15) Auto-Install in batch_curation (apt/pip) nur explizit + Security-Log.
 
 ## Minimaler Ausfuehrungsplan (Reihenfolge)
 1) A1 Pipeline Reliability + A3 Observability (Stabilitaet zuerst).

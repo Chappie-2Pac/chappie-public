@@ -18,6 +18,8 @@ import requests
 from pathlib import Path
 from typing import Dict, Iterable, Optional
 
+from network_guard import guard_url
+
 # =========================
 # CONFIG
 # =========================
@@ -208,6 +210,8 @@ def load_done() -> set:
 
 def main():
     init_cache()
+    global OLLAMA_URL
+    OLLAMA_URL = guard_url(OLLAMA_URL, context="custom_llm_lab_backup_classify_llm")
 
     done = load_done()
     items = list(load_jsonl(DATA_FILE))

@@ -133,7 +133,7 @@ Access Guard Recovery (kurz):
 Standard ist Lite-Mode ohne externes Repo. Fuer den vollen Ablauf:
 `python scripts/run_chappie.py --mode llm-pipeline --pipeline-full`.
 Optional laeuft die Pipeline gegen:
-`./custom-llm-lab/data_curator` (falls vorhanden), sonst `~/Downloads/custom-llm-lab/data_curator`.
+`./custom-llm-lab/data_curator` (falls vorhanden). Alternativ via `--pipeline-curator-root`.
 Voraussetzung fuer den externen Curator: `duckdb` im venv.
 Python 3.11 empfohlen (falls `datetime.UTC` verwendet wird).
 Sie erzeugt Outputs in `storage/pipelines/<run_id>/` und speichert

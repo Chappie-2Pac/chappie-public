@@ -7,7 +7,8 @@ Default behavior:
 - Include documents + PDFs + audio + video
 - Run transcription (audio/video + PDF OCR), quality/eval, teaching units,
   teaching-quality filtering, and curriculum ordering
-- Auto-install missing dependencies and delete transcribed media/PDFs after the run
+- Auto-install missing dependencies only when --auto-install is set
+- Delete transcribed media/PDFs after the run
 - Skip files already staged in existing inbox manifests
  - Use GPU for transcription and EasyOCR for PDFs when available
 """
@@ -24,6 +25,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterable, List, Optional, Tuple
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from chappie_core.log_router import LogRouter
+from chappie_core.settings_store import load_settings
 
 DEFAULT_ALLOW = [
     "*.pdf",
@@ -137,14 +144,14 @@ def parse_args() -> argparse.Namespace:
         "--auto-install",
         dest="auto_install",
         action="store_true",
-        default=True,
-        help="Auto-install missing dependencies (default: enabled)",
+        default=False,
+        help="Auto-install missing dependencies (default: disabled)",
     )
     parser.add_argument(
         "--no-auto-install",
         dest="auto_install",
         action="store_false",
-        help="Disable auto-install and fail on missing dependencies",
+        help="Disable auto-install and fail on missing dependencies (default)",
     )
     parser.add_argument(
         "--no-pipeline",
@@ -996,6 +1003,16 @@ def main() -> None:
     source = Path(args.source).expanduser()
     if not source.exists():
         raise SystemExit(f"Source not found: {source}")
+
+    if args.auto_install:
+        log_router = LogRouter.from_settings(load_settings())
+        log_router.log_security(
+            {
+                "event": "deps_auto_install_enabled",
+                "script": "batch_curation",
+                "source": str(source),
+            }
+        )
 
     inbox_root = Path(args.inbox_root).expanduser()
     inbox_root.mkdir(parents=True, exist_ok=True)

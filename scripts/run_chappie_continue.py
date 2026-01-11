@@ -105,6 +105,7 @@ def main() -> int:
     spec = _deserialize_pipeline_spec(spec_data)
     workspace = entry.get("workspace")
     run_id = entry.get("run_id")
+    allow_cpu = "--allow-cpu" in (entry.get("args") or [])
     if workspace:
         workspace_path = Path(str(workspace)).expanduser()
         if not spec.run_id:
@@ -113,22 +114,22 @@ def main() -> int:
     elif run_id and not spec.run_id:
         spec.run_id = str(run_id)
     if spec.transcribe_enabled:
-        if spec.transcribe_device == "cpu":
+        if spec.transcribe_device == "cpu" and not allow_cpu:
             print("[Continue] Transcribe device is cpu. Aborting (GPU required).")
             return 1
-        if spec.transcribe_device == "auto":
+        if spec.transcribe_device == "auto" and not allow_cpu:
             spec.transcribe_device = "cuda"
     if spec.teach_llm_enabled and spec.teach_llm_provider == "transformers":
         device = (spec.teach_llm_device or "auto").strip().lower()
-        if device == "cpu":
+        if device == "cpu" and not allow_cpu:
             print("[Continue] Teach-LLM device is cpu. Aborting (GPU required).")
             return 1
-        if device == "auto":
+        if device == "auto" and not allow_cpu:
             spec.teach_llm_device = "cuda"
     llama_binary = (
         spec.teach_llm_llama_binary if spec.teach_llm_provider == "llama_cpp" else None
     )
-    if not _gpu_available(llama_binary=llama_binary):
+    if not allow_cpu and not _gpu_available(llama_binary=llama_binary):
         print("[Continue] GPU not available. Aborting resume.")
         return 1
     recovery_manager = RecoveryManager()

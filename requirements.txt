@@ -13,9 +13,23 @@ numpy>=1.23
 # Optional: transcription + language filter
 langdetect>=1.0.9
 vosk>=0.3.45
+faster-whisper>=1.0.0
+ffmpeg-python>=0.2.0
 
 # Optional: external curator (custom-llm-lab) database
 duckdb>=1.4.0
+
+# Optional: document extraction (custom-llm-lab extract_content)
+beautifulsoup4>=4.12.0
+python-docx>=1.1.0
+python-pptx>=0.6.23
+pdfminer.six>=20221105
+
+# Optional: LLM/transformers stack + helpers
+.[llm]
+accelerate>=0.30.0
+sentencepiece>=0.2.0
+tqdm>=4.66
 
 # Optional: rust chunk/dedup engines (binaries built via cargo)
 # See rust_tools/chappie_chunk_engine and rust_tools/chappie_dedup_engine (produce release binaries).
