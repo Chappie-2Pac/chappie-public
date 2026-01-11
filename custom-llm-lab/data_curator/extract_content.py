@@ -51,7 +51,14 @@ def extract_md(path: Path) -> Optional[str]:
     return path.read_text(errors="ignore")
 
 def extract_ipynb(path: Path) -> Optional[str]:
-    nb = json.loads(path.read_text(errors="ignore"))
+    raw = path.read_text(errors="ignore")
+    try:
+        nb = json.loads(raw)
+    except Exception:
+        stripped = raw.lstrip().lower()
+        if stripped.startswith("<!doctype html") or stripped.startswith("<html"):
+            return extract_html(path)
+        return raw.strip() or None
     parts = []
     for cell in nb.get("cells", []):
         parts.append("".join(cell.get("source", [])))
@@ -231,6 +238,7 @@ def main() -> None:
         out_handle = output_path.open("w", encoding="utf-8")
 
     submitted = [0]
+    opened = set()
 
     def _payloads():
         for item in _iter_items():
@@ -253,7 +261,9 @@ def main() -> None:
             if output_mode == "per-file" and output_dir:
                 out_path = output_dir / _safe_output_name(str(source_key))
             if output_mode == "per-file" and out_path:
-                mode = "a" if out_path.exists() else "w"
+                out_key = str(out_path)
+                mode = "a" if out_key in opened else "w"
+                opened.add(out_key)
                 with out_path.open(mode, encoding="utf-8") as handle:
                     for index, chunk in enumerate(chunks, start=1):
                         payload = dict(result)

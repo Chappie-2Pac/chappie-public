@@ -106,10 +106,7 @@ def _now_iso() -> str:
 
 
 def _default_curator_root() -> Path:
-    local_root = ROOT / "custom-llm-lab" / "data_curator"
-    if local_root.exists():
-        return local_root
-    return Path.home() / "Downloads" / "custom-llm-lab" / "data_curator"
+    return ROOT / "custom-llm-lab" / "data_curator"
 
 
 @dataclass
@@ -389,7 +386,41 @@ class DataCurationPipeline:
                 )
             self._write_manifest(state="pending", steps_requested=steps)
 
-        self._acquire_locks()
+        try:
+            self._acquire_locks()
+        except Exception as exc:
+            error_detail = str(exc)
+            self.stats["lock_acquire_error"] = error_detail
+            self._write_pipeline_status(
+                state="failed",
+                status="failed",
+                error=error_detail,
+            )
+            self._append_event(
+                {
+                    "event": "pipeline_error",
+                    "step": "lock_acquire",
+                    "step_index": 0,
+                    "error": error_detail,
+                }
+            )
+            self._write_manifest(
+                state="failed",
+                steps_requested=steps,
+                error=error_detail,
+                error_detail=error_detail,
+            )
+            try:
+                self._write_pipeline_summary(
+                    state="failed",
+                    error=error_detail,
+                    error_detail=error_detail,
+                    failed_step="lock_acquire",
+                    failed_index=0,
+                )
+            except Exception as summary_exc:
+                self.stats.setdefault("summary_errors", []).append(str(summary_exc))
+            raise
         try:
             if not self.spec.curator_root.exists():
                 if self.spec.lite_mode:
@@ -423,7 +454,7 @@ class DataCurationPipeline:
                 current_step: Optional[str] = None
                 current_index: Optional[int] = None
                 retry_policy = self._resolve_retry_policy()
-                parallel_transcribe = self._should_parallelize_transcribe(steps)
+                parallel_transcribe: Optional[bool] = None
                 for index, step in enumerate(steps, start=1):
                     current_step = step
                     current_index = index
@@ -438,10 +469,10 @@ class DataCurationPipeline:
                         "evaluate",
                         "wrap",
                         "train",
-                        } and "transcribe" in self._async_steps:
-                        self._wait_async_step("transcribe")
-                        if self._transcribe_merge_pending:
-                            self._merge_transcriptions()
+                    }:
+                        if "transcribe" in self._async_steps:
+                            self._wait_async_step("transcribe")
+                        if self._merge_transcriptions_if_needed():
                             self._transcribe_merge_pending = False
                     if self._consume_skip_request(step):
                         self.steps_skipped.append(step)
@@ -495,6 +526,8 @@ class DataCurationPipeline:
                                 "reasons": reasons,
                             }
                         )
+                    if step == "transcribe" and parallel_transcribe is None:
+                        parallel_transcribe = self._should_parallelize_transcribe(steps)
                     step_started_at = _now_iso()
                     self._append_event(
                         {
@@ -644,9 +677,8 @@ class DataCurationPipeline:
                         )
                 if "transcribe" in self._async_steps:
                     self._wait_async_step("transcribe")
-                    if self._transcribe_merge_pending:
-                        self._merge_transcriptions()
-                        self._transcribe_merge_pending = False
+                if self._merge_transcriptions_if_needed():
+                    self._transcribe_merge_pending = False
                 self._checkpoint_manifest(state="running")
             except KeyboardInterrupt:
                 error_detail = "keyboard_interrupt"
@@ -990,8 +1022,6 @@ class DataCurationPipeline:
             return False
         if "transcribe" not in steps or "extract" not in steps:
             return False
-        if not self.spec.transcribe_enabled:
-            return False
         input_path = self._resolve_transcribe_input_path()
         if not input_path:
             return False
@@ -1062,11 +1092,6 @@ class DataCurationPipeline:
                 "detail": "async",
             }
         )
-        if event.get("event") in {"pipeline_start", "step_start", "step_end", "step_skip", "step_retry"}:
-            try:
-                self._checkpoint_manifest(state="running")
-            except Exception as exc:
-                self.stats.setdefault("manifest_checkpoint_errors", []).append(str(exc))
         self._async_steps.pop(step, None)
 
     def _effective_download_max_bytes(self) -> Optional[int]:
@@ -1164,6 +1189,15 @@ class DataCurationPipeline:
                 )
                 acquired.append(handle)
         except LockTimeout as exc:
+            acquired_names = [handle.name for handle in acquired]
+            self.stats["locks"] = {
+                "enabled": True,
+                "names": names,
+                "wait_seconds": wait_seconds,
+                "stale_seconds": self.spec.lock_stale_seconds,
+                "acquired": acquired_names,
+                "error": str(exc),
+            }
             for handle in acquired:
                 registry.release(handle)
             self._append_event(
@@ -2101,14 +2135,21 @@ class DataCurationPipeline:
         )
         if mirror_source.exists():
             self._mirror_parquet(mirror_source, "extracted_text")
+        transcribe_marker = self._read_transcribe_marker()
+        transcribe_merged = False
         if "transcribe" in self._async_steps:
             self._transcribe_merge_pending = True
         else:
-            self._merge_transcriptions()
+            transcribe_merged = self._merge_transcriptions()
         output_target = (
             self._extracted_output_dir() if output_mode == "per-file" else self._extracted_output_file()
         )
-        self._write_extract_marker(output_mode=output_mode, output=output_target)
+        self._write_extract_marker(
+            output_mode=output_mode,
+            output=output_target,
+            transcribe_merged=transcribe_merged,
+            transcribe_marker=transcribe_marker,
+        )
 
     def step_chunk(self) -> None:
         script = self._script_path("clean_and_chunk.py")
@@ -2401,12 +2442,29 @@ class DataCurationPipeline:
     def _extract_marker_path(self) -> Path:
         return self.workspace / "extract.done"
 
-    def _write_extract_marker(self, *, output_mode: str, output: Path) -> None:
+    def _write_extract_marker(
+        self,
+        *,
+        output_mode: str,
+        output: Path,
+        transcribe_merged: Optional[bool] = None,
+        transcribe_marker: Optional[Dict[str, Any]] = None,
+    ) -> None:
         payload = {
             "output_mode": output_mode,
             "output": str(output),
             "completed_at": _now_iso(),
         }
+        if transcribe_merged is not None:
+            payload["transcribe_merged"] = bool(transcribe_merged)
+            if transcribe_merged:
+                payload["transcribe_merge_completed_at"] = _now_iso()
+        if transcribe_marker:
+            payload["transcribe_marker_completed_at"] = transcribe_marker.get("completed_at")
+            try:
+                payload["transcribe_records"] = int(transcribe_marker.get("records") or 0)
+            except (TypeError, ValueError):
+                payload["transcribe_records"] = 0
         path = self._extract_marker_path()
         path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
         self.outputs["extract_marker"] = str(path)
@@ -2482,6 +2540,21 @@ class DataCurationPipeline:
         path = self._transcribe_marker_path()
         path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
         self.outputs["transcribe_marker"] = str(path)
+
+    @staticmethod
+    def _read_marker(path: Path) -> Optional[Dict[str, Any]]:
+        if not path.exists():
+            return None
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+
+    def _read_extract_marker(self) -> Optional[Dict[str, Any]]:
+        return self._read_marker(self._extract_marker_path())
+
+    def _read_transcribe_marker(self) -> Optional[Dict[str, Any]]:
+        return self._read_marker(self._transcribe_marker_path())
 
     def _teaching_units_count(self) -> Optional[int]:
         db_path = self.workspace / "data_curator.db"
@@ -3321,7 +3394,10 @@ class DataCurationPipeline:
         env: Optional[Dict[str, str]] = None,
         step_name: Optional[str] = None,
     ) -> None:
-        cmd = [sys.executable, str(script)]
+        python_exe = sys.executable
+        if not python_exe or not Path(python_exe).exists():
+            python_exe = shutil.which("python3") or shutil.which("python") or sys.executable
+        cmd = [python_exe, str(script)]
         if extra_args:
             cmd.extend(extra_args)
         proc = subprocess.Popen(
@@ -5195,44 +5271,73 @@ class DataCurationPipeline:
     def _expected_outputs(self, step: str) -> List[Path]:
         if step == "transcribe":
             input_path = self._resolve_transcribe_input_path()
-            mode = self._resolve_transcribe_output_mode(input_path)
             marker = self._transcribe_marker_path()
+            candidate = self.outputs.get("transcribed_text")
+            if candidate:
+                path = Path(candidate)
+                if self._path_exists(path):
+                    return [path, marker]
+            output_dir = self._transcribed_output_dir()
+            output_file = self._transcribed_output_file()
+            if self._path_exists(output_dir):
+                return [output_dir, marker]
+            if self._path_exists(output_file):
+                return [output_file, marker]
+            mode = self._resolve_transcribe_output_mode(input_path)
             if mode == "per-file":
-                return [self._transcribed_output_dir(), marker]
-            return [self._transcribed_output_file(), marker]
+                return [output_dir, marker]
+            return [output_file, marker]
         if step == "extract":
             candidate = self.outputs.get("extracted_text")
             if candidate:
                 path = Path(candidate)
-                if path.exists() or path.is_dir():
+                if self._path_exists(path):
                     return [path, self._extract_marker_path()]
+            output_dir = self._extracted_output_dir()
+            output_file = self._extracted_output_file()
+            if self._path_exists(output_dir):
+                return [output_dir, self._extract_marker_path()]
+            if self._path_exists(output_file):
+                return [output_file, self._extract_marker_path()]
             input_path = self.workspace / "train_candidates.jsonl"
             mode = self._resolve_jsonl_output_mode(input_path)
             if mode == "per-file":
-                return [self._extracted_output_dir(), self._extract_marker_path()]
-            return [self._extracted_output_file(), self._extract_marker_path()]
+                return [output_dir, self._extract_marker_path()]
+            return [output_file, self._extract_marker_path()]
         if step == "chunk":
             candidate = self.outputs.get("train_chunks")
             if candidate:
                 path = Path(candidate)
-                if path.exists() or path.is_dir():
+                if self._path_exists(path):
                     return [path, self._chunk_marker_path()]
+            output_dir = self._train_chunks_output_dir()
+            output_file = self._train_chunks_output_file()
+            if self._path_exists(output_dir):
+                return [output_dir, self._chunk_marker_path()]
+            if self._path_exists(output_file):
+                return [output_file, self._chunk_marker_path()]
             input_path = Path(self.outputs.get("extracted_text", str(self._extracted_output_file())))
             mode = self._resolve_jsonl_output_mode(input_path)
             if mode == "per-file":
-                return [self._train_chunks_output_dir(), self._chunk_marker_path()]
-            return [self._train_chunks_output_file(), self._chunk_marker_path()]
+                return [output_dir, self._chunk_marker_path()]
+            return [output_file, self._chunk_marker_path()]
         if step == "dedup":
             candidate = self.outputs.get("train_chunks_dedup")
             if candidate:
                 path = Path(candidate)
-                if path.exists() or path.is_dir():
+                if self._path_exists(path):
                     return [path, self._dedup_marker_path()]
+            output_dir = self._train_chunks_dedup_output_dir()
+            output_file = self._train_chunks_dedup_output_file()
+            if self._path_exists(output_dir):
+                return [output_dir, self._dedup_marker_path()]
+            if self._path_exists(output_file):
+                return [output_file, self._dedup_marker_path()]
             input_path = Path(self.outputs.get("train_chunks", str(self._train_chunks_output_file())))
             mode = self._resolve_jsonl_output_mode(input_path)
             if mode == "per-file":
-                return [self._train_chunks_dedup_output_dir(), self._dedup_marker_path()]
-            return [self._train_chunks_dedup_output_file(), self._dedup_marker_path()]
+                return [output_dir, self._dedup_marker_path()]
+            return [output_file, self._dedup_marker_path()]
         mapping = {
             "search": [self.workspace / "search_results.json"],
             "download": [self.workspace / "download_manifest.json"],
@@ -5626,13 +5731,14 @@ class DataCurationPipeline:
             return path.exists() and any(path.iterdir())
         return path.exists()
 
-    def _merge_transcriptions(self) -> None:
+    def _merge_transcriptions(self) -> bool:
         extracted_target = Path(
             self.outputs.get("extracted_text", str(self._extracted_output_file()))
         )
         transcribed_inputs = self._resolve_transcribed_inputs()
         if not transcribed_inputs:
-            return
+            return False
+        merged = True
         if extracted_target.is_dir():
             extracted_target.mkdir(parents=True, exist_ok=True)
             for transcribed_path in transcribed_inputs:
@@ -5645,7 +5751,7 @@ class DataCurationPipeline:
                                 continue
                             out.write(line + "\n")
             self._merge_jsonl_dir(extracted_target, "extracted_text.jsonl")
-            return
+            return merged
 
         if not extracted_target.exists():
             with extracted_target.open("w", encoding="utf-8") as out:
@@ -5656,7 +5762,7 @@ class DataCurationPipeline:
                             if not line:
                                 continue
                             out.write(line + "\n")
-            return
+            return merged
 
         with extracted_target.open("a", encoding="utf-8") as out:
             for transcribed_path in transcribed_inputs:
@@ -5666,6 +5772,76 @@ class DataCurationPipeline:
                         if not line:
                             continue
                         out.write(line + "\n")
+        return merged
+
+    def _update_extract_marker_merge(
+        self,
+        *,
+        extract_marker: Dict[str, Any],
+        transcribe_marker: Optional[Dict[str, Any]],
+        merged_at: Optional[str] = None,
+    ) -> None:
+        payload = dict(extract_marker)
+        payload["transcribe_merged"] = True
+        payload["transcribe_merge_completed_at"] = merged_at or _now_iso()
+        if transcribe_marker:
+            payload["transcribe_marker_completed_at"] = transcribe_marker.get("completed_at")
+            try:
+                payload["transcribe_records"] = int(transcribe_marker.get("records") or 0)
+            except (TypeError, ValueError):
+                payload["transcribe_records"] = 0
+        path = self._extract_marker_path()
+        path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+        self.outputs["extract_marker"] = str(path)
+
+    def _merge_transcriptions_if_needed(self) -> bool:
+        extract_marker = self._read_extract_marker()
+        if not extract_marker:
+            return False
+        transcribe_marker = self._read_transcribe_marker()
+        if not transcribe_marker:
+            return False
+        output_path = extract_marker.get("output")
+        if output_path:
+            output_path = Path(str(output_path))
+            if not self._path_exists(output_path):
+                return False
+        transcribed_inputs = self._resolve_transcribed_inputs()
+        if not transcribed_inputs:
+            return False
+
+        merged_flag = extract_marker.get("transcribe_merged")
+        extract_completed = extract_marker.get("completed_at")
+        transcribe_completed = transcribe_marker.get("completed_at")
+        marker_completed = extract_marker.get("transcribe_marker_completed_at")
+
+        if merged_flag is True:
+            if marker_completed and transcribe_completed and marker_completed == transcribe_completed:
+                return False
+            warning = (
+                "transcribe_marker_changed_after_merge"
+                if transcribe_completed
+                else "transcribe_marker_missing_after_merge"
+            )
+            self.stats.setdefault("transcribe_merge_warnings", []).append(warning)
+            return False
+
+        if merged_flag is None:
+            if extract_completed and transcribe_completed and extract_completed >= transcribe_completed:
+                return False
+
+        merged = self._merge_transcriptions()
+        if merged:
+            merged_at = _now_iso()
+            self._update_extract_marker_merge(
+                extract_marker=extract_marker,
+                transcribe_marker=transcribe_marker,
+                merged_at=merged_at,
+            )
+            self.stats.setdefault("transcribe_merge", {}).update(
+                {"merged": True, "merged_at": merged_at}
+            )
+        return merged
 
     @staticmethod
     def _count_jsonl(path: Path) -> int:
