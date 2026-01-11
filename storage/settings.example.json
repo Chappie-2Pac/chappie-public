@@ -5,6 +5,9 @@
     "en"
   ],
   "ui_preset": "balanced",
+  "ui_sidebar_mode": "inline",
+  "ui_sidebar_state_path": "storage/ui/sidebar_state.json",
+  "ui_sidebar_refresh_seconds": 2.0,
   "advanced_mode": false,
   "llm_front_enabled": false,
   "llm_interface_mode": "deterministic",

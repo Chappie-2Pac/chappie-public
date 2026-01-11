@@ -142,17 +142,40 @@ def _build_interface_manager(
     *,
     settings: Dict[str, Any],
     mode: str,
+    args: Optional[argparse.Namespace] = None,
 ) -> Optional[InterfaceManager]:
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         return None
     if mode not in {"cli", "llm-pipeline"}:
         return None
     language = normalize_language(settings.get("language", "de"))
+    sidebar_mode = str(
+        getattr(args, "ui_sidebar_mode", None) or settings.get("ui_sidebar_mode", "inline")
+    ).strip().lower()
+    sidebar_state = (
+        getattr(args, "ui_sidebar_state", None)
+        or settings.get("ui_sidebar_state_path")
+        or "storage/ui/sidebar_state.json"
+    )
+    refresh_seconds = getattr(args, "ui_sidebar_refresh", None)
+    if refresh_seconds is None:
+        try:
+            refresh_seconds = float(settings.get("ui_sidebar_refresh_seconds", 2.0))
+        except (TypeError, ValueError):
+            refresh_seconds = 2.0
+    refresh_seconds = max(0.2, float(refresh_seconds))
+    sidebar_state_path = Path(str(sidebar_state)) if sidebar_state else None
     context = InterfaceContext(language=language, status_context=mode)
-    manager = InterfaceManager(context=context, auto_render=(mode == "llm-pipeline"))
+    manager = InterfaceManager(
+        context=context,
+        auto_render=(mode == "llm-pipeline"),
+        sidebar_mode=sidebar_mode,
+        sidebar_state_path=sidebar_state_path,
+        sidebar_write_interval=refresh_seconds,
+    )
     manager.push(StatusBarLayer())
     manager.push(PipelineProgressLayer())
-    manager.push(SidebarLayer())
+    manager.push(SidebarLayer(refresh_seconds=refresh_seconds))
     return manager
 
 
@@ -584,6 +607,21 @@ def parse_args() -> argparse.Namespace:
         help="Skip run settings prompts for workflow/pipeline modes",
     )
 
+    ui_group = parser.add_argument_group("UI")
+    ui_group.add_argument(
+        "--ui-sidebar-mode",
+        choices=["inline", "sidecar", "off"],
+        help="Sidebar display mode (inline, sidecar, off)",
+    )
+    ui_group.add_argument(
+        "--ui-sidebar-state",
+        help="Sidebar state path for sidecar mode",
+    )
+    ui_group.add_argument(
+        "--ui-sidebar-refresh",
+        type=float,
+        help="Sidebar refresh interval in seconds",
+    )
 
     live_group = parser.add_argument_group("Live status")
     live_group.add_argument(
@@ -5984,7 +6022,7 @@ def main() -> int:
     settings = load_settings(SETTINGS_PATH)
     log_router = LogRouter.from_settings(settings)
     _run_integrity_check(settings, log_router)
-    interface_manager = _build_interface_manager(settings=settings, mode=args.mode)
+    interface_manager = _build_interface_manager(settings=settings, mode=args.mode, args=args)
     if interface_manager:
         interface_manager.update_status_payload(_status_payload(config, settings))
     _ensure_access_guard(args, settings)

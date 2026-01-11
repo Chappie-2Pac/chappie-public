@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import json
 import shutil
+import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 
 from chappie_core.interface_events import (
     PIPELINE_COMPLETE,
@@ -29,10 +32,23 @@ class InterfaceContext:
 
 
 class InterfaceManager:
-    def __init__(self, context: Optional[InterfaceContext] = None, *, auto_render: bool = False) -> None:
+    def __init__(
+        self,
+        context: Optional[InterfaceContext] = None,
+        *,
+        auto_render: bool = False,
+        sidebar_mode: str = "inline",
+        sidebar_state_path: Optional[Path] = None,
+        sidebar_write_interval: float = 1.0,
+    ) -> None:
         self.context = context or InterfaceContext()
         self.auto_render = auto_render
         self._layers: List[InterfaceLayer] = []
+        self.sidebar_mode = (sidebar_mode or "inline").strip().lower()
+        self.sidebar_state_path = sidebar_state_path
+        self.sidebar_write_interval = max(0.1, float(sidebar_write_interval or 1.0))
+        self._last_sidebar_write = 0.0
+        self._last_right_lines: List[str] = []
 
     def push(self, layer: InterfaceLayer) -> None:
         if any(existing.id == layer.id for existing in self._layers):
@@ -108,6 +124,21 @@ class InterfaceManager:
         return False
 
     def render(self) -> str:
+        left_lines, right_lines = self._collect_lines()
+        self._last_right_lines = list(right_lines)
+        if self.sidebar_mode == "sidecar":
+            self._write_sidebar_state(right_lines)
+            return "\n".join(left_lines)
+        if self.sidebar_mode == "off":
+            return "\n".join(left_lines)
+        return self._render_columns(left_lines, right_lines)
+
+    def render_to_stdout(self) -> None:
+        output = self.render()
+        if output:
+            print(output)
+
+    def _collect_lines(self) -> Tuple[List[str], List[str]]:
         left_lines: List[str] = []
         right_lines: List[str] = []
         for layer in sorted(self._layers, key=lambda item: item.priority):
@@ -122,12 +153,25 @@ class InterfaceManager:
                 right_lines.extend(output.splitlines())
             else:
                 left_lines.extend(output.splitlines())
-        return self._render_columns(left_lines, right_lines)
+        return left_lines, right_lines
 
-    def render_to_stdout(self) -> None:
-        output = self.render()
-        if output:
-            print(output)
+    def _write_sidebar_state(self, right_lines: List[str]) -> None:
+        if not self.sidebar_state_path:
+            return
+        now = time.time()
+        if now - self._last_sidebar_write < self.sidebar_write_interval:
+            return
+        payload = {
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "lines": list(right_lines),
+            "line_count": len(right_lines),
+        }
+        path = Path(self.sidebar_state_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = path.with_suffix(path.suffix + ".tmp")
+        tmp_path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+        tmp_path.replace(path)
+        self._last_sidebar_write = now
 
     def _update_context_for_event(self, event_type: str, payload: Dict[str, Any]) -> None:
         if event_type == UI_CONTEXT:
