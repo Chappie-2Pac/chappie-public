@@ -221,8 +221,14 @@ Erledigt:
 - Phase B3: Hub client + device pairing + trust updates (multi-device).
 
 Offen (naechste Schritte):
-1) B4 Dataset-Lineage + Versionierung starten.
-2) USB Deploy: deferred (GitHub install ok; local screen install geplant).
+1) Fast-Transcribe Pre-Extract stabilisieren: ffprobe Audio-Check + ffmpeg Fallback ohne HWAccel,
+   Fehlergruende in preextract-Stats und Auto-Deny bei echten Non-Audio Files.
+2) PDF-Extraction resilient machen: bei kaputten PDFs (ToUnicode/FontBBox/Stroke-Color)
+   auf pdftotext oder OCR fallback, inkl. per-file Error-Tracking/Report.
+3) faster-whisper batch_size sauber handhaben: Support einmalig pruefen (Signature/Version),
+   batch_size nur senden wenn unterstuetzt, Auto-Tune entsprechend anpassen oder Version pinnen.
+4) B4 Dataset-Lineage + Versionierung starten.
+5) USB Deploy: deferred (GitHub install ok; local screen install geplant).
 
 ## Aktuelle Kurz-ToDo (neu, Weekly Limit):
 9) ~~Pro-Quelle Teaching-Units: pro Datei eigene Teaching-Units-Datei, inkl. Zitat/Original-Auszug
