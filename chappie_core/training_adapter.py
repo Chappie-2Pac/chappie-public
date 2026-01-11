@@ -3,8 +3,35 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional
+import json
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
+
+TRAINING_REPORT_NAME = "training_report.json"
+TRAINING_EXPORT_NAME = "training_export.json"
+
+ENGINE_MARKERS: Dict[str, List[str]] = {
+    "stub": ["train_stub.json"],
+    "transformers": ["train_transformers.json", "train_transformers_stub.json"],
+    "nemo": ["train_nemo_stub.json"],
+    "unsloth": [
+        "adapter_config.json",
+        "adapter_model.safetensors",
+        "adapter_model.bin",
+        "config.json",
+    ],
+}
+
+COMMON_ARTIFACTS = {
+    "tokenizer.json",
+    "tokenizer_config.json",
+    "special_tokens_map.json",
+    "model.safetensors",
+    "pytorch_model.bin",
+    TRAINING_REPORT_NAME,
+    TRAINING_EXPORT_NAME,
+}
 
 
 @dataclass(frozen=True)
@@ -23,6 +50,17 @@ class TrainingPlan:
     engine: str
     script_path: Path
     args: List[str]
+
+
+@dataclass(frozen=True)
+class TrainingStatus:
+    engine: str
+    output_dir: Path
+    status: str
+    artifacts: Dict[str, str]
+    file_count: int
+    total_bytes: int
+    note: Optional[str] = None
 
 
 def _default_engines(root: Path) -> Dict[str, TrainingEngine]:
@@ -94,3 +132,123 @@ def build_training_plan(
     if extra_args:
         args.extend(extra_args)
     return TrainingPlan(engine=engine.name, script_path=engine.script_path, args=args)
+
+
+def _infer_engine_from_output(output_dir: Path) -> str:
+    for engine, markers in ENGINE_MARKERS.items():
+        for name in markers:
+            if (output_dir / name).exists():
+                return engine
+    return "unknown"
+
+
+def collect_training_status(
+    output_dir: Path,
+    *,
+    engine_name: Optional[str] = None,
+) -> TrainingStatus:
+    output_dir = Path(output_dir)
+    if not output_dir.exists():
+        return TrainingStatus(
+            engine=(engine_name or "unknown"),
+            output_dir=output_dir,
+            status="missing",
+            artifacts={},
+            file_count=0,
+            total_bytes=0,
+            note="Output directory missing.",
+        )
+
+    files = [path for path in output_dir.rglob("*") if path.is_file()]
+    if not files:
+        engine = engine_name or _infer_engine_from_output(output_dir)
+        return TrainingStatus(
+            engine=engine,
+            output_dir=output_dir,
+            status="empty",
+            artifacts={},
+            file_count=0,
+            total_bytes=0,
+            note="No files found in output directory.",
+        )
+
+    engine = engine_name or _infer_engine_from_output(output_dir)
+    known = set(COMMON_ARTIFACTS)
+    for markers in ENGINE_MARKERS.values():
+        known.update(markers)
+    artifacts: Dict[str, str] = {}
+    total_bytes = 0
+    for path in files:
+        total_bytes += path.stat().st_size
+        if path.name in known:
+            rel = str(path.relative_to(output_dir))
+            artifacts[rel] = str(path)
+    return TrainingStatus(
+        engine=engine,
+        output_dir=output_dir,
+        status="ready",
+        artifacts=artifacts,
+        file_count=len(files),
+        total_bytes=total_bytes,
+    )
+
+
+def write_training_report(
+    *,
+    output_dir: Path,
+    status: TrainingStatus,
+    dataset_path: Optional[Path],
+    model_id: Optional[str],
+    args: Optional[List[str]],
+    script_path: Optional[Path] = None,
+    run_id: Optional[str] = None,
+) -> Path:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "engine": status.engine,
+        "status": status.status,
+        "output_dir": str(output_dir),
+        "dataset_path": str(dataset_path) if dataset_path else None,
+        "model_id": model_id,
+        "script_path": str(script_path) if script_path else None,
+        "args": list(args or []),
+        "artifacts": status.artifacts,
+        "file_count": status.file_count,
+        "total_bytes": status.total_bytes,
+        "note": status.note,
+        "run_id": run_id,
+    }
+    report_path = output_dir / TRAINING_REPORT_NAME
+    report_path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+    return report_path
+
+
+def export_training_manifest(
+    output_dir: Path,
+    *,
+    output_path: Optional[Path] = None,
+) -> Path:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = output_path or (output_dir / TRAINING_EXPORT_NAME)
+    files = []
+    for path in output_dir.rglob("*"):
+        if not path.is_file():
+            continue
+        rel = str(path.relative_to(output_dir))
+        stat = path.stat()
+        files.append(
+            {
+                "path": rel,
+                "bytes": stat.st_size,
+                "mtime": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(stat.st_mtime)),
+            }
+        )
+    payload = {
+        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "output_dir": str(output_dir),
+        "file_count": len(files),
+        "files": files,
+    }
+    manifest_path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+    return manifest_path

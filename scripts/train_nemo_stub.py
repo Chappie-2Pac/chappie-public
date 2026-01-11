@@ -16,6 +16,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dataset", required=True, help="JSONL dataset path")
     parser.add_argument("--output-dir", required=True, help="Output directory")
     parser.add_argument("--model-id", default="nemo-stub", help="Model id label")
+    parser.add_argument("--allow-cpu", action="store_true", help="Allow CPU fallback")
     return parser.parse_args()
 
 

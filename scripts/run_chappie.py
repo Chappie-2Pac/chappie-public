@@ -61,6 +61,7 @@ from chappie_core.session_state import (
     update_resume_status,
 )
 from chappie_core.interface_manager import InterfaceContext, InterfaceManager
+from chappie_core.training_adapter import resolve_engine
 from interfaces.cli import ChappieCLI
 from interfaces.llm_factory import build_llm
 from interfaces.llm_booster import run_booster, _format_context
@@ -3484,6 +3485,7 @@ def _run_llm_pipeline(
     )
     spec.error_reporter = error_reporter
     spec.recovery_manager = recovery_manager
+    spec.allow_cpu = bool(args.allow_cpu)
 
     settings = load_settings(SETTINGS_PATH)
     language = normalize_language(settings.get("language", "de"))
@@ -4052,6 +4054,23 @@ def _run_llm_pipeline(
         spec.training_engine = args.pipeline_train_engine
     if spec.training_engine is None and spec.lite_mode:
         spec.training_engine = "stub"
+    if spec.training_engine:
+        engine = resolve_engine(spec.training_engine)
+        if engine.requires_gpu and not _gpu_available(use_torch=True):
+            if not args.allow_cpu:
+                raise RuntimeError(
+                    f"GPU not available for training engine '{engine.name}'. Use --allow-cpu or --pipeline-train-stub."
+                )
+            if language == "de":
+                print(
+                    f"WARNUNG: Training-Engine '{engine.name}' benoetigt eine GPU, "
+                    "aber keine GPU wurde erkannt. Der Lauf kann fehlschlagen oder sehr langsam sein."
+                )
+            else:
+                print(
+                    f"WARNING: Training engine '{engine.name}' requires GPU, "
+                    "but no GPU was detected. The run may fail or be very slow."
+                )
 
     if benchmark_overrides:
         applied = _apply_pipeline_overrides(spec, benchmark_overrides)

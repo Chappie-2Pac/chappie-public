@@ -75,6 +75,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Enable packing",
     )
+    parser.add_argument(
+        "--allow-cpu",
+        action="store_true",
+        help="Allow CPU fallback when GPU is unavailable",
+    )
     return parser.parse_args()
 
 
@@ -110,6 +115,7 @@ def main() -> None:
         raise SystemExit(1)
 
     try:
+        import torch
         from datasets import load_dataset
         from unsloth import FastLanguageModel
         from trl import SFTConfig, SFTTrainer
@@ -120,6 +126,18 @@ def main() -> None:
         )
         print(f"[Train] Import error: {exc}", file=sys.stderr)
         raise SystemExit(1)
+
+    if not torch.cuda.is_available():
+        if not args.allow_cpu:
+            print(
+                "[Train] GPU not available. Use --allow-cpu to attempt CPU fallback.",
+                file=sys.stderr,
+            )
+            raise SystemExit(1)
+        print(
+            "[Train] WARNING: GPU not available; attempting CPU fallback.",
+            file=sys.stderr,
+        )
 
     model, tokenizer = FastLanguageModel.from_pretrained(
         model_name=args.model_id,

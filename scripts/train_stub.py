@@ -30,6 +30,11 @@ def parse_args() -> argparse.Namespace:
         default="storage/models/stub",
         help="Output directory for stub model",
     )
+    parser.add_argument(
+        "--allow-cpu",
+        action="store_true",
+        help="Allow CPU fallback (no-op for stub trainer)",
+    )
     return parser.parse_args()
 
 

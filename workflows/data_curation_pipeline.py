@@ -38,7 +38,12 @@ from chappie_core.recovery import RecoveryManager, is_gpu_overload_error
 from chappie_core.search_providers import SearxNGProvider
 from chappie_core.media_validator import VIDEO_EXTENSIONS, build_media_denylist
 from chappie_core.pipeline_builder import MEDIA_AUDIO_EXT, MEDIA_VIDEO_EXT
-from chappie_core.training_adapter import build_training_plan
+from chappie_core.training_adapter import (
+    build_training_plan,
+    collect_training_status,
+    export_training_manifest,
+    write_training_report,
+)
 from reasoning.rkc import ReflexiveKnowledgeCurriculum
 from chappie_core.fast_transcriber import FastTranscriberConfig, transcribe_candidates
 from chappie_core.transcribe_tuner import (
@@ -178,6 +183,7 @@ class PipelineSpec:
     transmission_user: Optional[str] = None
     transmission_pass: Optional[str] = None
     auto_verify: bool = False
+    allow_cpu: bool = False
     search_score_enabled: bool = True
     search_score_mode: str = "rank"
     search_score_min: float = 0.0
@@ -2608,6 +2614,7 @@ class DataCurationPipeline:
             raise FileNotFoundError("No training dataset found for train step.")
 
         output_dir = self._resolve_training_output_dir()
+        output_dir.mkdir(parents=True, exist_ok=True)
         script = self.spec.training_script
         args: List[str] = []
         if script:
@@ -2636,8 +2643,27 @@ class DataCurationPipeline:
             args = plan.args
             self.stats["training_engine"] = plan.engine
 
+        if self.spec.allow_cpu:
+            args.append("--allow-cpu")
+
         self._run_script(script, extra_args=args, cwd=self.workspace, step_name="train")
         self.outputs["trained_model"] = str(output_dir)
+
+        engine_name = self.stats.get("training_engine") or "script"
+        status = collect_training_status(output_dir, engine_name=engine_name)
+        report_path = write_training_report(
+            output_dir=output_dir,
+            status=status,
+            dataset_path=dataset_path,
+            model_id=self.spec.training_model_id,
+            args=args,
+            script_path=script,
+            run_id=self.run_id,
+        )
+        export_path = export_training_manifest(output_dir)
+        self.outputs["training_report"] = str(report_path)
+        self.outputs["training_export"] = str(export_path)
+        self.stats["training_status"] = status.status
 
     def _tune_transcribe_for_performance(self, effective_preset: str) -> None:
         engine = (self.spec.transcribe_engine or "auto").strip().lower()
