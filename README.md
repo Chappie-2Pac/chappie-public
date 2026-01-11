@@ -4,6 +4,7 @@ Chappie_1.0-alpha
 Chappie is a modular orchestration system for LLM work: harvest data, curate, transcribe, build teaching units,
 and keep everything traceable. It is GPU-first, layered, and non-autonomous by design. The project is in active
 alpha, so interfaces and pipelines can still evolve.
+Alpha phase completed: 11.01.26 20:00.
 
 ## What Chappie does
 
