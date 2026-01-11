@@ -272,6 +272,9 @@ class ChappieCLI:
         if lowered in {"pipeline-builder", "pipeline_builder", "pipebuilder", "pipebuild"}:
             self._run_pipeline_builder()
             return True
+        if lowered in {"workflow-builder", "workflow_builder", "wf-builder", "workflowbuild"}:
+            self._run_workflow_builder()
+            return True
         if lowered in {"todo-check", "to-do-check", "todo check", "to-do check"}:
             self._run_todo_check()
             return True
@@ -514,6 +517,7 @@ class ChappieCLI:
             "docker": self._run_docker_tool,
             "hub": self._run_hub_server,
             "pipeline_builder": self._run_pipeline_builder,
+            "workflow_builder": self._run_workflow_builder,
             "workflow_registry": self._run_workflow_registry,
             "onboarding": self._run_onboarding,
             "exit": self._request_shutdown,
@@ -898,7 +902,18 @@ class ChappieCLI:
     def _run_pipeline_builder(self) -> None:
         self._print_status_bar("pipeline_builder")
         script = Path(__file__).resolve().parents[1] / "scripts" / "pipeline_builder.py"
-        self._run_background_task([sys.executable, str(script)], "pipeline_builder")
+        if sys.stdin.isatty():
+            subprocess.run([sys.executable, str(script), "--tui"], check=False)
+        else:
+            self._run_background_task([sys.executable, str(script)], "pipeline_builder")
+
+    def _run_workflow_builder(self) -> None:
+        self._print_status_bar("workflow_builder")
+        script = Path(__file__).resolve().parents[1] / "scripts" / "workflow_builder.py"
+        if sys.stdin.isatty():
+            subprocess.run([sys.executable, str(script)], check=False)
+        else:
+            self._run_background_task([sys.executable, str(script)], "workflow_builder")
 
     def _run_todo(self) -> None:
         self._print_status_bar("todo")
@@ -2435,7 +2450,7 @@ class ChappieCLI:
                     "Kurzbefehle: A=Analyse, B=Workflow, C=Pipeline, D=Memory,",
                     "E=Artefakte, F=Assistant, R=Harvest, G=Builder, H=Settings,",
                     "J=Docs, N=KB Refresh, P=Preset, T=Todo.",
-                    "Commands: pipeline-builder, todo, tasks, task attach <id>,",
+                    "Commands: pipeline-builder, workflow-builder, todo, tasks, task attach <id>,",
                     "task stop <id>, skip_step, continue, kb.",
                     "Wenn du eine Aktion vorschlaegst: schreibe eine Zeile",
                     "mit CMD: <befehl>.",
@@ -2446,7 +2461,7 @@ class ChappieCLI:
                 "Shortcuts: A=Analyze, B=Workflow, C=Pipeline, D=Memory,",
                 "E=Artifacts, F=Assistant, R=Harvest, G=Builder, H=Settings,",
                 "J=Docs, N=KB Refresh, P=Preset, T=Todo.",
-                "Commands: pipeline-builder, todo, tasks, task attach <id>,",
+                "Commands: pipeline-builder, workflow-builder, todo, tasks, task attach <id>,",
                 "task stop <id>, skip_step, continue, kb.",
                 "When proposing an action, add a line:",
                 "CMD: <command>.",

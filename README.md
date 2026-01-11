@@ -11,6 +11,7 @@ Alpha phase completed: 11.01.26 20:00.
 - Runs a CLI with a start menu, letter shortcuts, and a layered status UI.
 - Executes the LLM data pipeline (lite/full) for scan -> transcribe -> curate -> teach.
 - Runs YAML workflows for repeatable tasks and artifacts.
+- Provides TUI builders for pipeline + workflow presets with auto-preflight.
 - Harvests internet sources (SearxNG / DuckDuckGo / qBittorrent / qBittorrent CLI / Archie / FTP-Auto / FTP / Veronica / Gopher) behind Access Guard.
 - Provides a deterministic LLM interface (template-only) with optional knowledge base hits.
 - LLM Front UI is currently disabled by policy (use the deterministic interface or Mistral).
@@ -83,6 +84,14 @@ In CLI, type `start` for the Windows-style start menu.
 - Workflows (YAML):
   ```bash
   python scripts/run_chappie.py --mode workflow
+  ```
+- Pipeline Builder (TUI presets + auto-preflight):
+  ```bash
+  python scripts/pipeline_builder.py
+  ```
+- Workflow Builder (TUI presets + auto-preflight):
+  ```bash
+  python scripts/workflow_builder.py
   ```
 - LLM Pipeline:
   ```bash

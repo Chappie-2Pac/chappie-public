@@ -145,6 +145,10 @@ Pipeline-Quelle kann als Default gesetzt werden (`pipeline_defaults.pipeline_sou
 Download-Cap:
 - `pipeline_defaults.download_max_bytes` (0 = unlimited) wirkt auf HTTP-Downloads und Magnet-Backends.
 
+Builder (TUI):
+- `scripts/pipeline_builder.py`: interaktive Pipeline-Presets + Auto-Preflight.
+- `scripts/workflow_builder.py`: Workflow-Auswahl + Validate-Only Preflight.
+
 Wichtige Schritte:
 - `scan` -> `classify` -> `verify` -> `build` -> `transcribe` -> `extract`
 - `chunk` -> `dedup` -> `teach` -> `init_db` -> `ingest_units` -> `export_ready`

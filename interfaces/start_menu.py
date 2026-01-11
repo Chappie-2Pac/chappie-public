@@ -128,6 +128,15 @@ def build_start_menu() -> StartMenuItem:
                         },
                         action="pipeline_builder",
                     ),
+                    StartMenuItem(
+                        key="W",
+                        title={"de": "Workflow Builder", "en": "Workflow Builder"},
+                        description={
+                            "de": "YAML-Workflows auswaehlen + validieren.",
+                            "en": "Select and validate YAML workflows.",
+                        },
+                        action="workflow_builder",
+                    ),
                 ],
             ),
             StartMenuItem(

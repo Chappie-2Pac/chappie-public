@@ -168,6 +168,20 @@ Artefakte landen im Workflow-Zielverzeichnis und werden zusaetzlich in
 `storage/artifacts/` registriert (Versionen in `storage/artifacts/workflow_versions.json`).
 `llm.generate` erstellt LLM-Ausgaben (optional mit Tool-Calls und Memory-Retrieval).
 
+### Workflow Builder (TUI)
+Interaktiver Builder fuer YAML-Workflows (Presets + Auto-Preflight):
+```
+python scripts/workflow_builder.py
+```
+Der Builder validiert Workflows automatisch und fragt, ob sie gestartet werden sollen.
+
+### Pipeline Builder (TUI)
+Interaktiver Builder fuer Pipeline-Presets (Auto-Preflight, Feature-Toggles):
+```
+python scripts/pipeline_builder.py
+```
+Der Builder erzeugt einen Pipeline-Plan, fuehrt Preflight durch und kann sofort starten.
+
 ### LLM Download (optional)
 ```
 python scripts/run_chappie.py --mode llm-download \

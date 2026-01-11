@@ -5,7 +5,7 @@ import json
 import sys
 import subprocess
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional, Sequence
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -24,6 +24,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--search-term", action="append", help="Search term (repeatable)")
     parser.add_argument("--template", help="Pipeline template key")
     parser.add_argument("--list-templates", action="store_true", help="List available templates")
+    parser.add_argument(
+        "--tui",
+        action="store_true",
+        help="Interactive TUI pipeline builder (auto when TTY and no args).",
+    )
     parser.add_argument(
         "--mode",
         choices=["auto", "lite", "full"],
@@ -65,6 +70,138 @@ def _ask_sources() -> List[str]:
     return sources
 
 
+def _prompt_default(label: str, default: str) -> str:
+    suffix = f" [{default}]" if default else ""
+    value = _prompt(f"{label}{suffix}: ")
+    return value or default
+
+
+def _prompt_yes_no(label: str, default: bool = False) -> bool:
+    suffix = "Y/n" if default else "y/N"
+    value = _prompt(f"{label} [{suffix}]: ").lower()
+    if not value:
+        return default
+    return value in {"y", "yes"}
+
+
+def _ask_list(label: str, *, defaults: Optional[Sequence[str]] = None) -> List[str]:
+    items = [str(item) for item in (defaults or []) if str(item).strip()]
+    while True:
+        value = _prompt(f"{label} (enter to stop, 'clear' to reset): ")
+        if not value:
+            break
+        if value.lower() == "clear":
+            items = []
+            continue
+        items.append(value)
+    return items
+
+
+def _select_template(builder: PipelineBuilder) -> Optional[str]:
+    templates = builder.list_templates()
+    if not templates:
+        return None
+    print("")
+    print("Pipeline presets:")
+    print("0) No preset")
+    for idx, item in enumerate(templates, start=1):
+        print(f"{idx}) {item.key}: {item.title}")
+        if item.description:
+            print(f"   {item.description}")
+    while True:
+        choice = _prompt("Select preset: ")
+        if not choice:
+            return None
+        if choice == "0":
+            return None
+        if choice.isdigit():
+            idx = int(choice)
+            if 1 <= idx <= len(templates):
+                return templates[idx - 1].key
+        print("Invalid preset selection.")
+
+
+def _choose_mode(default_mode: str) -> str:
+    options = [("auto", "Auto"), ("lite", "Lite"), ("full", "Full")]
+    print("")
+    print("Pipeline mode:")
+    for idx, (value, label) in enumerate(options, start=1):
+        marker = "*" if value == default_mode else " "
+        print(f"{idx}) [{marker}] {label}")
+    while True:
+        choice = _prompt("Select mode (enter to keep default): ")
+        if not choice:
+            return default_mode
+        if choice.isdigit():
+            idx = int(choice)
+            if 1 <= idx <= len(options):
+                return options[idx - 1][0]
+        print("Invalid mode selection.")
+
+
+def _toggle_features(features: Dict[str, bool]) -> Dict[str, bool]:
+    order = [
+        ("search", "Search"),
+        ("download", "Download"),
+        ("transcribe", "Transcribe"),
+        ("ocr_pdf", "OCR PDFs"),
+        ("pdf_images", "PDF Images"),
+        ("teach", "Teach"),
+        ("quality", "Quality"),
+        ("evaluate", "Evaluate"),
+    ]
+    while True:
+        print("")
+        print("Features (toggle by number, enter to continue):")
+        for idx, (key, label) in enumerate(order, start=1):
+            status = "on" if features.get(key) else "off"
+            print(f"{idx}) {label}: {status}")
+        raw = _prompt("Toggle: ")
+        if not raw:
+            break
+        for token in [item.strip() for item in raw.split(",") if item.strip()]:
+            if not token.isdigit():
+                continue
+            idx = int(token)
+            if 1 <= idx <= len(order):
+                key = order[idx - 1][0]
+                features[key] = not features.get(key, False)
+    return features
+
+
+def _normalize_features(features: Dict[str, bool]) -> Dict[str, bool]:
+    if features.get("ocr_pdf") or features.get("pdf_images"):
+        features["transcribe"] = True
+    if features.get("teach"):
+        features["curriculum"] = True
+    return features
+
+
+def _select_search_provider(default: str) -> str:
+    providers = [
+        "searxng",
+        "duckduckgo",
+        "openweb",
+        "qbittorrent",
+        "qbittorrent-cli",
+        "none",
+    ]
+    print("")
+    print("Search provider:")
+    for idx, value in enumerate(providers, start=1):
+        marker = "*" if value == default else " "
+        print(f"{idx}) [{marker}] {value}")
+    while True:
+        choice = _prompt("Select provider (enter to keep default): ")
+        if not choice:
+            return default
+        if choice.isdigit():
+            idx = int(choice)
+            if 1 <= idx <= len(providers):
+                return providers[idx - 1]
+        print("Invalid provider selection.")
+
+
 def _render_plan(plan) -> str:
     lines = []
     lines.append(f"Plan: {plan.name} | mode={plan.mode} | task={plan.task}")
@@ -95,6 +232,125 @@ def _render_preflight(report) -> str:
     return "\n".join(lines)
 
 
+def _should_use_tui(args: argparse.Namespace) -> bool:
+    if args.tui:
+        return True
+    if not sys.stdin.isatty():
+        return False
+    if args.list_templates or args.json:
+        return False
+    if args.request or args.source or args.search_term or args.template:
+        return False
+    return True
+
+
+def _run_tui(builder: PipelineBuilder, args: argparse.Namespace, settings: dict) -> int:
+    print("=" * 72)
+    print("Chappie Pipeline Builder (TUI)")
+    print("=" * 72)
+
+    template_key = _select_template(builder)
+    template_obj = builder._resolve_template(template_key) if template_key else None
+
+    default_request = template_obj.default_request if template_obj else ""
+    request = _prompt_default("Request/Goal", default_request)
+
+    default_sources = template_obj.default_sources if template_obj else []
+    sources = _ask_list("Source path", defaults=default_sources)
+
+    default_terms = template_obj.default_search_terms if template_obj else []
+    search_terms = _ask_list("Search term", defaults=default_terms)
+
+    default_mode = "auto" if args.mode == "auto" else args.mode
+    if template_obj and template_obj.default_mode:
+        default_mode = template_obj.default_mode
+    mode_override = _choose_mode(default_mode)
+    mode_override = None if mode_override == "auto" else mode_override
+
+    proposal = builder.build(
+        request=request,
+        sources=sources,
+        search_terms=search_terms,
+        mode_override=mode_override,
+        template=template_key,
+    )
+    features = dict(proposal.recommended.features)
+    features = _toggle_features(features)
+    features = _normalize_features(features)
+
+    provider = builder._infer_search_provider(features)
+    if features.get("search"):
+        provider = _select_search_provider(provider)
+        if provider == "none":
+            features["search"] = False
+
+    plan = builder._build_plan(
+        name="recommended",
+        task=proposal.recommended.task,
+        mode=proposal.recommended.mode,
+        features=features,
+        sources=proposal.recommended.sources,
+        search_terms=proposal.recommended.search_terms,
+        provider=provider,
+        step_overrides=template_obj.step_overrides if template_obj else None,
+        extra_args=template_obj.extra_args if template_obj else None,
+    )
+
+    if features.get("download") and not features.get("search"):
+        plan.warnings.append("Download enabled without search; ensure URL sources are provided.")
+
+    print("")
+    print(_render_plan(plan))
+    if proposal.notes:
+        print("Notes:")
+        for note in proposal.notes:
+            print(f"- {note}")
+
+    resume_entry = get_resume_entry()
+    resume_payload = _resume_payload(resume_entry)
+    if resume_payload:
+        print("")
+        print("Resume:")
+        print(f"- pending: {resume_payload['pending']}")
+        if resume_payload.get("status"):
+            print(f"- status: {resume_payload['status']}")
+        if resume_payload.get("updated_at"):
+            print(f"- updated_at: {resume_payload['updated_at']}")
+        if resume_payload.get("command"):
+            print(f"- command: {resume_payload['command']}")
+        print(f"- continue: {resume_payload['continue_command']}")
+
+    preflight_report = None
+    allow_network = False
+    if not args.skip_preflight:
+        if features.get("search"):
+            allow_network = _prompt_yes_no("Allow network reachability checks?", False)
+        preflight = PipelinePreflight(settings=settings)
+        preflight_report = preflight.run(plan, allow_network=allow_network)
+        print("")
+        print(_render_preflight(preflight_report))
+
+    if resume_payload and resume_payload.get("pending") and args.resume_if_pending:
+        cmd = [sys.executable, "scripts/run_chappie_continue.py"]
+        return subprocess.call(cmd)
+
+    if resume_payload and resume_payload.get("pending"):
+        if _prompt_yes_no("Resume pending run before starting a new pipeline?", False):
+            cmd = [sys.executable, "scripts/run_chappie_continue.py"]
+            return subprocess.call(cmd)
+
+    if preflight_report and preflight_report.has_errors():
+        if not _prompt_yes_no("Preflight errors found. Continue anyway?", False):
+            return 1
+
+    should_execute = args.execute or _prompt_yes_no("Run recommended plan now?", False)
+    if not should_execute:
+        return 0
+
+    cmd = [sys.executable, "scripts/run_chappie.py"] + plan.args
+    return subprocess.call(cmd)
+
+
 def _resume_payload(entry: Optional[dict]) -> Optional[dict]:
     if not entry:
         return None
@@ -112,6 +368,9 @@ def main() -> int:
     args = parse_args()
     settings = load_settings(SETTINGS_PATH)
     builder = PipelineBuilder(settings=settings)
+
+    if _should_use_tui(args):
+        return _run_tui(builder, args, settings)
 
     if args.list_templates:
         templates = builder.list_templates()

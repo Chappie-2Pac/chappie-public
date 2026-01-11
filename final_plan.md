@@ -111,7 +111,8 @@
     (done: Background-Tasks + attach/send + SIGINT routing)
 
 ### Phase B (Beta)
-- B1 Visualer Pipeline/Workflow-Builder (TUI) + Presets + Auto-Preflight.
+- ~~B1 Visualer Pipeline/Workflow-Builder (TUI) + Presets + Auto-Preflight.~~
+  (done: TUI for pipeline_builder + workflow_builder with presets + auto-preflight)
 - B2 Connector-Library (Webhooks, Filewatch, Email, Torrent, Web-Search, Chatlog).
 - B3 Multi-Device Hub (Laptop/Jetson/Server) mit Zertifikaten + Trust.
 - B4 Dataset-Lineage + Versionierung (Input -> Units -> Train -> Deploy).
@@ -210,9 +211,11 @@ Erledigt:
 - Custom-LLM-Lab Scan-Root parameterisiert (`scan.py --root`/`CHAPPIE_SCAN_ROOT`).
 - Network Re-Audit: Access Guard + Policy fuer Netzpfade bestaetigt.
 - Transcribe-Qualitaet: garbled retry + resume support vorhanden (Tests im Gesamt-Run).
+- Phase B1: TUI Pipeline/Workflow Builder + Presets + Auto-Preflight.
 
 Offen (naechste Schritte):
-1) USB Deploy: deferred (GitHub install ok; local screen install geplant).
+1) B2 Connector-Library starten (Webhooks/Filewatch/Email/Torrent/Web-Search/Chatlog).
+2) USB Deploy: deferred (GitHub install ok; local screen install geplant).
 
 ## Aktuelle Kurz-ToDo (neu, Weekly Limit):
 9) ~~Pro-Quelle Teaching-Units: pro Datei eigene Teaching-Units-Datei, inkl. Zitat/Original-Auszug
