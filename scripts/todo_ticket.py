@@ -233,6 +233,24 @@ def _ticket_a3_3() -> None:
     _assert(step_durations, "Step durations missing in pipeline summary.")
 
 
+def _ticket_a4_2() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        plan_path = Path(tmp) / "todo_plan.json"
+        cmd = [
+            sys.executable,
+            "scripts/chappie_todo.py",
+            "--plan",
+            str(plan_path),
+            "--check",
+        ]
+        _run_cmd(cmd, timeout=60)
+        payload = json.loads(plan_path.read_text(encoding="utf-8"))
+        tasks = payload.get("tasks") or []
+        task_ids = {str(task.get("id") or "") for task in tasks}
+        _assert("kb-refresh-docs-code" in task_ids, "KB refresh task missing in todo plan.")
+        _assert("kb-verify-docs-code" in task_ids, "KB verify task missing in todo plan.")
+
+
 def _ticket_a5_1() -> None:
     engines = list_engines()
     names = {engine.name: engine for engine in engines}
@@ -312,6 +330,7 @@ TICKETS: Dict[str, Callable[[], None]] = {
     "a3-1-fatal-error-policy": _ticket_a3_1,
     "a3-2-log-harmonize": _ticket_a3_2,
     "a3-3-step-snapshots": _ticket_a3_3,
+    "a4-2-kb-refresh-task": _ticket_a4_2,
     "a5-1-training-adapter": _ticket_a5_1,
     "a5-2-train-transformers-backend": _ticket_a5_2,
     "a5-3-train-nemo-stub": _ticket_a5_3,

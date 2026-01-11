@@ -185,6 +185,11 @@ Minimaler Template-Output ohne LLM-Backend.
 ```
 python scripts/run_chappie.py --mode llm-interface --llm-prompt "Status?"
 ```
+Optional (pro Run): KB Profil oder Pfad ueberschreiben.
+```
+python scripts/run_chappie.py --mode llm-interface --llm-prompt "Status?" --llm-kb-profile code
+python scripts/run_chappie.py --mode llm-interface --llm-prompt "Status?" --llm-kb-path storage/llm/custom_kb.jsonl
+```
 Optional: Knowledge-Base fuer bessere Antworten.
 ```
 python scripts/kb_refresh.py --docs --code

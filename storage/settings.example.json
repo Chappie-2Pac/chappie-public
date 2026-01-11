@@ -11,6 +11,8 @@
   "llm_interface_use_kb": false,
   "llm_interface_kb_profile": "docs",
   "llm_interface_kb_path": "storage/llm/knowledge_base.jsonl",
+  "llm_interface_kb_path_docs": "storage/llm/knowledge_base.jsonl",
+  "llm_interface_kb_path_code": "storage/llm/knowledge_base_code.jsonl",
   "boost_llm_strategy": "auto",
   "boost_llm_provider": "transformers",
   "boost_llm_model_id": "storage/models/<your-boost-model>",

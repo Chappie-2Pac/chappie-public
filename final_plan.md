@@ -85,8 +85,10 @@
     (done: workflow + hub human logs; workflow events always written).
   - ~~A3.3 Step-Durations + Status-Snapshots (Debug-Overlap in Pipelines).~~ (done: step snapshots + durations in summary)
 - A4 Deterministisches LLM-Interface
-  - A4.1 KB-Profil Auswahl (docs vs code) per setting/context.
-  - A4.2 KB-Refresh Task + Verifikation (todo runner).
+  - ~~A4.1 KB-Profil Auswahl (docs vs code) per setting/context.~~
+    (done: CLI context overrides + settings example aligned)
+  - ~~A4.2 KB-Refresh Task + Verifikation (todo runner).~~
+    (done: todo default tasks + todo ticket verification)
 - A5 Training-Engine Adapter
   - A5.1 Adapter-Interface (run/train/status/export).
   - A5.2 Transformers/Unsloth Backend anhaengen (GPU-first).
@@ -177,6 +179,7 @@ Erledigt:
 - Task-Manager: task info/attach (log follow + input send), ETA-Schaetzung, Task-Log-IDs stabilisiert.
 - Pipeline: skip_step greift auch in langen Loops; auto max-performance bei grossen Transcribe-Runs.
 - KB refresh Script fuer Docs/Code (scripts/kb_refresh.py) + Outputs in storage/llm.
+- LLM interface KB overrides (CLI context) + todo runner KB refresh/verify tasks.
 - Resume/Interrupt: Pipeline schreibt bei Abbruch manifest/status (state=stopped) + Resume-Status "interrupted".
 - Quality Gate: Defaults nutzen Datensatz-Keywords (quality_keywords_from_dataset=true).
 - Pipeline Cleanup: scripts/pipeline_cleanup.py (dry-run by default, loescht nur completed Runs).

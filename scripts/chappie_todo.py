@@ -63,7 +63,31 @@ def _default_plan() -> Dict[str, Any]:
         "stop_on_error": False,
         "log_dir": "storage/todo/logs",
         "event_log": "storage/todo/todo_events.jsonl",
-        "tasks": [],
+        "tasks": [
+            {
+                "id": "kb-refresh-docs-code",
+                "label": "KB refresh (docs + code)",
+                "command": ["python", "scripts/kb_refresh.py", "--docs", "--code"],
+                "requires_gpu": False,
+                "allow_parallel": True,
+                "enabled": False,
+                "notes": [
+                    "Builds docs + code KBs in storage/llm.",
+                    "Enable after large doc/code changes.",
+                ],
+            },
+            {
+                "id": "kb-verify-docs-code",
+                "label": "KB verify outputs (docs + code)",
+                "command": ["python", "scripts/kb_refresh.py", "--docs", "--code", "--verify-only"],
+                "requires_gpu": False,
+                "allow_parallel": True,
+                "enabled": False,
+                "notes": [
+                    "Verifies KB output files exist and are non-empty.",
+                ],
+            },
+        ],
     }
 
 

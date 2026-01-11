@@ -63,6 +63,7 @@ Last updated: 2026-01-11
 ## LLM interface & booster
 - Deterministic KB search: `chappie_core/llm_knowledge_base.py`.
 - KB builder: `scripts/chappie_llm_train.py` (creates `storage/llm/knowledge_base*.jsonl`).
+- LLM interface CLI overrides: `--llm-kb-profile` / `--llm-kb-path` map to context overrides.
 - Booster: `interfaces/llm_booster.py` (tools + memory + optional web search).
 - LLM providers: `interfaces/transformers_llm.py`, `interfaces/llama_cpp_llm.py`.
 
@@ -74,6 +75,7 @@ Last updated: 2026-01-11
 ## Automation & utilities
 - Pipeline builder + preflight: `scripts/pipeline_builder.py`, `chappie_core/pipeline_preflight.py`.
 - Todo runner: `scripts/chappie_todo.py` with ticket checks in `scripts/todo_ticket.py`.
+- Todo runner defaults include KB refresh + KB verify tasks (disabled by default).
 - Transcription: `scripts/transcribe_media.py` + `chappie_core/fast_transcriber.py`.
 - Batch curation: `scripts/batch_curation.py` (staging + pipeline).
 - KB refresh: `scripts/kb_refresh.py`; symbol index: `scripts/symbol_index.py`.
@@ -136,6 +138,8 @@ Last updated: 2026-01-11
 - [x] A2.3: Network policy profiles + CLI allowlist UI.
 - [x] A3.1: Fatal-error policy (retry/backoff + GPU overload) wired for resume runs.
 - [x] A3.2: Human/event logs consistent across pipeline/workflow/hub.
+- [x] A4.1: KB profile selection per setting/context (CLI overrides + settings example).
+- [x] A4.2: KB refresh + verification tasks seeded in todo runner + ticket check.
 - [x] A2.4: Add Access Guard + NetworkPolicy to `chappie_core/model_manager.py` downloads
   (align `download_model` signature with `scripts/run_chappie.py` usage).
 - [x] A2.4: Add Access Guard + NetworkPolicy to `scripts/mistral_download.py`.

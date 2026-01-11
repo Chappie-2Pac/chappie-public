@@ -817,6 +817,14 @@ def parse_args() -> argparse.Namespace:
         "--llm-prompt",
         help="Prompt for llm-interface mode (default: stdin or interactive)",
     )
+    llm_interface.add_argument(
+        "--llm-kb-profile",
+        help="Override KB profile for llm-interface (docs/code/custom)",
+    )
+    llm_interface.add_argument(
+        "--llm-kb-path",
+        help="Override KB path for llm-interface (explicit file path)",
+    )
 
     pipeline = parser.add_argument_group("LLM pipeline")
     pipeline.add_argument(
@@ -2136,7 +2144,12 @@ def _run_llm_interface(args: argparse.Namespace, config: ChappieConfig, settings
         raise RuntimeError("LLM interface requires a prompt (use --llm-prompt or stdin).")
     log_router = LogRouter.from_settings(settings)
     pipeline = LLMInterfacePipeline(config=config, settings=settings, log_router=log_router)
-    result = pipeline.run(prompt, context={"source": "cli"})
+    context: Dict[str, Any] = {"source": "cli"}
+    if args.llm_kb_profile:
+        context["kb_profile"] = args.llm_kb_profile
+    if args.llm_kb_path:
+        context["kb_path"] = args.llm_kb_path
+    result = pipeline.run(prompt, context=context)
     print(result.get("response", ""))
 
 
