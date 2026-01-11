@@ -40,6 +40,7 @@ PACKAGE_CHECKS = [
 
 BINARY_CHECKS = [
     "ffmpeg",
+    "tmux",
     "ocrmypdf",
     "tesseract",
     "llama-cli",

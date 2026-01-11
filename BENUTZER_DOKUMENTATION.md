@@ -4,7 +4,11 @@
 Chappie ist ein nicht-autonomes KI-Kernsystem zum Strukturieren, Vergleichen
 und Verbessern technischer Systeme. Es trifft keine eigenen Entscheidungen.
 
-## Schnellstart
+## Schnellstart (Standard mit Sidecar)
+```
+python scripts/run_chappie_tmux.py -- --mode cli
+```
+Alternative (ein Terminal):
 ```
 python scripts/run_chappie.py --mode cli
 ```
@@ -21,7 +25,7 @@ Ordnerkarte:
 
 Erste Schritte (ohne Internet):
 1) `python scripts/diagnostics.py`
-2) `python scripts/run_chappie.py --mode cli` und `start` tippen
+2) `python scripts/run_chappie_tmux.py -- --mode cli` und `start` tippen (tmux noetig)
 3) `python scripts/run_chappie.py --mode llm-interface --llm-prompt "Status?"`
 4) Optional: lokale Pipeline nur mit scan/manifest auf `example_input/`
 5) Ergebnisse in `storage/pipelines/<run_id>/` ansehen
@@ -37,7 +41,7 @@ Praxis-Kurs (6 Projekte):
 
 ## 12-teiliger Kurs: IT mit Chappie (Anfaenger bis Profi)
 
-1) Einstieg und Orientierung | Ziel: Verstehen wie Chappie startet und navigiert | Chappie: CLI + Startmenue | Aufgabe: `run_chappie.py --mode cli`, dann `start`
+1) Einstieg und Orientierung | Ziel: Verstehen wie Chappie startet und navigiert | Chappie: CLI + Startmenue | Aufgabe: `run_chappie_tmux.py -- --mode cli`, dann `start`
 2) Ordnerstruktur und Speicher | Ziel: Wissen wo Outputs landen | Chappie: storage/ | Aufgabe: eine Pipeline laufen lassen und Manifest/Summary finden
 3) Sicherer Modus | Ziel: Grundregeln fuer Access Guard | Chappie: Access Guard | Aufgabe: Einstellungen lesen und HTTPS erlauben pruefen
 4) Workflows verstehen | Ziel: YAML Workflows nutzen | Chappie: workflow runner | Aufgabe: Beispiel-Workflow ausfuehren und Artifact finden

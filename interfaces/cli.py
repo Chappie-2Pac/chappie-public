@@ -326,7 +326,7 @@ class ChappieCLI:
         if lowered in {"assistant", "assist", "/assistant", "/guide", "guide"}:
             self._run_assistant_wizard()
             return True
-        if lowered in {"menu"}:
+        if lowered in {"menu", "menue", "men\u00fc"}:
             self._show_main_menu()
             return True
         if lowered in {"start", "startmenu", "start-menue"}:
@@ -451,7 +451,7 @@ class ChappieCLI:
         print(render_help_overview(self._ui_language()))
 
     def _show_main_menu(self) -> None:
-        print(render_main_menu(self._ui_language()))
+        self._print_banner()
         self._print_status_bar("main")
 
     def _run_start_menu(self) -> None:

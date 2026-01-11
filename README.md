@@ -39,7 +39,13 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Start the CLI:
+Start the CLI (standard, with sidecar):
+
+```bash
+python scripts/run_chappie_tmux.py -- --mode cli
+```
+
+Alternative (single terminal):
 
 ```bash
 python scripts/run_chappie.py --mode cli
@@ -59,7 +65,11 @@ In CLI, type `start` for the Windows-style start menu.
 
 ## Main modes
 
-- CLI:
+- CLI (standard sidecar):
+  ```bash
+  python scripts/run_chappie_tmux.py -- --mode cli
+  ```
+  Alternative (single terminal):
   ```bash
   python scripts/run_chappie.py --mode cli
   ```
@@ -374,13 +384,13 @@ Key entrypoints:
 
 Safe first run (no network):
 - `python scripts/diagnostics.py`
-- `python scripts/run_chappie.py --mode cli` then `start` for menu
+- `python scripts/run_chappie_tmux.py -- --mode cli` then `start` for menu (requires tmux)
 - `python scripts/run_chappie.py --mode llm-interface --llm-prompt "Status?"`
   - Optional overrides: `--llm-kb-profile docs|code|custom` + `--llm-kb-path <file>`
 - Sidecar UI (second terminal):
   - `python scripts/run_chappie.py --mode cli --ui-sidebar-mode sidecar`
   - `python scripts/sidebar_viewer.py` (terminal) or `python scripts/sidebar_viewer.py --gui`
-  - tmux helper: `python scripts/run_chappie_tmux.py -- --mode cli`
+  - tmux helper (standard mode): `python scripts/run_chappie_tmux.py -- --mode cli`
   - Tip: use a split terminal (tmux/wezterm/kitty) for a glued side-by-side view.
 
 60-minute checklist:
