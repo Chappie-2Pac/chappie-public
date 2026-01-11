@@ -104,6 +104,31 @@ def _filter_pipeline_args(args: List[str]) -> Tuple[List[str], List[str]]:
     return filtered, errors
 
 
+def _format_hub_human_line(event: Dict[str, Any]) -> Optional[str]:
+    label = str(event.get("event") or "")
+    if not label:
+        return None
+    timestamp = event.get("timestamp") or _now_iso()
+    job_id = event.get("job_id") or "-"
+    kind = event.get("kind") or "-"
+    status = event.get("status") or "-"
+    if label == "job_created":
+        return f"{timestamp} HUB JOB CREATED id={job_id} kind={kind}"
+    if label == "job_updated":
+        return f"{timestamp} HUB JOB UPDATED id={job_id} status={status}"
+    return None
+
+
+def _append_hub_human_log(event: Dict[str, Any]) -> None:
+    line = _format_hub_human_line(event)
+    if not line:
+        return
+    path = HUB_ROOT / "human_log.txt"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(line + "\n")
+
+
 @dataclass
 class HubServerConfig:
     host: str
@@ -133,7 +158,10 @@ class HubJobRegistry:
         path.write_text(json.dumps(job, ensure_ascii=True, indent=2), encoding="utf-8")
 
     def _append_event(self, event: Dict[str, Any]) -> None:
-        append_event(self.events_path, event)
+        payload = dict(event)
+        payload.setdefault("timestamp", _now_iso())
+        append_event(self.events_path, payload)
+        _append_hub_human_log(payload)
 
     def create_job(
         self,

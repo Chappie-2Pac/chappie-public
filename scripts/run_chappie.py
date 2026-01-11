@@ -4751,12 +4751,52 @@ def _make_workflow_run_id(workflow_id: str) -> str:
     return f"{workflow_id}_{stamp}_{uuid.uuid4().hex[:6]}"
 
 
+def _format_workflow_human_line(event: Dict[str, Any]) -> Optional[str]:
+    label = str(event.get("event") or "")
+    if not label:
+        return None
+    stamp = event.get("timestamp") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    workflow_id = event.get("workflow_id") or "-"
+    run_id = event.get("run_id") or "-"
+    if label == "workflow_start":
+        steps_total = event.get("steps_total") or "-"
+        return f"{stamp} WORKFLOW START id={workflow_id} run_id={run_id} steps={steps_total}"
+    if label == "workflow_complete":
+        artifacts = event.get("artifacts") or []
+        return f"{stamp} WORKFLOW COMPLETE id={workflow_id} run_id={run_id} artifacts={len(artifacts)}"
+    if label == "workflow_error":
+        error = event.get("error") or "-"
+        return f"{stamp} WORKFLOW ERROR id={workflow_id} run_id={run_id} error={error}"
+    if label == "step_start":
+        step_id = event.get("step_id") or "-"
+        idx = event.get("step_index") or "-"
+        action = event.get("action") or "-"
+        return f"{stamp} WORKFLOW STEP START id={workflow_id} run_id={run_id} step={step_id} idx={idx} action={action}"
+    if label == "step_end":
+        step_id = event.get("step_id") or "-"
+        idx = event.get("step_index") or "-"
+        action = event.get("action") or "-"
+        return f"{stamp} WORKFLOW STEP END id={workflow_id} run_id={run_id} step={step_id} idx={idx} action={action}"
+    return None
+
+
+def _append_workflow_human_log(path: Path, event: Dict[str, Any]) -> None:
+    line = _format_workflow_human_line(event)
+    if not line:
+        return
+    human_log = path.parent / "human_log.txt"
+    human_log.parent.mkdir(parents=True, exist_ok=True)
+    with human_log.open("a", encoding="utf-8") as handle:
+        handle.write(line + "\n")
+
+
 def _append_workflow_event(path: Path, payload: Dict[str, Any]) -> None:
     event = dict(payload)
     event.setdefault("timestamp", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(event, ensure_ascii=True) + "\n")
+    _append_workflow_human_log(path, event)
 
 
 def _load_workflow_versions(path: Path) -> Dict[str, Any]:
@@ -5233,16 +5273,14 @@ def _run_workflows(args: argparse.Namespace, config: ChappieConfig) -> None:
         source_root = ROOT / source_path
         status_writer = None
         monitor = None
-        workflow_run_id = None
-        events_path = None
+        workflow_run_id = _make_workflow_run_id(str(workflow_id or "workflow"))
+        events_path = Path("storage") / "workflows" / workflow_run_id / "workflow_events.jsonl"
+
+        def _writer(payload: Dict[str, Any]) -> None:
+            _append_workflow_event(events_path, payload)
+
+        status_writer = _writer
         if args.live_status and sys.stdout.isatty():
-            workflow_run_id = _make_workflow_run_id(str(workflow_id or "workflow"))
-            events_path = Path("storage") / "workflows" / workflow_run_id / "workflow_events.jsonl"
-
-            def _writer(payload: Dict[str, Any]) -> None:
-                _append_workflow_event(events_path, payload)
-
-            status_writer = _writer
             interval = args.live_status_interval
             if interval is None:
                 interval = _benchmark_live_interval(

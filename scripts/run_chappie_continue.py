@@ -16,8 +16,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from chappie_core.benchmark import BenchmarkRunner
-from chappie_core.error_reporting import ErrorReporter
+from chappie_core.error_reporting import ErrorPolicy, ErrorReporter
 from chappie_core.recovery import RecoveryManager
+from chappie_core.settings_store import SETTINGS_PATH, load_settings
 from chappie_core.session_state import get_resume_entry, update_resume_status
 from workflows.data_curation_pipeline import DataCurationPipeline, PipelineSpec
 
@@ -62,6 +63,38 @@ def _apply_overrides(spec: PipelineSpec, overrides: Dict[str, Any]) -> Dict[str,
                 continue
             applied[key] = spec.transcribe_max_chars
     return applied
+
+
+def _build_error_policy(settings: Dict[str, Any]) -> ErrorPolicy:
+    raw = settings.get("error_policy") or {}
+    action = str(raw.get("action", "record_only") or "record_only").strip().lower()
+    try:
+        max_retries = int(raw.get("max_retries", 0) or 0)
+    except (TypeError, ValueError):
+        max_retries = 0
+    retry_steps_raw = raw.get("retry_steps") or []
+    retry_steps = [str(item).strip() for item in retry_steps_raw if str(item).strip()]
+    try:
+        backoff_seconds = float(raw.get("retry_backoff_seconds", 2.0) or 2.0)
+    except (TypeError, ValueError):
+        backoff_seconds = 2.0
+    try:
+        backoff_multiplier = float(raw.get("retry_backoff_multiplier", 1.5) or 1.5)
+    except (TypeError, ValueError):
+        backoff_multiplier = 1.5
+    try:
+        gpu_overload_limit = int(raw.get("gpu_overload_limit", 3) or 3)
+    except (TypeError, ValueError):
+        gpu_overload_limit = 3
+    return ErrorPolicy(
+        name=str(raw.get("name", "default") or "default"),
+        action=action,
+        max_retries=max(0, max_retries),
+        gpu_overload_limit=max(1, gpu_overload_limit),
+        retry_steps=retry_steps or ["search", "download"],
+        retry_backoff_seconds=max(0.1, backoff_seconds),
+        retry_backoff_multiplier=max(1.0, backoff_multiplier),
+    )
 
 
 def _deserialize_pipeline_spec(raw: Dict[str, Any]) -> PipelineSpec:
@@ -132,9 +165,11 @@ def main() -> int:
     if not allow_cpu and not _gpu_available(llama_binary=llama_binary):
         print("[Continue] GPU not available. Aborting resume.")
         return 1
-    recovery_manager = RecoveryManager()
+    settings = load_settings(SETTINGS_PATH)
+    error_policy = _build_error_policy(settings)
+    recovery_manager = RecoveryManager(gpu_overload_limit=error_policy.gpu_overload_limit)
     spec.recovery_manager = recovery_manager
-    spec.error_reporter = ErrorReporter()
+    spec.error_reporter = ErrorReporter(policy=error_policy)
     recommendation = BenchmarkRunner(recovery_manager.state).recommend_for_pipeline()
     if recommendation.overrides:
         applied = _apply_overrides(spec, recommendation.overrides)

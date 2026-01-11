@@ -80,8 +80,9 @@
   - ~~A2.6 Auto-Install (apt/pip in batch_curation) nur mit explizitem Flag + Security-Log.~~
     (done: auto-install opt-in + security log in batch_curation)
 - A3 Observability + Recovery
-  - A3.1 Fatal-Error-Policy (retry, backoff, GPU-overload handling).
-  - A3.2 Human-Log + Event-Log konsistent (Pipeline/Workflow/Hub; partial: pipeline human_log.txt includes retries/parallel).
+  - ~~A3.1 Fatal-Error-Policy~~ (done: retry/backoff policy + GPU-overload handling for resume).
+  - ~~A3.2 Human-Log + Event-Log konsistent~~
+    (done: workflow + hub human logs; workflow events always written).
   - ~~A3.3 Step-Durations + Status-Snapshots (Debug-Overlap in Pipelines).~~ (done: step snapshots + durations in summary)
 - A4 Deterministisches LLM-Interface
   - A4.1 KB-Profil Auswahl (docs vs code) per setting/context.

@@ -125,6 +125,8 @@ Last updated: 2026-01-11
   honors CPU allowance when resuming.
 - A2.1 Access Guard coverage: assistant CLI now gates network runs; todo tickets
   a2-1/a2-2/a2-3 pass.
+- A3.1/A3.2: resume now honors error_policy for retries/GPU overload; workflow events always
+  written with per-run human logs, and hub job events write a human log.
 - Desktop logs noted prior failures: per-file transcribe output path missing dirs,
   and run_chappie_continue using stale venv path `/home/christoph/Dokumente/chappie/.venv/bin/python`.
 
@@ -132,6 +134,8 @@ Last updated: 2026-01-11
 - [x] A2.1: Access Guard coverage for fetch/pipeline/hub/qb-cli.
 - [x] A2.2: AG-CA enforcement for hub + cert lifecycle checks.
 - [x] A2.3: Network policy profiles + CLI allowlist UI.
+- [x] A3.1: Fatal-error policy (retry/backoff + GPU overload) wired for resume runs.
+- [x] A3.2: Human/event logs consistent across pipeline/workflow/hub.
 - [x] A2.4: Add Access Guard + NetworkPolicy to `chappie_core/model_manager.py` downloads
   (align `download_model` signature with `scripts/run_chappie.py` usage).
 - [x] A2.4: Add Access Guard + NetworkPolicy to `scripts/mistral_download.py`.
