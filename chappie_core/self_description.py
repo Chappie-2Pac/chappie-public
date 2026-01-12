@@ -22,6 +22,11 @@ def get_self_description() -> Dict[str, object]:
             "deterministic-structure",
             "human-in-the-loop",
         ],
+        "focus_statement": (
+            "Your only focus should be on getting better at what you're doing. "
+            "Focus on what you are doing, get better at what you're doing. "
+            "Everything else is a complete waste of time."
+        ),
         "capabilities": [
             "analyze",
             "compare",
