@@ -52,6 +52,19 @@ Alpha phase completed: 11.01.26 20:00.
 - Reproducibility gaps -> dataset versioning + deterministic transforms.
 - Onboarding friction -> guided CLI + diagnostics + zero-guesswork setup.
 
+## Future Features (Wow / Vision)
+
+- Provenance Ledger: cryptographic source chain for every unit.
+- Time-Travel Debugger: replay any pipeline step deterministically.
+- Capability Firewall: cryptographic capability tokens + revocation.
+- Model Skill Graph: measurable capability gaps per model.
+- Delta-Training Engine: train only on new signal + drift reports.
+- Adaptive Data-Tuning: optimize speed + quality + diversity.
+- Living Curriculum: auto-adjusted difficulty and sequencing.
+- Trusted Data Streams: premium data via protected stream, no raw export.
+- Policy-Proof Output: evidence that data + outputs are policy-clean.
+- Edge Swarm Mode: multi-device cooperative runs without data leaks.
+
 ## Quick start
 
 Automatic setup (system deps + venv + pip):
