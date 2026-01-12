@@ -138,6 +138,11 @@
 - D7 Global Trust Service: Registry, Revocation, Audit, Abuse-Response.
 - D8 Compliance/Red-Team: Bypass-Tests (offline, tampered, replay, token theft).
 
+### Phase C+ (Hub Console + Marketplace)
+- C4 Hub Web Console: Device Fleet, Run Control, Policy Center, Audit Logs.
+- C5 Hub API: Templates, Run Scheduler, Dataset/Model Registry Endpoints.
+- C6 Plugin Marketplace: signed modules + policy packs + capability manifests.
+
 ## Plan nach Ordnerstruktur
 
 ### chappie_core/
