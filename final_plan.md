@@ -13,6 +13,8 @@
 - ASCII-First fuer Texte.
 - Tests muessen nach relevanten Aenderungen laufen.
 - Frontend-LLM bleibt deaktiviert, bis explizit anders entschieden.
+- Keine militaerische Nutzung: Durch Design/Policy strikt verhindern (Offizielle Builds + Services erzwingen).
+- Lizenzmodell muss Non-Military erzwingen; OSI-Open-Source ist damit nicht kompatibel.
 
 ## Known blockers (current)
 - No active blockers. GPU tests can fail if a pipeline is already using the GPU.
@@ -50,6 +52,7 @@
 - Plugin-System fuer neue Module/Builder (n8n-aehnliches Ecosystem).
 - Hybrid-Layer: deterministisch + LLM (gated, GPU-aware).
 - Deploy-Assistent fuer modulare Builds + schlanke Forks.
+- Phase D: Trust/Governance Layer fuer Non-Military Enforcement (siehe Phase D unten).
 
 ## Zielbild (Wettbewerb)
 - Gegen n8n: GPU-first, Offline/Edge, deterministische Layer, Datenpipeline + Training in einem Tool.
@@ -124,6 +127,17 @@
 - C2 Hybrid-Layer (deterministisch + LLM, gated + GPU-aware).
 - C3 Deploy-Assistent fuer modulare Builds/Forks.
 
+### Phase D (Governance + Trust, Non-Military Enforcement)
+- D1 Policy-Matrix: verbotene Nutzungen + Capabilities + klare Deny-Gruende.
+- D2 Lizenz + Terms: Non-Military, non-OSI; offizielle Builds nur mit Zustimmung.
+- D3 Signed Builds + Attestation: Signaturen pruefen, Tamper blocken.
+- D4 Capability-Tokens: High-Risk Features nur mit Server-Token (kurzlebig, revocable).
+- D5 Premium-Daten/Weights: keine Rohdaten-Ausgabe; nur serverseitiges Training/Streaming mit
+  per-Run Keys + Watermarking + Export-Block.
+- D6 Anti-Exfil: Rate-Limits, Export-Guards, no-raw-dataset, per-run audit logs.
+- D7 Global Trust Service: Registry, Revocation, Audit, Abuse-Response.
+- D8 Compliance/Red-Team: Bypass-Tests (offline, tampered, replay, token theft).
+
 ## Plan nach Ordnerstruktur
 
 ### chappie_core/
@@ -160,6 +174,7 @@
   (done: `scan.py` root/output parameterized via args/env).
 - LLM-HTTP Zugriffe nur explizit + Access Guard/Policy Logs.
 - Outputs/Schema stabil halten (teaching_units, training_ready_units).
+- Premium-Data-Export blocken (Phase D): Rohdaten nur via Trust-Service, keine lokalen Dumps.
 
 ### scripts/
 - Test-Suite erweitern (Auswahl + Quick + Full + Pipeline).
