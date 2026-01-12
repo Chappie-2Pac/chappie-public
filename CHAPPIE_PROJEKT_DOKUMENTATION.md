@@ -11,6 +11,15 @@ kein Agent und trifft keine Entscheidungen mit externer Wirkung.
 - Reflexive Wissensspeicherung
 - Transparente, nachvollziehbare Entscheidungen
 
+## Chappie 10/10 Manifest (Vision)
+- Deterministisch per Default, hybrid nur explizit und auditiert.
+- Provenance-first: jede Einheit kennt Quelle, Lizenz, Transformationskette, Quality.
+- Messbare Verbesserungen: A/B-Eval, Coverage-Reports, Regression-Alarme.
+- Edge-first Performance: Auto-Tuning pro GPU (Desktop bis Jetson).
+- Trust-by-design: Capability-Gates, signed Builds, Non-Military Enforcement.
+- Modulare Deploys: nur die benoetigten Module ausliefern.
+- Community-Flywheel: opt-in, rights-clean Contributions.
+
 ## Nicht-Ziele
 - Keine Autonomie oder Selbstmodifikation
 - Kein eigenstaendiges Handeln
@@ -115,6 +124,14 @@ Playbook: `CURATION_PLAYBOOK.md`.
 Status: `1.0-alpha`
 Fokus: stabiler Core, saubere Memory-Architektur, klare Constraints.
 Frontend-LLM ist aktuell deaktiviert (Policy), deterministisches LLM-Interface bleibt aktiv.
+
+## Schwaechen -> Staerken (gezielte Upgrades)
+- Komplexitaet -> Presets, sichere Defaults, Single-Command Runs.
+- Datenrechte-Risiko -> Provenance + Consent + auditierbare Manifeste.
+- Missbrauchspotenzial -> Trust-Service + Capability-Tokens + Non-Military Gates.
+- Hardware-Varianz -> Benchmark + Auto-Tuning pro Schritt.
+- Reproduzierbarkeit -> Dataset-Versionierung + deterministische Transformationsschritte.
+- Onboarding-Reibung -> Guided CLI + Diagnostics + klare Setup-Pfade.
 
 ## Namenskonventionen
 - Python: `snake_case` fuer Funktionen/Variablen

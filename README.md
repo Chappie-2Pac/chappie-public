@@ -33,6 +33,25 @@ Alpha phase completed: 11.01.26 20:00.
 - Layered architecture: new capabilities are added as modules and UI layers.
 - Security gates: Access Guard + AG-CA + network policy + module integrity.
 
+## Chappie 10/10 Manifest (Vision)
+
+- Deterministic by default, hybrid only when explicitly enabled and audited.
+- Provenance-first datasets: every unit knows source, license, transforms, and quality.
+- Measurable improvements: built-in A/B eval, coverage reports, and regression alarms.
+- Edge-first performance: auto-tuned pipelines for any GPU class (desktop to Jetson).
+- Trust-by-design: capability gating, signed builds, and strict non-military enforcement.
+- Modular deployments: ship only the modules a use case needs, nothing else.
+- Community flywheel: opt-in, rights-clean contributions that upgrade the whole stack.
+
+## Weaknesses -> Strengths (Targeted Upgrades)
+
+- Complexity -> preset builders, safe defaults, and single-command pipelines.
+- Data rights risk -> provenance, consent workflows, and audit-ready manifests.
+- Misuse potential -> trust service, capability tokens, and non-military enforcement.
+- Hardware variance -> automated benchmarking + per-step auto-tuning.
+- Reproducibility gaps -> dataset versioning + deterministic transforms.
+- Onboarding friction -> guided CLI + diagnostics + zero-guesswork setup.
+
 ## Quick start
 
 Automatic setup (system deps + venv + pip):
