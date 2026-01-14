@@ -201,6 +201,7 @@ class PipelineSpec:
     training_model_id: Optional[str] = None
     training_dataset: Optional[str] = None
     training_output_dir: Optional[Path] = None
+    training_allow_download: bool = False
     lite_mode: bool = False
     manifest_enabled: bool = True
     manifest_hash_limit_bytes: int = 5 * 1024 * 1024
@@ -2782,6 +2783,12 @@ class DataCurationPipeline:
             script = plan.script_path
             args = plan.args
             self.stats["training_engine"] = plan.engine
+
+        if self.spec.training_allow_download and script and script.name in {
+            "train_unsloth.py",
+            "train_transformers.py",
+        }:
+            args.append("--allow-download")
 
         if self.spec.allow_cpu:
             args.append("--allow-cpu")

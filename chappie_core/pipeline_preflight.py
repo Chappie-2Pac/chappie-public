@@ -94,7 +94,26 @@ class PipelinePreflight:
         if plan.features.get("teach"):
             self._check_teach_llm(report)
 
+        if self._should_check_training(plan):
+            self._check_training(plan, report, defaults)
+
         return report
+
+    def _should_check_training(self, plan: PipelinePlan) -> bool:
+        args = list(plan.args or [])
+        for flag in (
+            "--pipeline-train-stub",
+            "--pipeline-train-real",
+            "--pipeline-train-engine",
+            "--pipeline-train-script",
+            "--pipeline-train-model-id",
+            "--pipeline-train-allow-download",
+            "--pipeline-train-dataset",
+            "--pipeline-train-output-dir",
+        ):
+            if flag in args:
+                return True
+        return plan.mode == "full"
 
     @staticmethod
     def _has_flag(args: List[str], flag: str) -> bool:
@@ -127,6 +146,73 @@ class PipelinePreflight:
         if bool(defaults.get("train_stub", False)):
             return "stub"
         return str(defaults.get("train_engine", "auto") or "auto").strip().lower()
+
+    def _check_training(
+        self,
+        plan: PipelinePlan,
+        report: PreflightReport,
+        defaults: Dict[str, Any],
+    ) -> None:
+        engine_name = self._resolve_training_engine(plan, defaults)
+        args = list(plan.args or [])
+        allow_download = self._has_flag(args, "--pipeline-train-allow-download")
+        model_id = self._arg_value(args, "--pipeline-train-model-id")
+
+        if engine_name == "script":
+            report.add("ok", "train.engine", "Training uses custom script.")
+            return
+
+        if engine_name == "stub":
+            report.add(
+                "warn",
+                "train.stub",
+                "Training is set to stub (no weights produced).",
+                "Use --pipeline-train-real or --pipeline-train-engine unsloth/transformers.",
+            )
+            return
+
+        engine = resolve_engine(engine_name)
+        if not engine.available():
+            report.add(
+                "error",
+                "train.engine_missing",
+                f"Training engine '{engine.name}' script missing.",
+                "Check scripts/ or set --pipeline-train-script.",
+            )
+            return
+
+        required_modules: List[str] = []
+        if engine.name == "unsloth":
+            required_modules = ["unsloth", "datasets", "trl", "transformers", "torch"]
+        elif engine.name == "transformers":
+            required_modules = ["transformers", "datasets", "torch"]
+
+        missing = [mod for mod in required_modules if not self._module_checker(mod)]
+        if missing:
+            report.add(
+                "error",
+                "train.deps",
+                f"Training dependencies missing: {', '.join(missing)}",
+                "Install the required packages in the active venv.",
+            )
+
+        if engine.name in {"unsloth", "transformers"}:
+            if model_id:
+                model_path = Path(model_id).expanduser()
+                if not model_path.exists() and not allow_download:
+                    report.add(
+                        "error",
+                        "train.model_source",
+                        "Training model is not local and downloads are disabled.",
+                        "Use a local model path or pass --pipeline-train-allow-download.",
+                    )
+            elif not allow_download:
+                report.add(
+                    "error",
+                    "train.model_source",
+                    "Training model not set; default would download from the internet.",
+                    "Set --pipeline-train-model-id to a local path or allow downloads.",
+                )
 
     def _jetson_gpu_reasons(self, plan: PipelinePlan, defaults: Dict[str, Any]) -> List[str]:
         reasons: List[str] = []

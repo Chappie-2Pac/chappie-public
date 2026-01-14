@@ -111,6 +111,7 @@ PIPELINE_DEFAULTS: Dict[str, Any] = {
     "eval_max_records": None,
     "train_stub": False,
     "train_engine": "auto",
+    "train_allow_download": False,
     "teach_llm": False,
     "teach_llm_thinking_mode": "fast",
     "teach_llm_boost_mode": "auto",

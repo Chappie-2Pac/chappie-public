@@ -6,6 +6,10 @@
 - Reflexives Wissen speichern, transparent und nachvollziehbar.
 - Benutzerfreundlich fuer Mensch und LLM, ohne Autonomie.
 - Chappie als Chat/LLM-Booster ("Exo-Skelett") fuer schwache und starke LLMs.
+- 1:1 Texttreue aus PDF/Video/Web (kein Stille-Post-Effekt).
+- Audit-ready Reports pro Run (Quality/Coverage/Eval).
+- Training nachvollziehbar, vergleichbar, versioniert.
+- Offline/Edge ist first-class, nicht second-class.
 
 ## Constraints
 - Keine Autonomie, keine externen Aktionen ohne User.
@@ -15,6 +19,7 @@
 - Frontend-LLM bleibt deaktiviert, bis explizit anders entschieden.
 - Keine militaerische Nutzung: Durch Design/Policy strikt verhindern (Offizielle Builds + Services erzwingen).
 - Lizenzmodell muss Non-Military erzwingen; OSI-Open-Source ist damit nicht kompatibel.
+- Keine stillen Modell-Downloads: Training nur mit lokalen Modellen oder explizitem Download-Flag.
 
 ## Known blockers (current)
 - No active blockers. GPU tests can fail if a pipeline is already using the GPU.
@@ -57,6 +62,12 @@
 ## Zielbild (Wettbewerb)
 - Gegen n8n: GPU-first, Offline/Edge, deterministische Layer, Datenpipeline + Training in einem Tool.
 - Gegen Unsloth/NeMo: Orchestrator obendrueber (End-to-End statt nur Training).
+
+## Proof Commitments (Manifest + Blueprint)
+- Deterministische Pipeline-Checks mit klaren Run-Manifests.
+- Golden Datasets + Reference Models fuer messbare Verbesserungen.
+- A/B Evaluation + Regression-Alarm als Standard.
+- Model Cards aus Provenance + Quality + Eval.
 
 ## Execution Backlog (sequenced, vorrausschauend)
 
@@ -124,7 +135,8 @@
 - B4 Dataset-Lineage + Versionierung (Input -> Units -> Train -> Deploy).
   - B4.1 Dataset Explorer: Coverage/Quality Reports + Quellen-Tracking.
   - B4.2 Lineage Diff Viewer: Run A vs B (was hat sich geaendert, warum besser/schlechter).
-  - B4.3 Provenance Chain: Hashes von Quelle -> Unit -> Train (Basis, nicht crypto).
+  - B4.3 Provenance Chain: Hashes von Quelle -> Unit -> Train (Basis, nicht crypto; audit-ready).
+  - B4.4 Audit Bundle: Quality/Coverage/Eval pro Run als Report-Paket.
 - B5 Run Templates: One-click Presets fuer klare Use-Cases (Support/Training/Audit).
 
 ### Phase C (Post-Beta)
@@ -144,6 +156,7 @@
   - Jetson-first Presets: Edge-Runs mit klarem Qualitaetsbudget.
 - C4 Observability+: Shadow Runs + Time-Travel Debugger (Run reproduzierbar zurueckspulen).
   - Deterministic Test Harness: Gold-Tests pro Pipeline-Step.
+  - Fidelity Test Suite: Golden PDFs/Videos/Web als 1:1 Texttreue-Checks.
   - Pipeline Dry-Run: Kosten/Time-Estimate vor Ausfuehrung.
 - C5 Data Quality + Rights
   - Active curation loop: Eval-Failures -> neue Daten/Filter.
@@ -200,6 +213,12 @@
 - F12 Offline Mode mit Signed Provenance (verifizierbar, aber ohne Trust-Server nur eingeschraenkt).
 
 ## Plan nach Ordnerstruktur
+Hinweis: Detaillierte Ordner-Plaene je Phase liegen in:
+- plans/phase_b.md
+- plans/phase_c.md
+- plans/phase_d.md
+- plans/phase_e.md
+- plans/phase_f.md
 
 ### chappie_core/
 - Run-Defaults: `workflow_defaults` + `pipeline_defaults` weiter ausbauen.
@@ -299,12 +318,15 @@ Erledigt:
 - Phase B3: Hub client + device pairing + trust updates (multi-device).
 
 Offen (naechste Schritte):
-1) Fast-Transcribe Pre-Extract stabilisieren: ffprobe Audio-Check + ffmpeg Fallback ohne HWAccel,
-   Fehlergruende in preextract-Stats und Auto-Deny bei echten Non-Audio Files.
-2) PDF-Extraction resilient machen: bei kaputten PDFs (ToUnicode/FontBBox/Stroke-Color)
-   auf pdftotext oder OCR fallback, inkl. per-file Error-Tracking/Report.
-3) faster-whisper batch_size sauber handhaben: Support einmalig pruefen (Signature/Version),
-   batch_size nur senden wenn unterstuetzt, Auto-Tune entsprechend anpassen oder Version pinnen.
+1) ~~Fast-Transcribe Pre-Extract stabilisieren: ffprobe Audio-Check + ffmpeg Fallback ohne HWAccel,
+   Fehlergruende in preextract-Stats und Auto-Deny bei echten Non-Audio Files.~~
+   (done: ffprobe check + error stats + auto-deny non-audio)
+2) ~~PDF-Extraction resilient machen: bei kaputten PDFs (ToUnicode/FontBBox/Stroke-Color)
+   auf pdftotext oder OCR fallback, inkl. per-file Error-Tracking/Report.~~
+   (done: pdfminer -> pdftotext -> ocrmypdf + extract_errors.jsonl)
+3) ~~faster-whisper batch_size sauber handhaben: Support einmalig pruefen (Signature/Version),
+   batch_size nur senden wenn unterstuetzt, Auto-Tune entsprechend anpassen oder Version pinnen.~~
+   (done: support gating + tuner updates)
 4) B4 Dataset-Lineage + Versionierung starten.
 5) USB Deploy: deferred (GitHub install ok; local screen install geplant).
 

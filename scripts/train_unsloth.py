@@ -6,6 +6,7 @@ Parameterizable Unsloth training helper.
 from __future__ import annotations
 
 import argparse
+import inspect
 import sys
 from pathlib import Path
 
@@ -80,6 +81,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Allow CPU fallback when GPU is unavailable",
     )
+    parser.add_argument(
+        "--allow-download",
+        action="store_true",
+        help="Allow model downloads (default: require local model path).",
+    )
     return parser.parse_args()
 
 
@@ -114,6 +120,17 @@ def main() -> None:
         print(f"[Train] Missing dataset: {dataset_path}", file=sys.stderr)
         raise SystemExit(1)
 
+    model_id = args.model_id
+    model_path = Path(model_id).expanduser()
+    if model_path.exists():
+        model_id = str(model_path)
+    elif not args.allow_download:
+        print(
+            "[Train] Model not found locally. Provide a local path or pass --allow-download.",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
+
     try:
         import torch
         from datasets import load_dataset
@@ -139,12 +156,24 @@ def main() -> None:
             file=sys.stderr,
         )
 
-    model, tokenizer = FastLanguageModel.from_pretrained(
-        model_name=args.model_id,
-        max_seq_length=args.max_seq_length,
-        load_in_4bit=args.load_in_4bit,
-        dtype=None,
-    )
+    kwargs = {
+        "model_name": model_id,
+        "max_seq_length": args.max_seq_length,
+        "load_in_4bit": args.load_in_4bit,
+        "dtype": None,
+    }
+    if not args.allow_download:
+        try:
+            signature = inspect.signature(FastLanguageModel.from_pretrained)
+            params = signature.parameters
+            supports_kwargs = any(
+                param.kind == inspect.Parameter.VAR_KEYWORD for param in params.values()
+            )
+            if supports_kwargs or "local_files_only" in params:
+                kwargs["local_files_only"] = True
+        except (TypeError, ValueError):
+            pass
+    model, tokenizer = FastLanguageModel.from_pretrained(**kwargs)
 
     model = FastLanguageModel.get_peft_model(
         model,

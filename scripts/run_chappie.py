@@ -2069,6 +2069,11 @@ def parse_args() -> argparse.Namespace:
         help="Output directory for trained model",
     )
     pipeline.add_argument(
+        "--pipeline-train-allow-download",
+        action="store_true",
+        help="Allow training model downloads (default: local files only)",
+    )
+    pipeline.add_argument(
         "--pipeline-train-arg",
         action="append",
         help="Extra training script arg (repeatable, e.g. --pipeline-train-arg --max-seq-length=1024)",
@@ -3096,6 +3101,9 @@ def _apply_pipeline_defaults(
             args.pipeline_train_stub = bool(defaults.get("train_stub", False))
         elif not args.pipeline_train_stub:
             args.pipeline_train_stub = bool(defaults.get("train_stub", False))
+    if force or not args.pipeline_train_allow_download:
+        if defaults.get("train_allow_download", False):
+            args.pipeline_train_allow_download = True
 
     if force:
         args.pipeline_teach_llm = bool(defaults.get("teach_llm", False))
@@ -3578,6 +3586,7 @@ def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) ->
             f"max_records={_format_optional_int(args.pipeline_eval_max_records)}"
         )
         lines.append(f"- Train Stub: {_flag(bool(args.pipeline_train_stub))}")
+        lines.append(f"- Train Allow Download: {_flag(bool(args.pipeline_train_allow_download))}")
         if args.pipeline_train_engine:
             lines.append(f"- Train Engine: {args.pipeline_train_engine}")
         lines.append(
@@ -3682,6 +3691,7 @@ def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) ->
             f"max_records={_format_optional_int(args.pipeline_eval_max_records)}"
         )
         lines.append(f"- Train stub: {_flag(bool(args.pipeline_train_stub))}")
+        lines.append(f"- Train allow download: {_flag(bool(args.pipeline_train_allow_download))}")
         if args.pipeline_train_engine:
             lines.append(f"- Train engine: {args.pipeline_train_engine}")
         lines.append(
@@ -4845,6 +4855,7 @@ def _run_llm_pipeline(
     spec.training_dataset = args.pipeline_train_dataset
     if args.pipeline_train_output_dir:
         spec.training_output_dir = Path(args.pipeline_train_output_dir)
+    spec.training_allow_download = bool(args.pipeline_train_allow_download)
     if args.pipeline_train_arg:
         spec.training_extra_args = list(args.pipeline_train_arg)
     if args.pipeline_train_engine and not args.pipeline_train_stub and not args.pipeline_train_real:
