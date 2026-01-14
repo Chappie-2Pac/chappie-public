@@ -2185,19 +2185,24 @@ def main() -> None:
                         if tess_lang and tess_lang not in ocr_lang.split("+"):
                             ocr_lang = f"{tess_lang}+{ocr_lang}"
                         ocr_args = ["--deskew", "--rotate-pages", "--clean-final"]
+                        if shutil.which("unpaper") is None:
+                            ocr_args = ["--deskew", "--rotate-pages"]
                         if args.ocr_engine == "easyocr":
                             ocr_text = ocr_pdf_easyocr(
                                 path, args.ocr_lang, use_gpu=args.device != "cpu"
                             )
-                            if ocr_text and len(ocr_text) >= native_len:
+                            if ocr_text and (ocr_policy == "force" or len(ocr_text) >= native_len):
                                 text = ocr_text
                                 entry_type = "ocr_pdf_easyocr"
                                 engine = "easyocr"
                         else:
                             ocr_text, ocr_skipped = ocr_pdf_tesseract(
-                                path, ocr_lang, extra_args=ocr_args
+                                path,
+                                ocr_lang,
+                                force_ocr=(ocr_policy == "force"),
+                                extra_args=ocr_args,
                             )
-                            if ocr_text and len(ocr_text) >= native_len:
+                            if ocr_text and (ocr_policy == "force" or len(ocr_text) >= native_len):
                                 text = ocr_text
                                 entry_type = "ocr_pdf"
                                 engine = "tesseract"

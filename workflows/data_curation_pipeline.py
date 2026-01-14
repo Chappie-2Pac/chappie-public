@@ -2859,7 +2859,7 @@ class DataCurationPipeline:
             self.spec.transcribe_subtitle_policy = subtitle_policy
         ocr_policy = (self.spec.transcribe_ocr_policy or "").strip().lower()
         if not ocr_policy:
-            ocr_policy = "fallback" if preset == "max-accuracy" else "heuristic"
+            ocr_policy = "force" if preset == "max-accuracy" else "heuristic"
             self.spec.transcribe_ocr_policy = ocr_policy
         self.spec.fast_transcribe_enabled = False
         self.spec.transcribe_auto_tune = False
