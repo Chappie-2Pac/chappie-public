@@ -74,6 +74,7 @@ Alpha phase completed: 11.01.26 20:00.
 - Dataset/Model Explorer: lineage, provenance, coverage, eval comparison.
 - Compliance Export: one-click trust report (PDF/JSON).
 - Run Templates: one-click presets for support/training/audit.
+- Ecosystem: verified datasets, shared templates, bounties/leaderboards, clear editions.
 
 ## Quick start
 
