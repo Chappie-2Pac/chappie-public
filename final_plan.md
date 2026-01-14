@@ -105,6 +105,7 @@
     (done: Jetson preflight now includes training engines + GPU gate)
   - ~~A6.2 Benchmark + Auto-Tuning pro Pipeline-Step.~~
     (done: per-step benchmark overrides wired via BenchmarkRunner)
+  - A6.3 Jetson Voice I/O: STT + TTS, Audio-Device Setup (USB Soundkarte), Smoke Tests.
 - A7 UI/UX
   - ~~A7.1 Startmenue als Hauptmenue (shortcuts aus Help integrieren).~~
     (done: `menu/menue` zeigt Start-Prompt + Quick Actions wie beim Start)
@@ -135,27 +136,32 @@
   - Adaptive Data-Tuning: Qualitaet/Coverage/Diversity statt nur Speed.
   - Delta-Training Engine: nur auf Daten-Deltas trainieren + Drift-Reports.
   - Living Curriculum: Curriculum passt sich an Zielniveau/Lernerfolg an.
-  - Model Skill Graph: Sicht auf Staerken/Luecken pro Modell.
+  - Model Skill Graph: Sicht auf Staerken/Luecken pro Modell (Skill-Gap Map).
 - C3 Deploy-Assistent fuer modulare Builds/Forks.
   - Swarm Orchestrator: Tasks ueber mehrere GPUs/Jetsons verteilen.
   - Edge Swarm Mode: deterministische Verteilung ohne Datenleaks.
   - Elastic Pipeline: Auto-Scale je Step + Queue-Manager + Cold-Start Cache.
+  - Jetson-first Presets: Edge-Runs mit klarem Qualitaetsbudget.
 - C4 Observability+: Shadow Runs + Time-Travel Debugger (Run reproduzierbar zurueckspulen).
   - Deterministic Test Harness: Gold-Tests pro Pipeline-Step.
   - Pipeline Dry-Run: Kosten/Time-Estimate vor Ausfuehrung.
 - C5 Data Quality + Rights
   - Active curation loop: Eval-Failures -> neue Daten/Filter.
-  - Rights-aware ingestion: Lizenz-Classifier + Provenance-Score Gate.
+  - Rights-aware ingestion: Lizenz-Classifier + Provenance-Score Gate + PII/Risk Scan.
   - Teaching-Unit Style Lint: Struktur/Citations/Quality Thresholds.
   - Dataset Mix Optimizer: Coverage/Overlap/Diversity fuer Sampling.
   - Curriculum Diffs: was neu ist, was besser wird.
+  - Synthetic Data Lab (gated; Phase F tokens): kontrollierte Synthetic-Unit Erzeugung.
 - C6 Memory + Reasoning
   - Episodic vs Semantic Memory, Verdichtung mit Provenance.
   - Memory Budgets + Decay, Contradiction Tracker statt Ueberschreiben.
-  - Evidence Scoring + Step-aware Retrieval + Focus Manager.
+  - Evidence Scoring + Metacognition (confidence + evidence + unknowns).
+  - Step-aware Retrieval + Focus Manager + Memory Routing.
   - Curated Memory Views + Intuition Checks (rule-based Warnungen).
+  - Symbiosen: Pipeline -> Memory, Memory -> Pipeline, Eval -> Auto-Tuning, Access Guard -> Reasoning.
 - C7 Experiment + Eval
   - Experiment Manager: A/B/C Runs + Regression-Alarm.
+  - A/B Evaluation Engine + Report Templates als Standard.
   - Model Card Builder: automatisch aus Provenance/Eval/Quality.
 
 ### Phase D (Hub Console + Ops + Marketplace)
@@ -163,6 +169,7 @@
 - D2 Policy Center + Audit Log: Access Guard Entscheidungen, Cap-Tokens, Revocations, Pipeline-Events.
 - D3 Dataset/Model Explorer UI: Lineage/Provenance, Coverage/Quality, Model Cards, Eval-Vergleich.
 - D4 Hub API: Templates, Run Scheduler, Dataset/Model Registry Endpoints, Compliance Export (PDF/JSON).
+- D4.1 One-click Trust Report: Provenance + Quality + Eval als PDF/JSON.
 - D5 Plugin Marketplace: signed modules + policy packs + capability manifests.
 - D6 Security-First Hub: explizit aktivierbar, default localhost/VPN, Role-Based Access.
 
@@ -172,8 +179,12 @@
 - E3 Data/Model Bounties + Leaderboard: messbare Verbesserungen + Benchmarks.
 - E4 Enterprise Packs: Compliance Checklists + Policy-Controlled Sharing.
 - E5 Editions: Chappie Lite/Pro/Edge + Trusted Data Streams (token-gated).
+- E6 Golden Datasets + Reference Models: 1-2 oeffentliche Showcases.
+- E7 Revenue Paths: B2B Service, Managed Deployments, Specialized Workflows, Training/Consulting,
+  Premium-Trainingssets im Abo.
 
 ### Phase F (Governance + Trust, Non-Military Enforcement)
+- F0 Decisions: Lizenzmodell, Trust-Service Scope, Daten-Delivery (Streaming vs Dump).
 - F1 Policy-Matrix: verbotene Nutzungen + Capabilities + klare Deny-Gruende.
 - F2 Lizenz + Terms: Non-Military, non-OSI; offizielle Builds nur mit Zustimmung.
 - F3 Signed Builds + Attestation: Signaturen pruefen, Tamper blocken.
@@ -185,6 +196,8 @@
 - F8 Compliance/Red-Team: Bypass-Tests (offline, tampered, replay, token theft).
 - F9 Policy-Proof Output: Nachweisbare Policy-Konformitaet pro Output.
 - F10 Provenance Ledger (crypto): kryptografische Herkunftskette pro Teaching-Unit.
+- F11 Signed Outputs + Tamper-Evident Logs: Reports/Model Cards signieren.
+- F12 Offline Mode mit Signed Provenance (verifizierbar, aber ohne Trust-Server nur eingeschraenkt).
 
 ## Plan nach Ordnerstruktur
 

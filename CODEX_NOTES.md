@@ -6,7 +6,8 @@ Last updated: 2026-01-11
 ## Scope read
 - Top-level docs: `README.md`, `CHAPPIE_LOGIC.md`, `CHAPPIE_EXECUTION_CONTRACT.md`,
   `BENUTZER_DOKUMENTATION.md`, `ENTWICKLER_DOKUMENTATION.md`, `CHAPPIE_PROJEKT_DOKUMENTATION.md`,
-  `CURATION_PLAYBOOK.md`, `final_plan.md`, `LEARN_BOOK.md`, `LEARN_NOTICES.md`,
+  `CURATION_PLAYBOOK.md`, `final_plan.md`, `CHAPPIE_10_10_MANIFEST.md`,
+  `CHAPPIE_DOMINANCE_BLUEPRINT.md`, `LEARN_BOOK.md`, `LEARN_NOTICES.md`,
   `CONTEXT_CAPSULE.md`, `STATUS_AUDIT.md`, `HANDOFF_CODEX.md`.
 - Core code: `chappie_core/*` (access guard, network policy, pipeline, recovery, hub, KB).
 - Interfaces: `interfaces/*` (CLI, assistant wizard, LLM interfaces, tools, UI layers, help).

@@ -19,6 +19,8 @@ kein Agent und trifft keine Entscheidungen mit externer Wirkung.
 - Trust-by-design: Capability-Gates, signed Builds, Non-Military Enforcement.
 - Modulare Deploys: nur die benoetigten Module ausliefern.
 - Community-Flywheel: opt-in, rights-clean Contributions.
+Volltext: `CHAPPIE_10_10_MANIFEST.md`
+Strategie: `CHAPPIE_DOMINANCE_BLUEPRINT.md`
 
 ## Nicht-Ziele
 - Keine Autonomie oder Selbstmodifikation

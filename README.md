@@ -42,6 +42,12 @@ Alpha phase completed: 11.01.26 20:00.
 - Trust-by-design: capability gating, signed builds, and strict non-military enforcement.
 - Modular deployments: ship only the modules a use case needs, nothing else.
 - Community flywheel: opt-in, rights-clean contributions that upgrade the whole stack.
+- Full manifesto: `CHAPPIE_10_10_MANIFEST.md`.
+
+## Chappie Dominance Blueprint (Strategy)
+
+- Core differentiation, flywheel, revenue engine, and infrastructure roadmap.
+- Full blueprint: `CHAPPIE_DOMINANCE_BLUEPRINT.md`.
 
 ## Weaknesses -> Strengths (Targeted Upgrades)
 
@@ -64,6 +70,10 @@ Alpha phase completed: 11.01.26 20:00.
 - Trusted Data Streams: premium data via protected stream, no raw export.
 - Policy-Proof Output: evidence that data + outputs are policy-clean.
 - Edge Swarm Mode: multi-device cooperative runs without data leaks.
+- Hub Console: live dashboard, run control, policy center, audit logs.
+- Dataset/Model Explorer: lineage, provenance, coverage, eval comparison.
+- Compliance Export: one-click trust report (PDF/JSON).
+- Run Templates: one-click presets for support/training/audit.
 
 ## Quick start
 
@@ -102,6 +112,8 @@ In CLI, type `start` for the Windows-style start menu.
 - BENUTZER_DOKUMENTATION.md: user-facing guide
 - ENTWICKLER_DOKUMENTATION.md: developer internals
 - final_plan.md: roadmap + phases
+- CHAPPIE_10_10_MANIFEST.md: full manifest (vision)
+- CHAPPIE_DOMINANCE_BLUEPRINT.md: strategy blueprint
 - Anmerkungen_des_Benutzers-erst-READ_ME.md-lesen.md: user priorities
 - CONTEXT_CAPSULE.md / STATUS_AUDIT.md: onboarding snapshot + audit status
 
