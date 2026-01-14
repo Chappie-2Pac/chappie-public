@@ -50,6 +50,7 @@ from chappie_core.transcribe_tuner import (
     detect_gpu_memory_gb,
     recommend_faster_whisper_settings,
 )
+from chappie_core.transcribe_utils import faster_whisper_supports_batch_size
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -2194,6 +2195,11 @@ class DataCurationPipeline:
         output_path = self._extracted_output_file()
         output_mode = self._resolve_jsonl_output_mode(input_path)
         args = ["--input", str(input_path), "--output", str(output_path)]
+        error_report = self.workspace / "extract_errors.jsonl"
+        args.extend(["--error-report", str(error_report)])
+        self.outputs["extract_errors"] = str(error_report)
+        if self.spec.transcribe_ocr_lang:
+            args.extend(["--ocr-lang", self.spec.transcribe_ocr_lang])
         if output_mode == "per-file":
             output_dir = self._extracted_output_dir()
             args.extend(["--output-mode", "per-file", "--output-dir", str(output_dir)])
@@ -2599,8 +2605,15 @@ class DataCurationPipeline:
             if output_path is None:
                 output_path = Path(self.outputs.get("extracted_text", str(count_path)))
             count_path = output_path
+        stats = self.stats.setdefault("extract", {})
         if count_path and count_path.exists():
-            self.stats["extract"] = {"records": self._count_jsonl(count_path)}
+            stats["records"] = self._count_jsonl(count_path)
+        error_path_value = self.outputs.get("extract_errors")
+        if error_path_value:
+            error_path = Path(error_path_value)
+            if error_path.exists():
+                stats["error_report"] = str(error_path)
+                stats["errors"] = self._count_jsonl(error_path)
 
     def _build_marker_path(self) -> Path:
         return self.workspace / "build.done"
@@ -2929,6 +2942,7 @@ class DataCurationPipeline:
             current_beam_size=self.spec.transcribe_faster_whisper_beam_size,
             current_cpu_threads=self.spec.transcribe_faster_whisper_cpu_threads,
             current_compute_type=(self.spec.transcribe_faster_whisper_compute_type or "").strip(),
+            supports_batch_size=faster_whisper_supports_batch_size(),
         )
         if not recommended:
             return {}
@@ -2954,6 +2968,7 @@ class DataCurationPipeline:
             current_beam_size=self.spec.fast_transcribe_beam_size,
             current_cpu_threads=0,
             current_compute_type=(self.spec.fast_transcribe_compute_type or "").strip(),
+            supports_batch_size=faster_whisper_supports_batch_size(),
         )
         if not recommended:
             return {}
@@ -3065,6 +3080,7 @@ class DataCurationPipeline:
             preextract_hwaccel=self.spec.fast_transcribe_preextract_hwaccel,
             preextract_keep=self.spec.fast_transcribe_preextract_keep,
             preextract_allow_fallback=self.spec.fast_transcribe_preextract_allow_fallback,
+            preextract_ffprobe_binary=self.spec.ffprobe_binary,
             skip_existing=self.spec.resume,
         )
         target = output_dir if output_dir else output_path

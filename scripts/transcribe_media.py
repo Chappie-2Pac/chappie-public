@@ -804,6 +804,9 @@ class Transcriber:
         self._impl = None
         self._fw_arg_warning_printed = False
         self._resolved_fw_compute_type: Optional[str] = None
+        self._fw_allowed_args: Optional[set[str]] = None
+        self._fw_supports_batch_size: Optional[bool] = None
+        self._fw_supports_kwargs = False
 
     def transcribe(self, audio_path: Path) -> str:
         self._ensure_model()
@@ -873,6 +876,19 @@ class Transcriber:
                 compute_type=compute_type,
                 **kwargs,
             )
+            try:
+                signature = inspect.signature(self._model.transcribe)
+                params = signature.parameters
+                self._fw_supports_kwargs = any(
+                    param.kind == inspect.Parameter.VAR_KEYWORD for param in params.values()
+                )
+                if not self._fw_supports_kwargs:
+                    self._fw_allowed_args = set(params.keys())
+                self._fw_supports_batch_size = "batch_size" in params or self._fw_supports_kwargs
+            except (TypeError, ValueError):
+                self._fw_supports_batch_size = True
+                self._fw_allowed_args = None
+                self._fw_supports_kwargs = False
         elif engine == "whisper":
             import whisper
 
@@ -885,30 +901,34 @@ class Transcriber:
 
     def _transcribe_faster_whisper(self, audio_path: Path) -> str:
         kwargs: Dict[str, Any] = {"language": self.language}
-        if self.fw_batch_size > 0:
+        if self.fw_batch_size > 0 and self._fw_supports_batch_size is not False:
             kwargs["batch_size"] = self.fw_batch_size
+        elif self.fw_batch_size > 0 and self._fw_supports_batch_size is False:
+            if not self._fw_arg_warning_printed:
+                log_level = os.environ.get("CHAPPIE_LOG_LEVEL", "INFO").upper()
+                if log_level in {"DEBUG", "TRACE"}:
+                    print(
+                        "[Transcribe] faster-whisper batch_size unsupported; skipping.",
+                        file=sys.stderr,
+                    )
+                self._fw_arg_warning_printed = True
         if self.fw_beam_size > 0:
             kwargs["beam_size"] = self.fw_beam_size
         if self.fw_vad_filter:
             kwargs["vad_filter"] = True
-        try:
-            signature = inspect.signature(self._model.transcribe)
-            params = signature.parameters
-            if not any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
-                filtered = {key: value for key, value in kwargs.items() if key in params}
-                dropped = set(kwargs) - set(filtered)
-                if dropped and not self._fw_arg_warning_printed:
-                    log_level = os.environ.get("CHAPPIE_LOG_LEVEL", "INFO").upper()
-                    if log_level in {"DEBUG", "TRACE"}:
-                        dropped_list = ", ".join(sorted(dropped))
-                        print(
-                            f"[Transcribe] faster-whisper ignores unsupported args: {dropped_list}",
-                            file=sys.stderr,
-                        )
-                    self._fw_arg_warning_printed = True
-                kwargs = filtered
-        except (TypeError, ValueError):
-            pass
+        if self._fw_allowed_args is not None and not self._fw_supports_kwargs:
+            filtered = {key: value for key, value in kwargs.items() if key in self._fw_allowed_args}
+            dropped = set(kwargs) - set(filtered)
+            if dropped and not self._fw_arg_warning_printed:
+                log_level = os.environ.get("CHAPPIE_LOG_LEVEL", "INFO").upper()
+                if log_level in {"DEBUG", "TRACE"}:
+                    dropped_list = ", ".join(sorted(dropped))
+                    print(
+                        f"[Transcribe] faster-whisper ignores unsupported args: {dropped_list}",
+                        file=sys.stderr,
+                    )
+                self._fw_arg_warning_printed = True
+            kwargs = filtered
         segments, _ = self._model.transcribe(str(audio_path), **kwargs)
         parts = []
         for segment in segments:

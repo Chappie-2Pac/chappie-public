@@ -10,6 +10,9 @@ import hashlib
 import json
 import logging
 import re
+import shutil
+import subprocess
+import tempfile
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -51,10 +54,97 @@ def _suppress_pdfminer_warnings() -> None:
         logger.propagate = previous_propagate
 
 
-def extract_pdf(path: Path) -> Optional[str]:
+def _extract_pdf_pdfminer(path: Path) -> Optional[str]:
     from pdfminer.high_level import extract_text
     with _suppress_pdfminer_warnings():
         return extract_text(path)
+
+
+def _extract_pdf_pdftotext(path: Path) -> tuple[Optional[str], Optional[str]]:
+    binary = shutil.which("pdftotext")
+    if not binary:
+        return None, "pdftotext_not_available"
+    cmd = [binary, "-layout", "-enc", "UTF-8", str(path), "-"]
+    result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if result.returncode != 0:
+        error = result.stderr.strip() or "pdftotext_failed"
+        return None, error
+    text = result.stdout or ""
+    if not text.strip():
+        return None, "pdftotext_empty"
+    return text, None
+
+
+def _extract_pdf_ocr(path: Path, *, ocr_language: str) -> tuple[Optional[str], Optional[str]]:
+    binary = shutil.which("ocrmypdf")
+    if not binary:
+        return None, "ocrmypdf_not_available"
+    with tempfile.TemporaryDirectory() as tmpdir:
+        sidecar = Path(tmpdir) / "ocr.txt"
+        output_pdf = Path(tmpdir) / "ocr.pdf"
+        cmd = [binary, "--force-ocr", "--sidecar", str(sidecar)]
+        if ocr_language:
+            cmd.extend(["-l", ocr_language])
+        cmd.extend([str(path), str(output_pdf)])
+        result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if result.returncode != 0:
+            error = result.stderr.strip() or "ocrmypdf_failed"
+            return None, error
+        if not sidecar.exists():
+            return None, "ocr_sidecar_missing"
+        text = sidecar.read_text(errors="ignore")
+        if not text.strip():
+            return None, "ocr_empty"
+        return text, None
+
+
+def _error_entry(
+    path: Path,
+    *,
+    stage: str,
+    error: str,
+    fallback: Optional[str] = None,
+) -> dict:
+    payload = {"path": str(path), "type": "pdf", "stage": stage, "error": error}
+    if fallback:
+        payload["fallback"] = fallback
+    return payload
+
+
+def extract_pdf(path: Path, *, ocr_language: str = "") -> tuple[Optional[str], str, list[dict]]:
+    reports: list[dict] = []
+    try:
+        text = _extract_pdf_pdfminer(path)
+    except Exception as exc:
+        reports.append(
+            _error_entry(
+                path,
+                stage="pdfminer",
+                error=f"{type(exc).__name__}: {exc}",
+                fallback="pdftotext",
+            )
+        )
+        text = None
+    else:
+        if text and text.strip():
+            return text, "pdfminer", reports
+        reports.append(
+            _error_entry(path, stage="pdfminer", error="empty_text", fallback="pdftotext")
+        )
+
+    text, error = _extract_pdf_pdftotext(path)
+    if text:
+        return text, "pdftotext", reports
+    if error:
+        reports.append(_error_entry(path, stage="pdftotext", error=error, fallback="ocr"))
+
+    text, error = _extract_pdf_ocr(path, ocr_language=ocr_language)
+    if text:
+        return text, "ocrmypdf", reports
+    if error:
+        reports.append(_error_entry(path, stage="ocrmypdf", error=error))
+
+    return None, "pdf", reports
 
 def extract_html(path: Path) -> Optional[str]:
     from bs4 import BeautifulSoup
@@ -201,16 +291,19 @@ def extract_code(path: Path) -> Optional[str]:
 # DISPATCH
 # =========================
 
-def extract_one(item: dict, max_chars: int) -> Optional[dict]:
+def extract_one(item: dict, max_chars: int, *, ocr_language: str) -> tuple[Optional[dict], list[dict]]:
     path = Path(item.get("path", ""))
     if not path.exists():
-        return None
+        return None, []
 
     ext = path.suffix.lower()
+    reports: list[dict] = []
+    method = ""
 
     try:
         if ext == ".pdf":
-            text = extract_pdf(path)
+            text, method, pdf_reports = extract_pdf(path, ocr_language=ocr_language)
+            reports.extend(pdf_reports)
             ftype = "pdf"
         elif ext in {".html", ".htm"}:
             text = extract_html(path)
@@ -240,10 +333,10 @@ def extract_one(item: dict, max_chars: int) -> Optional[dict]:
             text = extract_code(path)
             ftype = "code"
         else:
-            return None
+            return None, reports
 
         if not text:
-            return None
+            return None, reports
 
         text = text.strip()
 
@@ -253,17 +346,27 @@ def extract_one(item: dict, max_chars: int) -> Optional[dict]:
             "type": ftype,
             "text": text,
         }
+        if ftype == "pdf" and method:
+            payload["extraction_method"] = method
         if ftype == "code":
             payload["language"] = CODE_EXTENSIONS.get(ext, "unknown")
-        return payload
+        return payload, reports
 
-    except Exception:
-        return None
+    except Exception as exc:
+        reports.append(
+            {
+                "path": str(path),
+                "type": "extract",
+                "stage": "extract_one",
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+        )
+        return None, reports
 
 
-def _extract_worker(payload: tuple[dict, int]) -> Optional[dict]:
-    item, max_chars = payload
-    return extract_one(item, max_chars)
+def _extract_worker(payload: tuple[dict, int, str]) -> tuple[Optional[dict], list[dict]]:
+    item, max_chars, ocr_language = payload
+    return extract_one(item, max_chars, ocr_language=ocr_language)
 
 # =========================
 # MAIN
@@ -320,6 +423,16 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--max-chars", type=int, default=10_000, help="Max chars per record")
     parser.add_argument("--workers", type=int, default=4, help="Process workers")
+    parser.add_argument(
+        "--error-report",
+        default="",
+        help="Optional JSONL report for per-file extraction errors.",
+    )
+    parser.add_argument(
+        "--ocr-lang",
+        default="",
+        help="OCR language(s) for PDF fallback (ocrmypdf).",
+    )
     return parser.parse_args()
 
 
@@ -357,18 +470,29 @@ def main() -> None:
         output_path.parent.mkdir(parents=True, exist_ok=True)
         out_handle = output_path.open("w", encoding="utf-8")
 
+    error_handle = None
+    error_count = 0
+    error_report_path = Path(args.error_report).expanduser() if args.error_report else None
+    if error_report_path:
+        error_report_path.parent.mkdir(parents=True, exist_ok=True)
+        error_handle = error_report_path.open("w", encoding="utf-8")
+
     submitted = [0]
     opened = set()
 
     def _payloads():
         for item in _iter_items():
             submitted[0] += 1
-            yield (item, args.max_chars)
+            yield (item, args.max_chars, args.ocr_lang)
 
     chunksize = 20
     workers = max(1, args.workers)
     with ProcessPoolExecutor(max_workers=workers) as pool:
-        for result in pool.map(_extract_worker, _payloads(), chunksize=chunksize):
+        for result, reports in pool.map(_extract_worker, _payloads(), chunksize=chunksize):
+            if error_handle and reports:
+                for report in reports:
+                    error_handle.write(_json_dumps(report) + "\n")
+                    error_count += 1
             if not result:
                 continue
             text = result.get("text") or ""
@@ -405,10 +529,14 @@ def main() -> None:
 
     if out_handle:
         out_handle.close()
+    if error_handle:
+        error_handle.close()
     if output_mode == "per-file" and output_dir:
         print(f"Output dir: {output_dir.resolve()}")
     else:
         print(f"Output file: {output_path.resolve()}")
+    if error_report_path:
+        print(f"Error report: {error_report_path.resolve()} ({error_count} entries)")
     print(f"Items processed: {submitted[0]}")
     print("Extraction done.")
 

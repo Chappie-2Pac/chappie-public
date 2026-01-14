@@ -74,6 +74,11 @@ def parse_args() -> argparse.Namespace:
         "--preextract-dir",
         help="Directory for pre-extracted audio cache.",
     )
+    parser.add_argument(
+        "--preextract-ffprobe",
+        default="ffprobe",
+        help="ffprobe binary for audio checks during pre-extract.",
+    )
     return parser.parse_args()
 
 
@@ -148,6 +153,7 @@ def main() -> None:
         preextract_hwaccel=args.preextract_hwaccel,
         preextract_keep=args.preextract_keep,
         preextract_allow_fallback=args.preextract_allow_fallback,
+        preextract_ffprobe_binary=args.preextract_ffprobe,
     )
     print(f"Written {int(stats['records'])} transcripts ({stats['throughput_mib_per_s']:.2f} MiB/s)")
 

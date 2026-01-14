@@ -32,12 +32,13 @@ def recommend_faster_whisper_settings(
     current_beam_size: int,
     current_cpu_threads: int,
     current_compute_type: str,
+    supports_batch_size: bool = True,
 ) -> Dict[str, object]:
     """Return throughput-minded overrides for faster-whisper settings."""
     profile = _select_profile(gpu_memory_gb)
     tuned: Dict[str, object] = {}
 
-    if profile["batch_size"] > current_batch_size:
+    if supports_batch_size and profile["batch_size"] > current_batch_size:
         tuned["batch_size"] = profile["batch_size"]
     if profile["beam_size"] > current_beam_size:
         tuned["beam_size"] = profile["beam_size"]

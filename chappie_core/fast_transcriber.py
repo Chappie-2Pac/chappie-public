@@ -15,7 +15,10 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Callable, Iterable, Dict, List, Optional, Sequence, Tuple
 
-from chappie_core.transcribe_utils import looks_like_garbage_transcript
+from chappie_core.transcribe_utils import (
+    faster_whisper_supports_batch_size,
+    looks_like_garbage_transcript,
+)
 
 try:
     from faster_whisper import WhisperModel
@@ -45,6 +48,21 @@ class FastTranscriber:
             device=config.device,
             compute_type=config.compute_type,
         )
+        self._supports_batch_size = faster_whisper_supports_batch_size()
+        self._allowed_transcribe_args: Optional[set[str]] = None
+        self._supports_kwargs = False
+        try:
+            signature = inspect.signature(self._model.transcribe)
+            params = signature.parameters
+            self._supports_kwargs = any(
+                param.kind == inspect.Parameter.VAR_KEYWORD for param in params.values()
+            )
+            if not self._supports_kwargs:
+                self._allowed_transcribe_args = set(params.keys())
+            if "batch_size" not in params and not self._supports_kwargs:
+                self._supports_batch_size = False
+        except (TypeError, ValueError):
+            pass
 
     def transcribe(
         self,
@@ -61,7 +79,10 @@ class FastTranscriber:
         }
         if language:
             kwargs["language"] = language
-        kwargs = _filter_kwargs(self._model.transcribe, kwargs)
+        if not self._supports_batch_size:
+            kwargs.pop("batch_size", None)
+        if self._allowed_transcribe_args is not None:
+            kwargs = {key: value for key, value in kwargs.items() if key in self._allowed_transcribe_args}
         raw_segments, info = self._model.transcribe(str(media_path), **kwargs)
         segments_list = list(raw_segments)
         final_text = " ".join(segment.text for segment in segments_list).strip()
@@ -118,6 +139,41 @@ def _ensure_ffmpeg_available(binary: str) -> None:
         raise RuntimeError(f"ffmpeg binary not found: {binary}") from exc
     except subprocess.CalledProcessError:
         return
+
+
+def _ensure_ffprobe_available(binary: str) -> bool:
+    try:
+        subprocess.run([binary, "-version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    except FileNotFoundError:
+        return False
+    except subprocess.CalledProcessError:
+        return True
+    return True
+
+
+def _probe_audio_stream(path: Path, *, ffprobe_binary: str) -> Tuple[Optional[bool], Optional[str]]:
+    cmd = [
+        ffprobe_binary,
+        "-v",
+        "error",
+        "-select_streams",
+        "a",
+        "-show_entries",
+        "stream=index",
+        "-of",
+        "csv=p=0",
+        str(path),
+    ]
+    try:
+        result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    except FileNotFoundError:
+        return None, "ffprobe_not_found"
+    except Exception as exc:
+        return None, f"{type(exc).__name__}: {exc}"
+    if result.returncode != 0:
+        error = result.stderr.strip() or "ffprobe_failed"
+        return None, error
+    return bool(result.stdout.strip()), None
 
 
 def _is_verbose_logging() -> bool:
@@ -404,6 +460,24 @@ def _append_denylist(path: Path, denylist_path: Optional[Path], reason: str) -> 
     print(f"[fast_transcribe] Added to denylist: {path} ({reason})", file=sys.stderr)
 
 
+def _record_preextract_error(
+    reasons: Dict[str, int],
+    samples: List[Dict[str, str]],
+    *,
+    path: Path,
+    reason: str,
+    detail: Optional[str] = None,
+    max_samples: int = 20,
+) -> None:
+    reasons[reason] = reasons.get(reason, 0) + 1
+    if len(samples) >= max_samples:
+        return
+    entry = {"path": str(path), "reason": reason}
+    if detail:
+        entry["detail"] = detail
+    samples.append(entry)
+
+
 def transcribe_candidates(
     *,
     candidates: Iterable[Path],
@@ -423,6 +497,7 @@ def transcribe_candidates(
     preextract_keep: bool = False,
     preextract_allow_fallback: bool = False,
     preextract_ffmpeg_binary: str = "ffmpeg",
+    preextract_ffprobe_binary: str = "ffprobe",
     preextract_sample_rate: int = 16000,
     preextract_channels: int = 1,
     skip_existing: bool = False,
@@ -447,8 +522,14 @@ def transcribe_candidates(
     preextract_failures = 0
     preextract_hwaccel_fallbacks = 0
     preextract_source_fallbacks = 0
+    preextract_audio_checked = 0
+    preextract_audio_skipped = 0
+    preextract_audio_errors = 0
+    preextract_error_reasons: Dict[str, int] = {}
+    preextract_error_samples: List[Dict[str, str]] = []
     resolved_hwaccel: Optional[str] = None
     hwaccel_available = False
+    ffprobe_available = False
     preextract_cache_dir: Optional[Path] = None
     candidate_list = list(candidates)
     common_root: Optional[Path] = None
@@ -483,6 +564,37 @@ def transcribe_candidates(
     try:
         if preextract_enabled:
             _ensure_ffmpeg_available(preextract_ffmpeg_binary)
+            ffprobe_available = _ensure_ffprobe_available(preextract_ffprobe_binary)
+            if ffprobe_available:
+                filtered_candidates: List[Path] = []
+                for path in candidate_list:
+                    if not path.exists():
+                        continue
+                    has_audio, error = _probe_audio_stream(path, ffprobe_binary=preextract_ffprobe_binary)
+                    preextract_audio_checked += 1
+                    if error:
+                        preextract_audio_errors += 1
+                        _record_preextract_error(
+                            preextract_error_reasons,
+                            preextract_error_samples,
+                            path=path,
+                            reason="ffprobe_failed",
+                            detail=error,
+                        )
+                        filtered_candidates.append(path)
+                        continue
+                    if not has_audio:
+                        preextract_audio_skipped += 1
+                        _record_preextract_error(
+                            preextract_error_reasons,
+                            preextract_error_samples,
+                            path=path,
+                            reason="no_audio_stream",
+                        )
+                        _append_denylist(path, denylist_path, "no audio stream")
+                        continue
+                    filtered_candidates.append(path)
+                candidate_list = filtered_candidates
             resolved_hwaccel, hwaccel_available = _resolve_hwaccel(
                 preextract_hwaccel,
                 ffmpeg_binary=preextract_ffmpeg_binary,
@@ -516,6 +628,13 @@ def transcribe_candidates(
             if preextract_enabled:
                 if preextract_error:
                     preextract_failures += 1
+                    _record_preextract_error(
+                        preextract_error_reasons,
+                        preextract_error_samples,
+                        path=path,
+                        reason="preextract_failed",
+                        detail=f"{type(preextract_error).__name__}: {preextract_error}",
+                    )
                     if preextract_allow_fallback:
                         preextract_source_fallbacks += 1
                         media_input = path
@@ -655,12 +774,24 @@ def transcribe_candidates(
             "hwaccel_requested": preextract_hwaccel,
             "hwaccel_resolved": resolved_hwaccel or "none",
             "hwaccel_available": bool(hwaccel_available),
+            "ffprobe_available": bool(ffprobe_available),
             "success": preextract_success,
             "failures": preextract_failures,
             "hwaccel_fallbacks": preextract_hwaccel_fallbacks,
             "source_fallbacks": preextract_source_fallbacks,
             "duration_seconds": round(preextract_seconds, 2),
         }
+        if ffprobe_available:
+            stats["preextract"]["audio_checked"] = preextract_audio_checked
+            stats["preextract"]["audio_skipped"] = preextract_audio_skipped
+            if preextract_audio_errors:
+                stats["preextract"]["audio_errors"] = preextract_audio_errors
+        else:
+            stats["preextract"]["audio_check"] = "ffprobe_missing"
+        if preextract_error_reasons:
+            stats["preextract"]["error_reasons"] = preextract_error_reasons
+        if preextract_error_samples:
+            stats["preextract"]["error_samples"] = preextract_error_samples
         if preextract_keep:
             stats["preextract"]["keep"] = True
         if preextract_cache_dir:
