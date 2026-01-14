@@ -816,6 +816,7 @@ class DataCurationPipeline:
 
             dataset_version_path = self._write_dataset_version()
             self._register_trained_model(dataset_version_path)
+            self._register_training_run(dataset_version_path)
             self._write_pipeline_quality_report()
             summary_path = self._write_pipeline_summary()
 
@@ -6063,8 +6064,76 @@ class DataCurationPipeline:
         self.stats["model_registry"] = {"entries": len(registry)}
         return registry_path
 
+    def _register_training_run(self, dataset_version_path: Optional[Path]) -> Optional[Path]:
+        trained_dir = self.outputs.get("trained_model")
+        if not trained_dir:
+            return None
+        output_dir = Path(trained_dir)
+        if not output_dir.exists():
+            return None
+
+        registry_dir = Path("storage") / "training"
+        registry_dir.mkdir(parents=True, exist_ok=True)
+        registry_path = registry_dir / "registry.json"
+
+        dataset_path = self._resolve_training_dataset()
+        report_path = self.outputs.get("training_report")
+        export_path = self.outputs.get("training_export")
+        report_payload = None
+        if report_path:
+            report_payload = self._read_json_file(Path(report_path))
+
+        model_id = self.spec.training_model_id or self._infer_model_id_from_output(output_dir)
+        entry = {
+            "run_id": self.run_id,
+            "task": self.spec.task,
+            "created_at": self.created_at,
+            "engine": report_payload.get("engine")
+            if isinstance(report_payload, dict)
+            else self.stats.get("training_engine"),
+            "status": report_payload.get("status")
+            if isinstance(report_payload, dict)
+            else self.stats.get("training_status"),
+            "model_id": model_id,
+            "output_dir": str(output_dir),
+            "dataset_path": str(dataset_path) if dataset_path else None,
+            "dataset_version": str(dataset_version_path) if dataset_version_path else None,
+            "training_report": report_path,
+            "training_export": export_path,
+            "training_args": report_payload.get("args") if isinstance(report_payload, dict) else None,
+            "training_script": report_payload.get("script_path") if isinstance(report_payload, dict) else None,
+            "pipeline_manifest": str(self.manifest_path),
+        }
+
+        registry = self._load_training_registry(registry_path)
+        updated = False
+        for idx, existing in enumerate(registry):
+            if existing.get("run_id") == self.run_id:
+                registry[idx] = self._merge_training_registry_entry(existing, entry)
+                updated = True
+                break
+        if not updated:
+            registry.append(entry)
+        registry_path.write_text(json.dumps(registry, ensure_ascii=True, indent=2), encoding="utf-8")
+
+        self.outputs["training_registry"] = str(registry_path)
+        self.stats["training_registry"] = {"entries": len(registry)}
+        return registry_path
+
     @staticmethod
     def _load_model_registry(path: Path) -> List[Dict[str, Any]]:
+        if not path.exists():
+            return []
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return []
+        if isinstance(payload, list):
+            return payload
+        return []
+
+    @staticmethod
+    def _load_training_registry(path: Path) -> List[Dict[str, Any]]:
         if not path.exists():
             return []
         try:
@@ -6084,6 +6153,16 @@ class DataCurationPipeline:
         merged["eval_reports"] = DataCurationPipeline._merge_eval_reports(
             existing.get("eval_reports"), incoming.get("eval_reports")
         )
+        return merged
+
+    @staticmethod
+    def _merge_training_registry_entry(
+        existing: Dict[str, Any], incoming: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        merged = dict(existing)
+        for key, value in incoming.items():
+            if value not in (None, "", [], {}):
+                merged[key] = value
         return merged
 
     @staticmethod

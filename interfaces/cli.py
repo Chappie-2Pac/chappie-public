@@ -39,6 +39,7 @@ from interfaces.llm_factory import build_llm
 from interfaces.llm_front import LLMFrontSession
 from interfaces.llm_interface import LLMInterface
 from interfaces.llm_tool_runner import LLMToolRunner
+from interfaces.short_command_router import parse_short_command
 from chappie_core.interface_manager import InterfaceManager
 from chappie_core.task_manager import TaskManager, TaskRecord
 
@@ -232,6 +233,8 @@ class ChappieCLI:
             return True
         if not normalized:
             return True
+        if self._handle_short_command(normalized):
+            return True
         if lowered in {"exit", "quit"}:
             if self._request_shutdown():
                 return "shutdown"
@@ -357,6 +360,238 @@ class ChappieCLI:
             self._run_onboarding()
             return True
         return False
+
+    def _handle_short_command(self, normalized: str) -> bool:
+        request = parse_short_command(normalized)
+        if not request:
+            return False
+        name = request.name
+        if name == "status":
+            return self._dispatch_short_status(request.args)
+        sources = self._coerce_list(request.args.get("source"))
+        if not sources:
+            if self._ui_language() == "de":
+                print("Kurzbefehle brauchen eine Quelle (Pfad).")
+            else:
+                print("Short commands require a source path.")
+            return True
+        run_id = str(request.args.get("run_id") or "").strip() or self._make_run_id()
+        task = str(request.args.get("task") or "").strip()
+        base_args = [
+            "--mode",
+            "llm-pipeline",
+            "--pipeline-run-id",
+            run_id,
+        ]
+        for source in sources:
+            base_args.extend(["--pipeline-source", source])
+        if task:
+            base_args.extend(["--pipeline-task", task])
+
+        mode = self._resolve_short_pipeline_mode(request.args, force_full=name in {"verify", "train"})
+        if mode == "full":
+            base_args.append("--pipeline-full")
+        elif mode == "lite":
+            base_args.append("--pipeline-lite")
+
+        if name == "scan":
+            self._dispatch_short_scan(base_args, request.args, run_id)
+            return True
+        if name == "verify":
+            self._dispatch_short_verify(base_args, request.args, run_id)
+            return True
+        if name == "transcribe":
+            self._dispatch_short_transcribe(base_args, request.args, run_id)
+            return True
+        if name == "teach":
+            self._dispatch_short_teach(base_args, request.args, run_id)
+            return True
+        if name == "train":
+            self._dispatch_short_train(base_args, request.args, run_id)
+            return True
+        if self._ui_language() == "de":
+            print(f"Unbekannter Kurzbefehl: {name}")
+        else:
+            print(f"Unknown short command: {name}")
+        return True
+
+    def _dispatch_short_scan(self, base_args: list[str], args: dict, run_id: str) -> None:
+        cmd = list(base_args)
+        cmd.extend(["--pipeline-stop-after", "scan"])
+        for lang in self._split_csv(args.get("lang")):
+            cmd.extend(["--pipeline-scan-language", lang])
+        lang_map = str(args.get("lang_map") or "").strip()
+        if lang_map:
+            cmd.extend(["--pipeline-scan-language-map", lang_map])
+        if self._as_bool(args.get("include_unknown")):
+            cmd.append("--pipeline-scan-language-include-unknown")
+        self._spawn_run_chappie_async(cmd, f"scan:{run_id}")
+
+    def _dispatch_short_verify(self, base_args: list[str], args: dict, run_id: str) -> None:
+        cmd = list(base_args)
+        cmd.extend(["--pipeline-stop-after", "verify"])
+        manual = self._as_bool(args.get("manual"))
+        auto = self._as_bool(args.get("auto"))
+        auto_verify = True
+        if manual is True:
+            auto_verify = False
+        if auto is False:
+            auto_verify = False
+        if auto_verify:
+            cmd.append("--pipeline-auto-verify")
+        self._spawn_run_chappie_async(cmd, f"verify:{run_id}")
+
+    def _dispatch_short_transcribe(self, base_args: list[str], args: dict, run_id: str) -> None:
+        cmd = list(base_args)
+        cmd.extend(["--pipeline-transcribe", "--pipeline-stop-after", "transcribe"])
+        preset = str(args.get("preset") or "").strip().lower()
+        if preset:
+            cmd.extend(["--pipeline-transcribe-quality-preset", preset])
+        lang = str(args.get("lang") or "").strip()
+        if lang:
+            cmd.extend(["--pipeline-transcribe-language", lang])
+        for lang in self._split_csv(args.get("lang_order")):
+            cmd.extend(["--pipeline-transcribe-language-order", lang])
+        lang_map = str(args.get("lang_map") or "").strip()
+        if lang_map:
+            cmd.extend(["--pipeline-scan-language-map", lang_map])
+        subtitles = str(args.get("subtitles") or "").strip().lower()
+        if subtitles:
+            cmd.extend(["--pipeline-transcribe-subtitle-policy", subtitles])
+        if self._as_bool(args.get("audit")):
+            cmd.append("--pipeline-transcribe-subtitle-audit")
+        threshold = self._as_float(args.get("audit_threshold"))
+        if threshold is not None:
+            cmd.extend(["--pipeline-transcribe-subtitle-audit-threshold", str(threshold)])
+        if self._as_bool(args.get("audit_fallback")):
+            cmd.append("--pipeline-transcribe-subtitle-audit-fallback")
+        if self._as_bool(args.get("ocr")):
+            cmd.append("--pipeline-transcribe-ocr-pdf")
+        ocr_lang = str(args.get("ocr_lang") or "").strip()
+        if ocr_lang:
+            cmd.extend(["--pipeline-transcribe-ocr-lang", ocr_lang])
+        ocr_policy = str(args.get("ocr_policy") or "").strip().lower()
+        if ocr_policy:
+            cmd.extend(["--pipeline-transcribe-ocr-policy", ocr_policy])
+        self._spawn_run_chappie_async(cmd, f"transcribe:{run_id}")
+
+    def _dispatch_short_teach(self, base_args: list[str], args: dict, run_id: str) -> None:
+        cmd = list(base_args)
+        cmd.extend(["--pipeline-stop-after", "teach"])
+        if self._as_bool(args.get("quality")):
+            cmd.append("--pipeline-teach-quality")
+        if self._as_bool(args.get("curriculum")):
+            cmd.append("--pipeline-curriculum")
+        self._spawn_run_chappie_async(cmd, f"teach:{run_id}")
+
+    def _dispatch_short_train(self, base_args: list[str], args: dict, run_id: str) -> None:
+        cmd = list(base_args)
+        cmd.extend(["--pipeline-stop-after", "train"])
+        engine = str(args.get("engine") or "").strip().lower()
+        if engine:
+            cmd.extend(["--pipeline-train-engine", engine])
+        model_id = str(args.get("model_id") or "").strip()
+        if model_id:
+            cmd.extend(["--pipeline-train-model-id", model_id])
+        output_dir = str(args.get("output_dir") or "").strip()
+        if output_dir:
+            cmd.extend(["--pipeline-train-output-dir", output_dir])
+        dataset = str(args.get("dataset") or "").strip()
+        if dataset:
+            cmd.extend(["--pipeline-train-dataset", dataset])
+        extra_args = self._coerce_list(args.get("arg"))
+        for item in extra_args:
+            cmd.extend(["--pipeline-train-arg", item])
+        if self._as_bool(args.get("real")):
+            cmd.append("--pipeline-train-real")
+        if self._as_bool(args.get("stub")):
+            cmd.append("--pipeline-train-stub")
+        self._spawn_run_chappie_async(cmd, f"train:{run_id}")
+
+    def _dispatch_short_status(self, args: dict) -> bool:
+        if self._as_bool(args.get("overview")):
+            self._spawn_run_chappie(["--mode", "overview"])
+            return True
+        run_id = str(args.get("run_id") or "").strip()
+        if run_id:
+            self._print_pipeline_status(run_id)
+            return True
+        self._print_task_list()
+        return True
+
+    def _resolve_short_pipeline_mode(self, args: dict, *, force_full: bool) -> Optional[str]:
+        if self._as_bool(args.get("full")):
+            return "full"
+        if self._as_bool(args.get("lite")):
+            return "lite"
+        if force_full:
+            return "full"
+        return None
+
+    @staticmethod
+    def _coerce_list(value: Any) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, list):
+            return [str(item) for item in value if str(item).strip()]
+        text = str(value).strip()
+        if not text:
+            return []
+        return [text]
+
+    @staticmethod
+    def _split_csv(value: Any) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, list):
+            flattened: list[str] = []
+            for item in value:
+                flattened.extend(ChappieCLI._split_csv(item))
+            return flattened
+        text = str(value).strip()
+        if not text:
+            return []
+        return [part.strip() for part in text.split(",") if part.strip()]
+
+    @staticmethod
+    def _as_bool(value: Any) -> Optional[bool]:
+        if value is None:
+            return None
+        if isinstance(value, bool):
+            return value
+        text = str(value).strip().lower()
+        if text in {"true", "yes", "on", "1"}:
+            return True
+        if text in {"false", "no", "off", "0"}:
+            return False
+        return None
+
+    @staticmethod
+    def _as_float(value: Any) -> Optional[float]:
+        if value is None:
+            return None
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return None
+
+    def _print_pipeline_status(self, run_id: str) -> None:
+        status = self._load_pipeline_status(run_id)
+        if not status:
+            if self._ui_language() == "de":
+                print(f"Kein Status fuer Run {run_id} gefunden.")
+            else:
+                print(f"No status found for run {run_id}.")
+            return
+        state = status.get("state") or status.get("status") or "-"
+        step = self._format_pipeline_progress(status)
+        error = status.get("error")
+        if self._ui_language() == "de":
+            print(f"Run {run_id}: state={state} step={step}")
+        else:
+            print(f"Run {run_id}: state={state} step={step}")
+        if error:
+            print(f"Error: {error}")
 
     def _ui_language(self) -> str:
         return normalize_language(self.settings.get("language", "de"))

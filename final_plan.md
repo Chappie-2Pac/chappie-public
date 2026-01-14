@@ -121,11 +121,24 @@
 - ~~B3 Multi-Device Hub (Laptop/Jetson/Server) mit Zertifikaten + Trust.~~
   (done: hub client + device pairing + trust updates + hub client defaults)
 - B4 Dataset-Lineage + Versionierung (Input -> Units -> Train -> Deploy).
+  - B4.1 Dataset Explorer: Coverage/Quality Reports + Quellen-Tracking.
+  - B4.2 Lineage Diff Viewer: Run A vs B (was hat sich geaendert, warum besser/schlechter).
+  - B4.3 Provenance Chain: Hashes von Quelle -> Unit -> Train (Basis, nicht crypto).
+- B5 Run Templates: One-click Presets fuer klare Use-Cases (Support/Training/Audit).
 
 ### Phase C (Post-Beta)
 - C1 Plugin-System fuer neue Module/Builder (n8n-aehnlich).
+  - Module Builder (UI + CLI) zum Bauen/Testen/Signieren/Deployen von Modulen.
+  - Capability Store fuer signierte Module + Policy-Packs.
 - C2 Hybrid-Layer (deterministisch + LLM, gated + GPU-aware).
+  - Adaptive Data-Tuning: Qualitaet/Coverage/Diversity statt nur Speed.
+  - Delta-Training Engine: nur auf Daten-Deltas trainieren + Drift-Reports.
+  - Living Curriculum: Curriculum passt sich an Zielniveau/Lernerfolg an.
+  - Model Skill Graph: Sicht auf Staerken/Luecken pro Modell.
 - C3 Deploy-Assistent fuer modulare Builds/Forks.
+  - Swarm Orchestrator: Tasks ueber mehrere GPUs/Jetsons verteilen.
+  - Edge Swarm Mode: deterministische Verteilung ohne Datenleaks.
+- C4 Observability+: Shadow Runs + Time-Travel Debugger (Run reproduzierbar zurueckspulen).
 
 ### Phase D (Governance + Trust, Non-Military Enforcement)
 - D1 Policy-Matrix: verbotene Nutzungen + Capabilities + klare Deny-Gruende.
@@ -137,11 +150,14 @@
 - D6 Anti-Exfil: Rate-Limits, Export-Guards, no-raw-dataset, per-run audit logs.
 - D7 Global Trust Service: Registry, Revocation, Audit, Abuse-Response.
 - D8 Compliance/Red-Team: Bypass-Tests (offline, tampered, replay, token theft).
+- D9 Policy-Proof Output: Nachweisbare Policy-Konformitaet pro Output.
+- D10 Provenance Ledger (crypto): kryptografische Herkunftskette pro Teaching-Unit.
 
 ### Phase C+ (Hub Console + Marketplace)
-- C4 Hub Web Console: Device Fleet, Run Control, Policy Center, Audit Logs.
-- C5 Hub API: Templates, Run Scheduler, Dataset/Model Registry Endpoints.
+- C4 Hub Web Console: Live Dashboard (GPU/CPU/Health), Run Control, Policy Center, Audit Logs.
+- C5 Hub API: Templates, Run Scheduler, Dataset/Model Registry Endpoints, Compliance Export.
 - C6 Plugin Marketplace: signed modules + policy packs + capability manifests.
+- C7 Dataset/Model Explorer UI: Lineage/Provenance + Coverage/Quality + Eval-Vergleich.
 
 ## Plan nach Ordnerstruktur
 
