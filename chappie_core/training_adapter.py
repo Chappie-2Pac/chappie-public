@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 from pathlib import Path
 from typing import Dict, List, Optional
 import json
@@ -204,6 +205,7 @@ def write_training_report(
     run_id: Optional[str] = None,
 ) -> Path:
     output_dir.mkdir(parents=True, exist_ok=True)
+    dataset_stats = _dataset_stats(dataset_path)
     payload = {
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "engine": status.engine,
@@ -219,9 +221,46 @@ def write_training_report(
         "note": status.note,
         "run_id": run_id,
     }
+    if dataset_stats:
+        payload.update(dataset_stats)
     report_path = output_dir / TRAINING_REPORT_NAME
     report_path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
     return report_path
+
+
+def _dataset_stats(dataset_path: Optional[Path]) -> Dict[str, object]:
+    if not dataset_path or not dataset_path.exists():
+        return {}
+    if dataset_path.is_dir():
+        return {"dataset_error": "dataset_path_is_dir"}
+    sha256 = hashlib.sha256()
+    total_bytes = 0
+    record_count = 0
+    line_has_content = False
+    try:
+        with dataset_path.open("rb") as handle:
+            while True:
+                chunk = handle.read(1024 * 1024)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                sha256.update(chunk)
+                for byte in chunk:
+                    if byte == 10:  # \n
+                        if line_has_content:
+                            record_count += 1
+                        line_has_content = False
+                    elif not line_has_content and byte not in (9, 10, 13, 32):
+                        line_has_content = True
+        if line_has_content:
+            record_count += 1
+    except Exception as exc:
+        return {"dataset_error": f"{type(exc).__name__}: {exc}"}
+    return {
+        "dataset_records": record_count,
+        "dataset_bytes": total_bytes,
+        "dataset_sha256": sha256.hexdigest(),
+    }
 
 
 def export_training_manifest(
