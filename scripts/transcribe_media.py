@@ -679,7 +679,8 @@ def _audit_similarity(subtitle_text: str, asr_text: str) -> Tuple[float, float, 
     asr_norm = _normalize_audit_text(asr_text)
     if not sub_norm or not asr_norm:
         return 0.0, 0.0, len(sub_norm), len(asr_norm)
-    ratio = difflib.SequenceMatcher(None, sub_norm, asr_norm).ratio()
+    # Disable autojunk to avoid false mismatches on long, repetitive subtitles.
+    ratio = difflib.SequenceMatcher(None, sub_norm, asr_norm, autojunk=False).ratio()
     sub_tokens = set(re.findall(r"\w+", sub_norm))
     asr_tokens = set(re.findall(r"\w+", asr_norm))
     overlap = len(sub_tokens & asr_tokens) / max(1, len(sub_tokens))
