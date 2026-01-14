@@ -82,6 +82,7 @@ BLOCK_STRINGS = {
 
 BLOCK_NAMES = {
     "inbox_manifest.json",
+    "package-lock.json",
 }
 
 REVIEW_KEYWORDS = {
