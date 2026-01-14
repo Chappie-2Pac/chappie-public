@@ -4,6 +4,7 @@ import time
 import requests
 from pathlib import Path
 from tqdm import tqdm
+from typing import Optional
 
 from network_guard import guard_url
 
@@ -91,6 +92,15 @@ def valid_unit(u):
 
 
 # ==============================
+# RESUME HELPERS
+# ==============================
+def _source_key(source_path: str, chunk_index: Optional[int]) -> str:
+    if chunk_index is None:
+        return source_path
+    return f"{source_path}::chunk_{int(chunk_index)}"
+
+
+# ==============================
 # MAIN
 # ==============================
 def main():
@@ -100,12 +110,17 @@ def main():
         OLLAMA_URL, context="custom_llm_lab_teaching_unit_extractor"
     )
 
-    processed_sources = set()
+    processed_sources: set[str] = set()
     if OUTPUT_FILE.exists():
         with OUTPUT_FILE.open("r", encoding="utf-8") as f:
             for line in f:
                 try:
-                    processed_sources.add(json.loads(line)["source_path"])
+                    payload = json.loads(line)
+                    src_path = payload.get("source_path")
+                    if not src_path:
+                        continue
+                    chunk_index = payload.get("chunk_index")
+                    processed_sources.add(_source_key(src_path, chunk_index))
                 except Exception:
                     pass
 
@@ -118,8 +133,12 @@ def main():
         for idx, line in enumerate(tqdm(f, desc="Teaching Unit Extraction")):
             item = json.loads(line)
             src_path = item.get("path")
+            chunk_index = item.get("chunk_index")
+            chunk_count = item.get("chunk_count")
+            if not src_path:
+                continue
 
-            if src_path in processed_sources:
+            if _source_key(src_path, chunk_index) in processed_sources:
                 continue
 
             text = item.get("text", "").strip()
@@ -144,6 +163,7 @@ def main():
                 skipped_docs += 1
                 continue
 
+            units_written = 0
             for unit in parsed:
                 if not valid_unit(unit):
                     continue
@@ -164,10 +184,19 @@ def main():
                     "source_excerpt": text[:SOURCE_EXCERPT_CHARS].strip(),
                     "confidence": 0.5,
                 }
+                if chunk_index is not None:
+                    record["chunk_index"] = int(chunk_index)
+                if chunk_count is not None:
+                    record["chunk_count"] = int(chunk_count)
 
                 out.write(json.dumps(record, ensure_ascii=False) + "\n")
                 written += 1
+                units_written += 1
 
+            if units_written:
+                processed_sources.add(_source_key(src_path, chunk_index))
+            else:
+                skipped_docs += 1
             time.sleep(SLEEP_BETWEEN)
 
     out.close()

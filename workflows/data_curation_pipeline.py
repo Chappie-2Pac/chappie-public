@@ -192,6 +192,9 @@ class PipelineSpec:
     deny_patterns: List[str] = field(default_factory=list)
     allowlist_file: Optional[Path] = None
     denylist_file: Optional[Path] = None
+    scan_language_map: Optional[str] = None
+    scan_languages: List[str] = field(default_factory=list)
+    scan_language_include_unknown: bool = False
     training_script: Optional[Path] = None
     training_engine: Optional[str] = None
     training_model_id: Optional[str] = None
@@ -215,6 +218,18 @@ class PipelineSpec:
     transcribe_engine: str = "auto"
     transcribe_model: str = "small"
     transcribe_language: Optional[str] = None
+    transcribe_quality_preset: str = "balanced"
+    transcribe_prefer_subtitles: bool = False
+    transcribe_subtitle_policy: str = ""
+    transcribe_subtitle_quality_check: bool = False
+    transcribe_subtitle_min_chars: int = 200
+    transcribe_subtitle_min_words: int = 0
+    transcribe_subtitle_min_alnum_ratio: float = 0.0
+    transcribe_subtitle_max_repeat_line_ratio: float = 0.0
+    transcribe_subtitle_audit: bool = False
+    transcribe_subtitle_audit_threshold: float = 0.85
+    transcribe_subtitle_audit_output: Optional[Path] = None
+    transcribe_subtitle_missing_path: Optional[Path] = None
     transcribe_auto_language: bool = False
     transcribe_language_map: Optional[str] = None
     transcribe_language_detect_model: str = "tiny"
@@ -231,6 +246,7 @@ class PipelineSpec:
     transcribe_ocr_engine: str = "tesseract"
     transcribe_ocr_lang: str = "eng"
     transcribe_ocr_tessdata: Optional[str] = None
+    transcribe_ocr_policy: str = ""
     transcribe_pdf_images: bool = False
     transcribe_pdf_images_dir: Optional[Path] = None
     fast_transcribe_enabled: bool = True
@@ -352,6 +368,16 @@ class DataCurationPipeline:
         )
         self._benchmark_applied_steps: set[str] = set()
         self.network_policy = spec.network_policy or load_network_policy({})
+        self._scan_language_map = self._load_scan_language_map(self.spec.scan_language_map)
+        self._scan_language_filter = {
+            str(lang).strip().lower()
+            for lang in (self.spec.scan_languages or [])
+            if str(lang).strip()
+        }
+        if self._scan_language_filter and not self._scan_language_map:
+            raise ValueError(
+                "Scan language filter requires --pipeline-scan-language-map or scan_language_map in settings."
+            )
         if self.spec.benchmark_overrides:
             self.stats["benchmark_overrides"] = dict(self.spec.benchmark_overrides)
         if self.spec.recovery_overrides:
@@ -2747,6 +2773,82 @@ class DataCurationPipeline:
         if tuning:
             self.stats.setdefault("transcribe_tuning", {}).update(tuning)
 
+    def _apply_transcribe_quality_preset(self) -> None:
+        preset = (self.spec.transcribe_quality_preset or "").strip().lower()
+        if preset in {"", "auto", "balanced"}:
+            return
+        if preset not in {"max-accuracy", "high-accuracy"}:
+            return
+        updates: Dict[str, object] = {"preset": preset}
+        gpu_memory = detect_gpu_memory_gb(device=self.spec.transcribe_device)
+        updates["gpu_memory_gb"] = gpu_memory
+        subtitle_policy = (self.spec.transcribe_subtitle_policy or "").strip().lower()
+        if not subtitle_policy:
+            if self.spec.transcribe_prefer_subtitles:
+                subtitle_policy = "prefer"
+            elif preset == "max-accuracy":
+                subtitle_policy = "require"
+            else:
+                subtitle_policy = "prefer"
+            self.spec.transcribe_subtitle_policy = subtitle_policy
+        ocr_policy = (self.spec.transcribe_ocr_policy or "").strip().lower()
+        if not ocr_policy:
+            ocr_policy = "fallback" if preset == "max-accuracy" else "heuristic"
+            self.spec.transcribe_ocr_policy = ocr_policy
+        self.spec.fast_transcribe_enabled = False
+        self.spec.transcribe_auto_tune = False
+        self.spec.transcribe_engine = "faster-whisper"
+        self.spec.transcribe_faster_whisper_compute_type = "float32"
+        self.spec.transcribe_faster_whisper_vad_filter = False
+        if preset == "max-accuracy":
+            self.spec.transcribe_faster_whisper_beam_size = max(
+                5, int(self.spec.transcribe_faster_whisper_beam_size or 0)
+            )
+            self.spec.transcribe_faster_whisper_batch_size = 1
+            if not self.spec.transcribe_model or self.spec.transcribe_model == "small":
+                if gpu_memory and gpu_memory >= 11.5:
+                    self.spec.transcribe_model = "large-v3"
+                elif gpu_memory and gpu_memory >= 5.5:
+                    self.spec.transcribe_model = "medium"
+                else:
+                    self.spec.transcribe_model = "small"
+            if subtitle_policy != "off":
+                if not self.spec.transcribe_subtitle_quality_check:
+                    self.spec.transcribe_subtitle_quality_check = True
+                if self.spec.transcribe_subtitle_min_alnum_ratio <= 0:
+                    self.spec.transcribe_subtitle_min_alnum_ratio = 0.2
+                if self.spec.transcribe_subtitle_max_repeat_line_ratio <= 0:
+                    self.spec.transcribe_subtitle_max_repeat_line_ratio = 0.6
+        else:
+            self.spec.transcribe_faster_whisper_beam_size = max(
+                3, int(self.spec.transcribe_faster_whisper_beam_size or 0)
+            )
+            self.spec.transcribe_faster_whisper_batch_size = 2
+            if not self.spec.transcribe_model or self.spec.transcribe_model == "small":
+                if gpu_memory and gpu_memory >= 5.5:
+                    self.spec.transcribe_model = "medium"
+                else:
+                    self.spec.transcribe_model = "small"
+            if subtitle_policy != "off":
+                if not self.spec.transcribe_subtitle_quality_check:
+                    self.spec.transcribe_subtitle_quality_check = True
+                if self.spec.transcribe_subtitle_min_alnum_ratio <= 0:
+                    self.spec.transcribe_subtitle_min_alnum_ratio = 0.15
+                if self.spec.transcribe_subtitle_max_repeat_line_ratio <= 0:
+                    self.spec.transcribe_subtitle_max_repeat_line_ratio = 0.75
+        updates["engine"] = self.spec.transcribe_engine
+        updates["model"] = self.spec.transcribe_model
+        updates["compute_type"] = self.spec.transcribe_faster_whisper_compute_type
+        updates["beam_size"] = self.spec.transcribe_faster_whisper_beam_size
+        updates["batch_size"] = self.spec.transcribe_faster_whisper_batch_size
+        updates["fast_transcribe_enabled"] = self.spec.fast_transcribe_enabled
+        updates["subtitle_policy"] = self.spec.transcribe_subtitle_policy
+        updates["subtitle_quality_check"] = self.spec.transcribe_subtitle_quality_check
+        updates["subtitle_min_alnum_ratio"] = self.spec.transcribe_subtitle_min_alnum_ratio
+        updates["subtitle_max_repeat_line_ratio"] = self.spec.transcribe_subtitle_max_repeat_line_ratio
+        updates["ocr_policy"] = self.spec.transcribe_ocr_policy
+        self.stats.setdefault("transcribe_quality_preset", {}).update(updates)
+
     def _apply_transcribe_tuner(self) -> Dict[str, object]:
         gpu_memory = detect_gpu_memory_gb(device=self.spec.transcribe_device)
         recommended = recommend_faster_whisper_settings(
@@ -2912,6 +3014,7 @@ class DataCurationPipeline:
                 }
                 return
             raise FileNotFoundError("Missing train_candidates.jsonl for transcription.")
+        original_input_path = input_path
 
         scan_index = self.workspace / "scan_index.jsonl"
         if scan_index.exists():
@@ -2924,15 +3027,43 @@ class DataCurationPipeline:
             effective_preset = "max-performance"
             self.spec.performance_preset = effective_preset
         self._tune_transcribe_for_performance(effective_preset)
+        self._apply_transcribe_quality_preset()
+        subtitle_policy = (self.spec.transcribe_subtitle_policy or "").strip().lower()
+        if not subtitle_policy:
+            subtitle_policy = "prefer" if self.spec.transcribe_prefer_subtitles else "off"
+            self.spec.transcribe_subtitle_policy = subtitle_policy
+        if not self.spec.transcribe_ocr_policy:
+            self.spec.transcribe_ocr_policy = "heuristic"
+        if subtitle_policy in {"prefer", "require"} and self.spec.fast_transcribe_enabled:
+            self.spec.fast_transcribe_enabled = False
+            self.stats.setdefault("transcribe_subtitle_preference", {})[
+                "fast_transcribe_disabled"
+            ] = True
         output_mode = self._resolve_transcribe_output_mode(input_path)
         output_path = self._transcribed_output_file()
         output_dir = self._transcribed_output_dir() if output_mode == "per-file" else None
+        if self.spec.transcribe_subtitle_audit:
+            audit_path = (
+                self.spec.transcribe_subtitle_audit_output
+                if self.spec.transcribe_subtitle_audit_output
+                else output_path.with_name("subtitle_audit.jsonl")
+            )
+            self.outputs["subtitle_audit"] = str(audit_path)
+        if subtitle_policy == "require" or self.spec.transcribe_subtitle_missing_path:
+            missing_path = (
+                self.spec.transcribe_subtitle_missing_path
+                if self.spec.transcribe_subtitle_missing_path
+                else output_path.with_name("subtitle_missing.jsonl")
+            )
+            self.outputs["subtitle_missing"] = str(missing_path)
         fast_stats = None
         fast_transcribe_used = False
+        fast_transcribe_attempted = False
         if (
             self.spec.fast_transcribe_enabled
             and (self.spec.transcribe_engine or "auto").strip().lower() in {"auto", "faster-whisper"}
         ):
+            fast_transcribe_attempted = True
             media_candidates, non_media_path = self._split_fast_transcribe_inputs(input_path)
             try:
                 fast_stats = self._run_fast_transcribe(
@@ -2966,12 +3097,21 @@ class DataCurationPipeline:
                     fast_transcribe=True,
                 )
                 return
-            if non_media_path:
-                input_path = non_media_path
-            if not (fast_stats and fast_stats.get("records")):
+            if fast_transcribe_used:
+                if non_media_path:
+                    input_path = non_media_path
+            if media_candidates and not (fast_stats and fast_stats.get("records")):
                 self.stats.setdefault("fast_transcribe_errors", []).append(
                     "Fast transcriber produced no records."
                 )
+                if fast_transcribe_attempted:
+                    self.stats.setdefault("fast_transcribe_fallback", {}).update(
+                        {
+                            "mode": "full_transcribe",
+                            "reason": "fast_transcribe_failed",
+                        }
+                    )
+                    input_path = original_input_path
         args = [
             "--input",
             str(input_path),
@@ -2988,6 +3128,47 @@ class DataCurationPipeline:
             "--max-chars",
             str(self.spec.transcribe_max_chars),
         ]
+        if subtitle_policy and subtitle_policy != "off":
+            args.extend(["--subtitle-policy", subtitle_policy])
+        elif self.spec.transcribe_prefer_subtitles:
+            args.append("--prefer-subtitles")
+        if self.spec.transcribe_subtitle_quality_check:
+            args.append("--subtitle-quality-check")
+        if self.spec.transcribe_subtitle_min_chars:
+            args.extend(["--subtitle-min-chars", str(self.spec.transcribe_subtitle_min_chars)])
+        if self.spec.transcribe_subtitle_min_words > 0:
+            args.extend(["--subtitle-min-words", str(self.spec.transcribe_subtitle_min_words)])
+        if self.spec.transcribe_subtitle_min_alnum_ratio > 0:
+            args.extend(
+                [
+                    "--subtitle-min-alnum-ratio",
+                    str(self.spec.transcribe_subtitle_min_alnum_ratio),
+                ]
+            )
+        if self.spec.transcribe_subtitle_max_repeat_line_ratio > 0:
+            args.extend(
+                [
+                    "--subtitle-max-repeat-line-ratio",
+                    str(self.spec.transcribe_subtitle_max_repeat_line_ratio),
+                ]
+            )
+        if self.spec.transcribe_subtitle_audit:
+            args.append("--subtitle-audit")
+        if self.spec.transcribe_subtitle_audit_threshold:
+            args.extend(
+                [
+                    "--subtitle-audit-threshold",
+                    str(self.spec.transcribe_subtitle_audit_threshold),
+                ]
+            )
+        if self.spec.transcribe_subtitle_audit_output:
+            args.extend(["--subtitle-audit-output", str(self.spec.transcribe_subtitle_audit_output)])
+        if self.spec.transcribe_subtitle_missing_path:
+            args.extend(
+                ["--subtitle-missing-path", str(self.spec.transcribe_subtitle_missing_path)]
+            )
+        if self.spec.transcribe_ocr_policy:
+            args.extend(["--ocr-policy", self.spec.transcribe_ocr_policy])
         if self.spec.transcribe_faster_whisper_batch_size > 0:
             args.extend(
                 [
@@ -3047,6 +3228,12 @@ class DataCurationPipeline:
             args.append("--pdf-images")
             if self.spec.transcribe_pdf_images_dir:
                 args.extend(["--pdf-images-dir", str(self.spec.transcribe_pdf_images_dir)])
+        if self.spec.transcribe_prefer_subtitles:
+            args.append("--prefer-subtitles")
+            if self.spec.transcribe_subtitle_min_chars > 0:
+                args.extend(
+                    ["--subtitle-min-chars", str(self.spec.transcribe_subtitle_min_chars)]
+                )
 
         denylist_path = self.workspace / "transcribe_denylist.txt"
         args.extend(["--denylist-path", str(denylist_path)])
@@ -4943,18 +5130,86 @@ class DataCurationPipeline:
         inbox.mkdir(parents=True, exist_ok=True)
         return inbox
 
+    @staticmethod
+    def _load_scan_language_map(raw: Optional[str]) -> Dict[str, List[str]]:
+        if not raw:
+            return {}
+        path = Path(raw)
+        payload = raw
+        if path.exists():
+            payload = path.read_text(encoding="utf-8")
+        try:
+            data = json.loads(payload)
+        except Exception as exc:
+            raise ValueError("scan_language_map must be valid JSON or a JSON file path.") from exc
+        if not isinstance(data, dict):
+            raise ValueError("scan_language_map must be a JSON object.")
+        mapping: Dict[str, List[str]] = {}
+        for lang, patterns in data.items():
+            lang_key = str(lang).strip().lower()
+            if not lang_key:
+                continue
+            if isinstance(patterns, str):
+                entries = [patterns]
+            elif isinstance(patterns, list):
+                entries = [str(item) for item in patterns]
+            else:
+                continue
+            normalized = [item.strip().lower() for item in entries if str(item).strip()]
+            if normalized:
+                mapping[lang_key] = normalized
+        return mapping
+
+    def _resolve_scan_language(self, path: Path) -> Optional[str]:
+        if not self._scan_language_map:
+            return None
+        parts = [part.lower() for part in path.parent.parts if part not in {"", os.sep}]
+        for part in reversed(parts):
+            for lang, patterns in self._scan_language_map.items():
+                for pattern in patterns:
+                    if fnmatch.fnmatch(part, pattern):
+                        return lang
+        return None
+
     def _write_scan_index(self, roots: Iterable[Path], out_path: Path) -> int:
         seen: set[str] = set()
         count = 0
+        filtered = 0
+        language_counts: Dict[str, int] = {}
+        unknown = 0
         with out_path.open("w", encoding="utf-8") as handle:
             for entry in self._scan_roots(roots):
                 self._raise_if_skip_requested("scan")
                 key = entry.get("path", "")
                 if not key or key in seen:
                     continue
+                language = entry.get("language")
+                if self._scan_language_filter:
+                    if language:
+                        if str(language).lower() not in self._scan_language_filter:
+                            filtered += 1
+                            continue
+                    elif not self.spec.scan_language_include_unknown:
+                        filtered += 1
+                        continue
                 seen.add(key)
                 handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
                 count += 1
+                if language:
+                    lang_key = str(language).strip().lower()
+                    if lang_key:
+                        language_counts[lang_key] = language_counts.get(lang_key, 0) + 1
+                else:
+                    unknown += 1
+        if self._scan_language_map or self._scan_language_filter:
+            self.stats["scan_language"] = {
+                "mapped": bool(self._scan_language_map),
+                "filter": sorted(self._scan_language_filter),
+                "include_unknown": bool(self.spec.scan_language_include_unknown),
+                "counts": dict(sorted(language_counts.items(), key=lambda x: x[1], reverse=True)),
+                "unknown": unknown,
+                "filtered": filtered,
+            }
         return count
 
     def _scan_roots(self, roots: Iterable[Path]) -> Iterable[Dict[str, Any]]:
@@ -4972,20 +5227,24 @@ class DataCurationPipeline:
                     full_path = dirpath / name
                     yield self._file_entry(full_path)
 
-    @staticmethod
-    def _file_entry(path: Path) -> Dict[str, Any]:
+    def _file_entry(self, path: Path) -> Dict[str, Any]:
         path = path.resolve()
         try:
             stat = path.stat()
             size = stat.st_size
         except Exception:
             size = 0
-        return {
+        entry = {
             "path": str(path),
             "name": path.name,
             "extension": path.suffix.lower().lstrip("."),
             "size": size,
         }
+        language = self._resolve_scan_language(path)
+        if language:
+            entry["language"] = language
+            entry["language_source"] = "folder"
+        return entry
 
     def _has_scan_filters(self) -> bool:
         return bool(

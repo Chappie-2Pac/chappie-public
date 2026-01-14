@@ -1325,6 +1325,23 @@ def parse_args() -> argparse.Namespace:
         help="Path to denylist patterns file",
     )
     pipeline.add_argument(
+        "--pipeline-scan-language-map",
+        help=(
+            "JSON mapping for folder name language hints "
+            "(e.g. '{\"de\":[\"de\",\"deu\"],\"en\":[\"en\",\"eng\"]}' or file path)."
+        ),
+    )
+    pipeline.add_argument(
+        "--pipeline-scan-language",
+        action="append",
+        help="Scan only items that match these languages (repeatable or comma-separated).",
+    )
+    pipeline.add_argument(
+        "--pipeline-scan-language-include-unknown",
+        action="store_true",
+        help="Include items without language match when scan language filter is set.",
+    )
+    pipeline.add_argument(
         "--pipeline-auto-deny",
         dest="pipeline_auto_deny",
         action="store_true",
@@ -1412,6 +1429,74 @@ def parse_args() -> argparse.Namespace:
     pipeline.add_argument(
         "--pipeline-transcribe-language",
         help="Transcription language hint (e.g. en, de)",
+    )
+    pipeline.add_argument(
+        "--pipeline-transcribe-quality-preset",
+        choices=["auto", "balanced", "high-accuracy", "max-accuracy"],
+        default=None,
+        help="Transcription quality preset (default: balanced).",
+    )
+    pipeline.add_argument(
+        "--pipeline-transcribe-prefer-subtitles",
+        dest="pipeline_transcribe_prefer_subtitles",
+        action="store_true",
+        help="Prefer matching .srt/.vtt subtitles over ASR when available.",
+    )
+    pipeline.add_argument(
+        "--pipeline-no-transcribe-prefer-subtitles",
+        dest="pipeline_transcribe_prefer_subtitles",
+        action="store_false",
+        help="Disable subtitle preference for media transcription.",
+    )
+    pipeline.set_defaults(pipeline_transcribe_prefer_subtitles=None)
+    pipeline.add_argument(
+        "--pipeline-transcribe-subtitle-min-chars",
+        type=int,
+        default=None,
+        help="Minimum subtitle chars to accept as transcript (default: 200).",
+    )
+    pipeline.add_argument(
+        "--pipeline-transcribe-subtitle-policy",
+        choices=["off", "prefer", "require"],
+        help="Subtitle policy (off, prefer, require).",
+    )
+    pipeline.add_argument(
+        "--pipeline-transcribe-subtitle-quality-check",
+        action="store_true",
+        help="Enable subtitle quality checks before accepting subtitles.",
+    )
+    pipeline.add_argument(
+        "--pipeline-transcribe-subtitle-min-words",
+        type=int,
+        help="Minimum subtitle words to accept (0 = disabled).",
+    )
+    pipeline.add_argument(
+        "--pipeline-transcribe-subtitle-min-alnum-ratio",
+        type=float,
+        help="Minimum subtitle alnum ratio (0 = disabled).",
+    )
+    pipeline.add_argument(
+        "--pipeline-transcribe-subtitle-max-repeat-line-ratio",
+        type=float,
+        help="Maximum ratio of repeated subtitle lines (0 = disabled).",
+    )
+    pipeline.add_argument(
+        "--pipeline-transcribe-subtitle-audit",
+        action="store_true",
+        help="Run ASR alongside subtitles and record audit metrics.",
+    )
+    pipeline.add_argument(
+        "--pipeline-transcribe-subtitle-audit-threshold",
+        type=float,
+        help="Similarity threshold to flag subtitle audit mismatches (default: 0.85).",
+    )
+    pipeline.add_argument(
+        "--pipeline-transcribe-subtitle-audit-output",
+        help="Override subtitle audit JSONL output path.",
+    )
+    pipeline.add_argument(
+        "--pipeline-transcribe-subtitle-missing-path",
+        help="Path for JSONL listing media without usable subtitles.",
     )
     pipeline.add_argument(
         "--pipeline-transcribe-auto-language",
@@ -1560,6 +1645,11 @@ def parse_args() -> argparse.Namespace:
         "--pipeline-transcribe-ocr-pdf",
         action="store_true",
         help="Enable OCR for PDFs (ocrmypdf required)",
+    )
+    pipeline.add_argument(
+        "--pipeline-transcribe-ocr-policy",
+        choices=["off", "fallback", "heuristic", "force"],
+        help="OCR policy (off, fallback, heuristic, force).",
     )
     pipeline.add_argument(
         "--pipeline-transcribe-ocr-engine",
@@ -2115,6 +2205,18 @@ def _parse_extensions(raw: Optional[str]) -> Optional[Set[str]]:
     return extensions
 
 
+def _split_csv(values: Optional[List[str]]) -> List[str]:
+    if not values:
+        return []
+    items: List[str] = []
+    for raw in values:
+        for part in str(raw).split(","):
+            value = part.strip().lower()
+            if value and value not in items:
+                items.append(value)
+    return items
+
+
 def _collect_files(
     inputs: List[str],
     *,
@@ -2658,6 +2760,22 @@ def _apply_pipeline_defaults(
         deny_file = str(defaults.get("denylist_file", "") or "").strip()
         if deny_file:
             args.pipeline_deny_file = deny_file
+    if force or not args.pipeline_scan_language_map:
+        scan_lang_map = str(defaults.get("scan_language_map", "") or "").strip()
+        if scan_lang_map:
+            args.pipeline_scan_language_map = scan_lang_map
+    if force or not args.pipeline_scan_language:
+        scan_langs = defaults.get("scan_languages")
+        if isinstance(scan_langs, str) and scan_langs.strip():
+            args.pipeline_scan_language = [scan_langs]
+        elif isinstance(scan_langs, list):
+            cleaned = [str(item).strip() for item in scan_langs if str(item).strip()]
+            if cleaned:
+                args.pipeline_scan_language = cleaned
+    if force or not args.pipeline_scan_language_include_unknown:
+        include_unknown = defaults.get("scan_language_include_unknown")
+        if isinstance(include_unknown, bool):
+            args.pipeline_scan_language_include_unknown = include_unknown
     if force or not args.pipeline_transmission_host:
         host = str(defaults.get("transmission_host", "") or "").strip()
         if host:
@@ -2721,6 +2839,54 @@ def _apply_pipeline_defaults(
     if force or not args.pipeline_transcribe_language:
         lang = str(defaults.get("transcribe_language", "") or "").strip()
         args.pipeline_transcribe_language = lang if (force or lang) else args.pipeline_transcribe_language
+    if force or not args.pipeline_transcribe_quality_preset:
+        preset = str(defaults.get("transcribe_quality_preset", "") or "").strip().lower()
+        if preset in {"auto", "balanced", "high-accuracy", "max-accuracy"}:
+            args.pipeline_transcribe_quality_preset = preset
+    if force or args.pipeline_transcribe_prefer_subtitles is None:
+        prefer = defaults.get("transcribe_prefer_subtitles")
+        if isinstance(prefer, bool):
+            args.pipeline_transcribe_prefer_subtitles = prefer
+    if force or args.pipeline_transcribe_subtitle_min_chars is None:
+        min_chars = defaults.get("transcribe_subtitle_min_chars")
+        if isinstance(min_chars, int) and min_chars > 0:
+            args.pipeline_transcribe_subtitle_min_chars = min_chars
+    if force or not args.pipeline_transcribe_subtitle_policy:
+        policy = str(defaults.get("transcribe_subtitle_policy", "") or "").strip().lower()
+        if policy in {"off", "prefer", "require"}:
+            args.pipeline_transcribe_subtitle_policy = policy
+    if force or not args.pipeline_transcribe_subtitle_quality_check:
+        quality_check = defaults.get("transcribe_subtitle_quality_check")
+        if isinstance(quality_check, bool) and quality_check:
+            args.pipeline_transcribe_subtitle_quality_check = True
+    if force or args.pipeline_transcribe_subtitle_min_words is None:
+        min_words = defaults.get("transcribe_subtitle_min_words")
+        if isinstance(min_words, int) and min_words >= 0:
+            args.pipeline_transcribe_subtitle_min_words = min_words
+    if force or args.pipeline_transcribe_subtitle_min_alnum_ratio is None:
+        min_ratio = defaults.get("transcribe_subtitle_min_alnum_ratio")
+        if isinstance(min_ratio, (int, float)) and min_ratio >= 0:
+            args.pipeline_transcribe_subtitle_min_alnum_ratio = float(min_ratio)
+    if force or args.pipeline_transcribe_subtitle_max_repeat_line_ratio is None:
+        max_repeat = defaults.get("transcribe_subtitle_max_repeat_line_ratio")
+        if isinstance(max_repeat, (int, float)) and max_repeat >= 0:
+            args.pipeline_transcribe_subtitle_max_repeat_line_ratio = float(max_repeat)
+    if force or not args.pipeline_transcribe_subtitle_audit:
+        audit = defaults.get("transcribe_subtitle_audit")
+        if isinstance(audit, bool) and audit:
+            args.pipeline_transcribe_subtitle_audit = True
+    if force or args.pipeline_transcribe_subtitle_audit_threshold is None:
+        threshold = defaults.get("transcribe_subtitle_audit_threshold")
+        if isinstance(threshold, (int, float)) and threshold > 0:
+            args.pipeline_transcribe_subtitle_audit_threshold = float(threshold)
+    if force or not args.pipeline_transcribe_subtitle_audit_output:
+        audit_output = str(defaults.get("transcribe_subtitle_audit_output", "") or "").strip()
+        if audit_output:
+            args.pipeline_transcribe_subtitle_audit_output = audit_output
+    if force or not args.pipeline_transcribe_subtitle_missing_path:
+        missing_path = str(defaults.get("transcribe_subtitle_missing_path", "") or "").strip()
+        if missing_path:
+            args.pipeline_transcribe_subtitle_missing_path = missing_path
     if force:
         args.pipeline_transcribe_ocr_pdf = bool(defaults.get("transcribe_ocr_pdf", False))
     elif not args.pipeline_transcribe_ocr_pdf:
@@ -2734,6 +2900,10 @@ def _apply_pipeline_defaults(
         ocr_engine = str(defaults.get("transcribe_ocr_engine", "") or "").strip().lower()
         if ocr_engine:
             args.pipeline_transcribe_ocr_engine = ocr_engine
+    if force or not args.pipeline_transcribe_ocr_policy:
+        ocr_policy = str(defaults.get("transcribe_ocr_policy", "") or "").strip().lower()
+        if ocr_policy in {"off", "fallback", "heuristic", "force"}:
+            args.pipeline_transcribe_ocr_policy = ocr_policy
     if force or not args.pipeline_source:
         source = str(defaults.get("pipeline_source", "") or "").strip()
         if source:
@@ -3294,11 +3464,18 @@ def _apply_pipeline_overrides(spec: PipelineSpec, overrides: Dict[str, Any]) -> 
 def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) -> None:
     mode = "full" if args.pipeline_full else "lite"
     source_text = ", ".join(args.pipeline_source or [])
+    scan_langs = ",".join(_split_csv(args.pipeline_scan_language))
     lines = []
     if language == "de":
         lines.append("Pipeline-Settings (Run)")
         lines.append(f"- Mode: {mode}")
         lines.append(f"- Source: {_format_optional_str(source_text)}")
+        if args.pipeline_scan_language_map or scan_langs:
+            lines.append(
+                f"- Scan-Sprache: map={_format_optional_str(args.pipeline_scan_language_map)} | "
+                f"filter={_format_optional_str(scan_langs)} | "
+                f"include_unknown={_flag(bool(args.pipeline_scan_language_include_unknown))}"
+            )
         lines.append(
             f"- Auto-Batch: {_flag(bool(args.pipeline_auto_batch))} | "
             f"threshold_gb={_format_optional_float(args.pipeline_auto_batch_threshold_gb)} | "
@@ -3335,6 +3512,15 @@ def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) ->
             f"| auto_lang={_flag(bool(args.pipeline_transcribe_auto_language))} "
             f"| auto_tune={_flag(bool(args.pipeline_transcribe_auto_tune))} "
             f"| lang={_format_optional_str(args.pipeline_transcribe_language)}"
+        )
+        lines.append(
+            f"- Untertitel: policy={_format_optional_str(args.pipeline_transcribe_subtitle_policy)} | "
+            f"prefer={_flag(bool(args.pipeline_transcribe_prefer_subtitles))} | "
+            f"quality_check={_flag(bool(args.pipeline_transcribe_subtitle_quality_check))} | "
+            f"audit={_flag(bool(args.pipeline_transcribe_subtitle_audit))}"
+        )
+        lines.append(
+            f"- OCR Policy: {_format_optional_str(args.pipeline_transcribe_ocr_policy)}"
         )
         lines.append(
             f"- Performance: preset={args.pipeline_performance_preset} | "
@@ -3383,6 +3569,12 @@ def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) ->
         lines.append("Pipeline settings (run)")
         lines.append(f"- Mode: {mode}")
         lines.append(f"- Source: {_format_optional_str(source_text)}")
+        if args.pipeline_scan_language_map or scan_langs:
+            lines.append(
+                f"- Scan language: map={_format_optional_str(args.pipeline_scan_language_map)} | "
+                f"filter={_format_optional_str(scan_langs)} | "
+                f"include_unknown={_flag(bool(args.pipeline_scan_language_include_unknown))}"
+            )
         lines.append(
             f"- Auto batch: {_flag(bool(args.pipeline_auto_batch))} | "
             f"threshold_gb={_format_optional_float(args.pipeline_auto_batch_threshold_gb)} | "
@@ -3419,6 +3611,15 @@ def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) ->
             f"| auto_lang={_flag(bool(args.pipeline_transcribe_auto_language))} "
             f"| auto_tune={_flag(bool(args.pipeline_transcribe_auto_tune))} "
             f"| lang={_format_optional_str(args.pipeline_transcribe_language)}"
+        )
+        lines.append(
+            f"- Subtitles: policy={_format_optional_str(args.pipeline_transcribe_subtitle_policy)} | "
+            f"prefer={_flag(bool(args.pipeline_transcribe_prefer_subtitles))} | "
+            f"quality_check={_flag(bool(args.pipeline_transcribe_subtitle_quality_check))} | "
+            f"audit={_flag(bool(args.pipeline_transcribe_subtitle_audit))}"
+        )
+        lines.append(
+            f"- OCR policy: {_format_optional_str(args.pipeline_transcribe_ocr_policy)}"
         )
         lines.append(
             f"- Performance: preset={args.pipeline_performance_preset} | "
@@ -4347,6 +4548,12 @@ def _run_llm_pipeline(
         spec.allowlist_file = Path(args.pipeline_allow_file)
     if args.pipeline_deny_file:
         spec.denylist_file = Path(args.pipeline_deny_file)
+    if args.pipeline_scan_language_map:
+        spec.scan_language_map = args.pipeline_scan_language_map
+    scan_languages = _split_csv(args.pipeline_scan_language)
+    if scan_languages:
+        spec.scan_languages = scan_languages
+    spec.scan_language_include_unknown = bool(args.pipeline_scan_language_include_unknown)
     spec.quality_enabled = args.pipeline_quality
     spec.quality_min_chars = args.pipeline_quality_min_chars
     spec.quality_max_chars = args.pipeline_quality_max_chars
@@ -4361,6 +4568,38 @@ def _run_llm_pipeline(
     spec.transcribe_engine = args.pipeline_transcribe_engine
     spec.transcribe_model = args.pipeline_transcribe_model
     spec.transcribe_language = args.pipeline_transcribe_language
+    spec.transcribe_quality_preset = args.pipeline_transcribe_quality_preset or "balanced"
+    spec.transcribe_prefer_subtitles = bool(args.pipeline_transcribe_prefer_subtitles)
+    if args.pipeline_transcribe_subtitle_policy:
+        spec.transcribe_subtitle_policy = args.pipeline_transcribe_subtitle_policy
+    spec.transcribe_subtitle_quality_check = bool(
+        args.pipeline_transcribe_subtitle_quality_check
+    )
+    if args.pipeline_transcribe_subtitle_min_chars is not None:
+        spec.transcribe_subtitle_min_chars = int(args.pipeline_transcribe_subtitle_min_chars)
+    if args.pipeline_transcribe_subtitle_min_words is not None:
+        spec.transcribe_subtitle_min_words = int(args.pipeline_transcribe_subtitle_min_words)
+    if args.pipeline_transcribe_subtitle_min_alnum_ratio is not None:
+        spec.transcribe_subtitle_min_alnum_ratio = float(
+            args.pipeline_transcribe_subtitle_min_alnum_ratio
+        )
+    if args.pipeline_transcribe_subtitle_max_repeat_line_ratio is not None:
+        spec.transcribe_subtitle_max_repeat_line_ratio = float(
+            args.pipeline_transcribe_subtitle_max_repeat_line_ratio
+        )
+    spec.transcribe_subtitle_audit = bool(args.pipeline_transcribe_subtitle_audit)
+    if args.pipeline_transcribe_subtitle_audit_threshold is not None:
+        spec.transcribe_subtitle_audit_threshold = float(
+            args.pipeline_transcribe_subtitle_audit_threshold
+        )
+    if args.pipeline_transcribe_subtitle_audit_output:
+        spec.transcribe_subtitle_audit_output = Path(
+            args.pipeline_transcribe_subtitle_audit_output
+        ).expanduser()
+    if args.pipeline_transcribe_subtitle_missing_path:
+        spec.transcribe_subtitle_missing_path = Path(
+            args.pipeline_transcribe_subtitle_missing_path
+        ).expanduser()
     spec.transcribe_auto_language = args.pipeline_transcribe_auto_language
     spec.transcribe_language_map = args.pipeline_transcribe_language_map
     spec.transcribe_language_detect_model = args.pipeline_transcribe_detect_model
@@ -4379,6 +4618,8 @@ def _run_llm_pipeline(
     spec.transcribe_ocr_engine = args.pipeline_transcribe_ocr_engine
     spec.transcribe_ocr_lang = args.pipeline_transcribe_ocr_lang
     spec.transcribe_ocr_tessdata = args.pipeline_transcribe_ocr_tessdata
+    if args.pipeline_transcribe_ocr_policy:
+        spec.transcribe_ocr_policy = args.pipeline_transcribe_ocr_policy
     spec.transcribe_pdf_images = args.pipeline_transcribe_pdf_images
     if args.pipeline_transcribe_pdf_images_dir:
         spec.transcribe_pdf_images_dir = Path(args.pipeline_transcribe_pdf_images_dir).expanduser()

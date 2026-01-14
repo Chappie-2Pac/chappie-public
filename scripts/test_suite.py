@@ -11,6 +11,7 @@ import os
 import site
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import List
 
@@ -137,6 +138,42 @@ def _gpu_smoke_command(python: str, media_path: str, engine: str) -> List[List[s
     ]
 
 
+def _gpu_pipeline_smoke_command(python: str, media_path: str, engine: str) -> List[List[str]]:
+    target = Path(media_path).expanduser()
+    if not target.exists():
+        raise FileNotFoundError(target)
+    run_id = f"gpu_pipeline_smoke_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}"
+    return [
+        [
+            python,
+            "scripts/run_chappie.py",
+            "--mode",
+            "llm-pipeline",
+            "--pipeline-run-id",
+            run_id,
+            "--pipeline-task",
+            "GPU Pipeline Smoke",
+            "--pipeline-source",
+            str(target),
+            "--pipeline-lite",
+            "--pipeline-transcribe",
+            "--pipeline-stop-after",
+            "transcribe",
+            "--pipeline-no-auto-batch",
+            "--pipeline-no-fast-transcribe",
+            "--pipeline-search-provider",
+            "none",
+            "--pipeline-transcribe-device",
+            "cuda",
+            "--pipeline-transcribe-engine",
+            engine,
+            "--pipeline-transcribe-model",
+            "tiny",
+            "--no-run-settings",
+        ]
+    ]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Chappie test suite runner")
     parser.add_argument("--list", action="store_true", help="List available tests")
@@ -215,6 +252,15 @@ def main() -> int:
             ),
             "commands": [],
         },
+        {
+            "id": "5",
+            "name": "gpu-pipeline-smoke",
+            "description": (
+                "Run pipeline transcribe step on CUDA "
+                "(requires --gpu-smoke-media or CHAPPIE_GPU_SMOKE_MEDIA)."
+            ),
+            "commands": [],
+        },
     ]
 
     if args.list:
@@ -239,12 +285,17 @@ def main() -> int:
     for item in tests:
         if item["id"] not in selection:
             continue
-        if item["id"] == "4":
+        if item["id"] in {"4", "5"}:
             if not gpu_media:
                 print(f"[Skip] {item['name']}: missing --gpu-smoke-media or CHAPPIE_GPU_SMOKE_MEDIA")
                 continue
             try:
-                item["commands"] = _gpu_smoke_command(python, gpu_media, gpu_engine)
+                if item["id"] == "4":
+                    item["commands"] = _gpu_smoke_command(python, gpu_media, gpu_engine)
+                else:
+                    item["commands"] = _gpu_pipeline_smoke_command(
+                        python, gpu_media, gpu_engine
+                    )
             except FileNotFoundError:
                 print(f"[Skip] {item['name']}: media file not found")
                 continue

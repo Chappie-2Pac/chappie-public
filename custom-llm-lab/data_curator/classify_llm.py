@@ -77,6 +77,10 @@ BLOCK_STRINGS = {
     "[tgx]",
 }
 
+BLOCK_NAMES = {
+    "inbox_manifest.json",
+}
+
 REVIEW_KEYWORDS = {
     "crack", "keygen", "patched",
     "serial", "license key",
@@ -131,6 +135,9 @@ def flush_cache(db: sqlite3.Connection, pending: list[tuple[str, str]]) -> None:
 def rule_classify(name: str) -> str:
     lname = name.lower()
     ext = Path(name).suffix.lower()
+
+    if lname in BLOCK_NAMES:
+        return "BLOCK"
 
     # --- HARD BLOCK BY EXT ---
     if ext in BLOCK_EXT:

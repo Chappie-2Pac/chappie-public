@@ -66,6 +66,7 @@ storage/*
 !storage/config.example.json
 !storage/config.llm.provider.example
 !storage/settings.example.json
+!storage/*.example.json
 scan_index.jsonl
 CHAPPIE_INVENTORY.csv
 CHAPPIE_INVENTORY.json

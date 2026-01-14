@@ -7,18 +7,21 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import difflib
 import inspect
 import fnmatch
 import hashlib
 import html as html_lib
 import json
 import os
+import re
 import shutil
 import site
 import subprocess
 import sys
 import tempfile
 import wave
+from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -65,6 +68,20 @@ TEXT_EXT = {
     ".yml",
     ".log",
 }
+
+SUBTITLE_EXT = {".srt", ".vtt"}
+SUBTITLE_SUFFIXES = (
+    "_en",
+    ".en",
+    "-en",
+    "_de",
+    ".de",
+    "-de",
+    "_eng",
+    ".eng",
+    "_deu",
+    ".deu",
+)
 
 TEXT_TYPE_OVERRIDES = {
     ".md": "markdown",
@@ -229,6 +246,12 @@ def parse_args() -> argparse.Namespace:
         help="OCR engine for PDFs (default: tesseract)",
     )
     parser.add_argument(
+        "--ocr-policy",
+        choices=["off", "fallback", "heuristic", "force"],
+        default="heuristic",
+        help="OCR policy (off, fallback, heuristic, force).",
+    )
+    parser.add_argument(
         "--ocr-lang",
         default="eng",
         help="OCR language for PDFs",
@@ -245,6 +268,65 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--pdf-images-dir",
         help="Directory for extracted PDF images (default: <output>/pdf_images)",
+    )
+    parser.add_argument(
+        "--prefer-subtitles",
+        action="store_true",
+        help="Prefer matching .srt/.vtt subtitles over ASR for media files (legacy).",
+    )
+    parser.add_argument(
+        "--subtitle-policy",
+        choices=["off", "prefer", "require"],
+        default="off",
+        help="Subtitle policy (off, prefer, require).",
+    )
+    parser.add_argument(
+        "--subtitle-quality-check",
+        action="store_true",
+        help="Enable subtitle quality checks before accepting subtitles.",
+    )
+    parser.add_argument(
+        "--subtitle-min-chars",
+        type=int,
+        default=200,
+        help="Minimum subtitle characters to accept as transcript.",
+    )
+    parser.add_argument(
+        "--subtitle-min-words",
+        type=int,
+        default=0,
+        help="Minimum subtitle words to accept (0 = disabled).",
+    )
+    parser.add_argument(
+        "--subtitle-min-alnum-ratio",
+        type=float,
+        default=0.0,
+        help="Minimum subtitle alnum ratio (0 = disabled).",
+    )
+    parser.add_argument(
+        "--subtitle-max-repeat-line-ratio",
+        type=float,
+        default=0.0,
+        help="Maximum ratio of repeated subtitle lines (0 = disabled).",
+    )
+    parser.add_argument(
+        "--subtitle-audit",
+        action="store_true",
+        help="Run ASR alongside subtitles and record audit metrics.",
+    )
+    parser.add_argument(
+        "--subtitle-audit-threshold",
+        type=float,
+        default=0.85,
+        help="Similarity threshold to flag subtitle audit mismatches.",
+    )
+    parser.add_argument(
+        "--subtitle-audit-output",
+        help="Override subtitle audit JSONL output path.",
+    )
+    parser.add_argument(
+        "--subtitle-missing-path",
+        help="Path for JSONL listing media without usable subtitles.",
     )
     parser.add_argument(
         "--resume",
@@ -492,6 +574,201 @@ def extract_html_text(raw: str) -> str:
         return _normalize_language(detect(sample))
     except Exception:
         return None
+
+
+def _extract_srt_text(path: Path) -> str:
+    lines: List[str] = []
+    for line in path.read_text(errors="ignore").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.isdigit():
+            continue
+        if "-->" in stripped:
+            continue
+        lines.append(line)
+    return "\n".join(lines).strip()
+
+
+def _extract_vtt_text(path: Path) -> str:
+    lines: List[str] = []
+    skip_block = False
+    for line in path.read_text(errors="ignore").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            skip_block = False
+            continue
+        upper = stripped.upper()
+        if upper.startswith("WEBVTT"):
+            continue
+        if upper.startswith(("NOTE", "STYLE", "REGION")):
+            skip_block = True
+            continue
+        if skip_block:
+            continue
+        if stripped.isdigit():
+            continue
+        if "-->" in stripped:
+            continue
+        lines.append(line)
+    return "\n".join(lines).strip()
+
+
+def _read_subtitle_text(path: Path) -> Optional[str]:
+    ext = path.suffix.lower()
+    if ext == ".srt":
+        return _extract_srt_text(path)
+    if ext == ".vtt":
+        return _extract_vtt_text(path)
+    return None
+
+
+def _subtitle_quality_metrics(text: str) -> Dict[str, float]:
+    cleaned = text.strip()
+    chars = len(cleaned)
+    words = len([item for item in re.split(r"\s+", cleaned) if item]) if cleaned else 0
+    alnum = sum(1 for ch in cleaned if ch.isalnum())
+    non_space = sum(1 for ch in cleaned if not ch.isspace())
+    alnum_ratio = alnum / non_space if non_space else 0.0
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    repeat_ratio = 0.0
+    if lines:
+        counts = Counter(lines)
+        repeat_ratio = max(counts.values()) / len(lines)
+    return {
+        "chars": float(chars),
+        "words": float(words),
+        "alnum_ratio": float(alnum_ratio),
+        "repeat_line_ratio": float(repeat_ratio),
+    }
+
+
+def _subtitle_quality_ok(
+    metrics: Dict[str, float],
+    *,
+    min_chars: int,
+    quality_check: bool,
+    min_words: int,
+    min_alnum_ratio: float,
+    max_repeat_line_ratio: float,
+) -> Tuple[bool, str]:
+    if min_chars > 0 and metrics.get("chars", 0) < min_chars:
+        return False, "min_chars"
+    if not quality_check:
+        return True, ""
+    if min_words > 0 and metrics.get("words", 0) < min_words:
+        return False, "min_words"
+    if min_alnum_ratio > 0 and metrics.get("alnum_ratio", 0.0) < min_alnum_ratio:
+        return False, "min_alnum_ratio"
+    if max_repeat_line_ratio > 0 and metrics.get("repeat_line_ratio", 0.0) > max_repeat_line_ratio:
+        return False, "repeat_line_ratio"
+    return True, ""
+
+
+def _normalize_audit_text(text: str) -> str:
+    return re.sub(r"\s+", " ", text.strip().lower())
+
+
+def _audit_similarity(subtitle_text: str, asr_text: str) -> Tuple[float, float, int, int]:
+    sub_norm = _normalize_audit_text(subtitle_text)
+    asr_norm = _normalize_audit_text(asr_text)
+    if not sub_norm or not asr_norm:
+        return 0.0, 0.0, len(sub_norm), len(asr_norm)
+    ratio = difflib.SequenceMatcher(None, sub_norm, asr_norm).ratio()
+    sub_tokens = set(re.findall(r"\w+", sub_norm))
+    asr_tokens = set(re.findall(r"\w+", asr_norm))
+    overlap = len(sub_tokens & asr_tokens) / max(1, len(sub_tokens))
+    return ratio, overlap, len(sub_norm), len(asr_norm)
+
+
+def _subtitle_candidates_for_media(path: Path) -> List[Path]:
+    candidates: List[Path] = []
+    for ext in SUBTITLE_EXT:
+        candidates.append(path.with_suffix(ext))
+        for suffix in SUBTITLE_SUFFIXES:
+            candidates.append(path.with_name(f"{path.stem}{suffix}{ext}"))
+        candidates.extend(path.parent.glob(f"{path.stem}*{ext}"))
+    unique: List[Path] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        key = str(candidate.resolve())
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(candidate)
+    return unique
+
+
+def _subtitle_language_hint(candidate: Path, base_stem: str) -> Optional[str]:
+    stem = candidate.stem
+    if not stem.startswith(base_stem):
+        return None
+    tail = stem[len(base_stem):].lstrip("._-")
+    if not tail:
+        return None
+    token = re.split(r"[._-]", tail, maxsplit=1)[0]
+    if not token.isalpha():
+        return None
+    if not (2 <= len(token) <= 3):
+        return None
+    return token.lower()
+
+
+def _pick_subtitle_for_media(
+    path: Path,
+    min_chars: int,
+    language_hint: Optional[str],
+    *,
+    quality_check: bool,
+    min_words: int,
+    min_alnum_ratio: float,
+    max_repeat_line_ratio: float,
+) -> Tuple[Optional[Path], Optional[str], Optional[str], Optional[Dict[str, float]], bool]:
+    best_path: Optional[Path] = None
+    best_text: Optional[str] = None
+    best_lang: Optional[str] = None
+    best_metrics: Optional[Dict[str, float]] = None
+    rejected_for_quality = False
+    prefer_lang = _normalize_language(language_hint) if language_hint else None
+    for candidate in _subtitle_candidates_for_media(path):
+        if not candidate.exists():
+            continue
+        text = _read_subtitle_text(candidate)
+        if not text:
+            continue
+        metrics = _subtitle_quality_metrics(text)
+        ok, _reason = _subtitle_quality_ok(
+            metrics,
+            min_chars=min_chars,
+            quality_check=quality_check,
+            min_words=min_words,
+            min_alnum_ratio=min_alnum_ratio,
+            max_repeat_line_ratio=max_repeat_line_ratio,
+        )
+        if not ok:
+            rejected_for_quality = True
+            continue
+        candidate_lang = _subtitle_language_hint(candidate, path.stem)
+        if prefer_lang and candidate_lang and candidate_lang != prefer_lang:
+            continue
+        if best_text is None:
+            best_text = text
+            best_path = candidate
+            best_lang = candidate_lang
+            best_metrics = metrics
+            continue
+        if prefer_lang and candidate_lang == prefer_lang and best_lang != prefer_lang:
+            best_text = text
+            best_path = candidate
+            best_lang = candidate_lang
+            best_metrics = metrics
+            continue
+        if len(text) > len(best_text):
+            best_text = text
+            best_path = candidate
+            best_lang = candidate_lang
+            best_metrics = metrics
+    return best_path, best_text, best_lang, best_metrics, rejected_for_quality
 
 
 class Transcriber:
@@ -1516,6 +1793,38 @@ def main() -> None:
     skipped = 0
     denied = 0
     denylist_added = 0
+    subtitle_used = 0
+    subtitle_missing = 0
+    subtitle_quality_failed = 0
+    subtitle_audit_count = 0
+    subtitle_audit_flagged = 0
+
+    subtitle_policy = (args.subtitle_policy or "off").strip().lower()
+    if subtitle_policy == "off" and args.prefer_subtitles:
+        subtitle_policy = "prefer"
+
+    subtitle_missing_path: Optional[Path] = None
+    if args.subtitle_missing_path:
+        subtitle_missing_path = Path(args.subtitle_missing_path).expanduser()
+    elif subtitle_policy == "require":
+        subtitle_missing_path = output_path.with_name("subtitle_missing.jsonl")
+
+    subtitle_audit_path: Optional[Path] = None
+    if args.subtitle_audit_output:
+        subtitle_audit_path = Path(args.subtitle_audit_output).expanduser()
+    elif args.subtitle_audit:
+        subtitle_audit_path = output_path.with_name("subtitle_audit.jsonl")
+
+    missing_handle = None
+    audit_handle = None
+    if subtitle_missing_path:
+        missing_mode = "a" if args.resume and subtitle_missing_path.exists() else "w"
+        subtitle_missing_path.parent.mkdir(parents=True, exist_ok=True)
+        missing_handle = subtitle_missing_path.open(missing_mode, encoding="utf-8")
+    if subtitle_audit_path:
+        audit_mode = "a" if args.resume and subtitle_audit_path.exists() else "w"
+        subtitle_audit_path.parent.mkdir(parents=True, exist_ok=True)
+        audit_handle = subtitle_audit_path.open(audit_mode, encoding="utf-8")
 
     mode = "a" if args.resume and output_mode == "single" and output_path.exists() else "w"
     output_handle = output_path.open(mode, encoding="utf-8") if output_mode == "single" else None
@@ -1550,44 +1859,252 @@ def main() -> None:
             text: Optional[str] = None
             entry_type: Optional[str] = None
             tmp_audio: Optional[Path] = None
+            audit_audio: Optional[Path] = None
             detected_language: Optional[str] = None
             images: List[Dict[str, Any]] = []
             language_hint = item.get("language") or args.language
             engine: Optional[str] = None
             model: Optional[str] = None
+            subtitle_path: Optional[Path] = None
+            subtitle_lang: Optional[str] = None
+            subtitle_metrics: Optional[Dict[str, float]] = None
 
             try:
                 if ext in VIDEO_EXT:
-                    if detector and not language_hint:
-                        detected_language = detector.detect(path)
-                        language_hint = detected_language or args.language
-                    route = router.resolve(language_hint)
-                    engine = route["engine"] or args.engine
-                    model = route["model"] or args.model
-                    language_hint = route["language"] or language_hint
-                    tmp_audio = extract_audio(path, duration=None)
-                    text, engine, model = _transcribe_with_fallback(
-                        tmp_audio,
-                        engine,
-                        model,
-                        language_hint,
-                        path,
-                    )
+                    if subtitle_policy in {"prefer", "require"}:
+                        (
+                            subtitle_path,
+                            subtitle_text,
+                            subtitle_lang,
+                            subtitle_metrics,
+                            rejected_for_quality,
+                        ) = _pick_subtitle_for_media(
+                            path,
+                            max(0, args.subtitle_min_chars),
+                            language_hint,
+                            quality_check=args.subtitle_quality_check,
+                            min_words=max(0, args.subtitle_min_words),
+                            min_alnum_ratio=max(0.0, args.subtitle_min_alnum_ratio),
+                            max_repeat_line_ratio=max(0.0, args.subtitle_max_repeat_line_ratio),
+                        )
+                        if subtitle_text:
+                            text = subtitle_text
+                            entry_type = f"subtitle_{subtitle_path.suffix.lstrip('.')}"
+                            engine = "subtitle"
+                            subtitle_used += 1
+                            if detector and not language_hint:
+                                detected_language = _detect_language_from_text(text)
+                                language_hint = detected_language or args.language
+                            if args.subtitle_audit:
+                                try:
+                                    if detector and not language_hint:
+                                        detected_language = detector.detect(path)
+                                        language_hint = detected_language or args.language
+                                    route = router.resolve(language_hint)
+                                    audit_engine = route["engine"] or args.engine
+                                    audit_model = route["model"] or args.model
+                                    audit_language = route["language"] or language_hint
+                                    audit_audio = extract_audio(path, duration=None)
+                                    audit_text, audit_engine, audit_model = _transcribe_with_fallback(
+                                        audit_audio,
+                                        audit_engine,
+                                        audit_model,
+                                        audit_language,
+                                        path,
+                                    )
+                                    subtitle_audit_count += 1
+                                    audit_record = {
+                                        "path": str(path),
+                                        "name": path.name,
+                                        "subtitle_path": str(subtitle_path),
+                                        "subtitle_language": subtitle_lang,
+                                        "engine": audit_engine,
+                                        "model": audit_model,
+                                    }
+                                    if audit_text:
+                                        ratio, overlap, sub_len, asr_len = _audit_similarity(
+                                            subtitle_text,
+                                            audit_text,
+                                        )
+                                        flagged = ratio < args.subtitle_audit_threshold
+                                        audit_record.update(
+                                            {
+                                                "similarity": ratio,
+                                                "token_overlap": overlap,
+                                                "subtitle_chars": sub_len,
+                                                "asr_chars": asr_len,
+                                                "flagged": flagged,
+                                            }
+                                        )
+                                        if flagged:
+                                            subtitle_audit_flagged += 1
+                                    else:
+                                        audit_record["error"] = "asr_failed"
+                                    if audit_handle:
+                                        audit_handle.write(
+                                            json.dumps(audit_record, ensure_ascii=False) + "\n"
+                                        )
+                                except Exception as exc:
+                                    print(
+                                        f"[Transcribe] Subtitle audit failed for {path}: {exc}",
+                                        file=sys.stderr,
+                                    )
+                        else:
+                            reason = "subtitle_missing"
+                            if rejected_for_quality:
+                                reason = "subtitle_quality_failed"
+                                subtitle_quality_failed += 1
+                            else:
+                                subtitle_missing += 1
+                            if missing_handle:
+                                missing_handle.write(
+                                    json.dumps(
+                                        {
+                                            "path": str(path),
+                                            "name": path.name,
+                                            "reason": reason,
+                                            "policy": subtitle_policy,
+                                            "language_hint": language_hint,
+                                        },
+                                        ensure_ascii=False,
+                                    )
+                                    + "\n"
+                                )
+                            if subtitle_policy == "require":
+                                skipped += 1
+                                continue
                     if text is None:
-                        skipped += 1
-                        if denylist_path:
-                            if _append_denylist(
-                                path,
-                                denylist_path,
-                                deny_patterns,
-                                deny_seen,
-                                "garbled transcript",
-                            ):
-                                denylist_added += 1
-                                denied += 1
-                        continue
-                    entry_type = "video"
+                        if detector and not language_hint:
+                            detected_language = detector.detect(path)
+                            language_hint = detected_language or args.language
+                        route = router.resolve(language_hint)
+                        engine = route["engine"] or args.engine
+                        model = route["model"] or args.model
+                        language_hint = route["language"] or language_hint
+                        tmp_audio = extract_audio(path, duration=None)
+                        text, engine, model = _transcribe_with_fallback(
+                            tmp_audio,
+                            engine,
+                            model,
+                            language_hint,
+                            path,
+                        )
+                        if text is None:
+                            skipped += 1
+                            if denylist_path:
+                                if _append_denylist(
+                                    path,
+                                    denylist_path,
+                                    deny_patterns,
+                                    deny_seen,
+                                    "garbled transcript",
+                                ):
+                                    denylist_added += 1
+                                    denied += 1
+                            continue
+                        entry_type = "video"
                 elif ext in AUDIO_EXT:
+                    if subtitle_policy in {"prefer", "require"}:
+                        (
+                            subtitle_path,
+                            subtitle_text,
+                            subtitle_lang,
+                            subtitle_metrics,
+                            rejected_for_quality,
+                        ) = _pick_subtitle_for_media(
+                            path,
+                            max(0, args.subtitle_min_chars),
+                            language_hint,
+                            quality_check=args.subtitle_quality_check,
+                            min_words=max(0, args.subtitle_min_words),
+                            min_alnum_ratio=max(0.0, args.subtitle_min_alnum_ratio),
+                            max_repeat_line_ratio=max(0.0, args.subtitle_max_repeat_line_ratio),
+                        )
+                        if subtitle_text:
+                            text = subtitle_text
+                            entry_type = f"subtitle_{subtitle_path.suffix.lstrip('.')}"
+                            engine = "subtitle"
+                            subtitle_used += 1
+                            if detector and not language_hint:
+                                detected_language = _detect_language_from_text(text)
+                                language_hint = detected_language or args.language
+                            if args.subtitle_audit:
+                                try:
+                                    if detector and not language_hint:
+                                        detected_language = detector.detect(path)
+                                        language_hint = detected_language or args.language
+                                    route = router.resolve(language_hint)
+                                    audit_engine = route["engine"] or args.engine
+                                    audit_model = route["model"] or args.model
+                                    audit_language = route["language"] or language_hint
+                                    audit_text, audit_engine, audit_model = _transcribe_with_fallback(
+                                        path,
+                                        audit_engine,
+                                        audit_model,
+                                        audit_language,
+                                        path,
+                                    )
+                                    subtitle_audit_count += 1
+                                    audit_record = {
+                                        "path": str(path),
+                                        "name": path.name,
+                                        "subtitle_path": str(subtitle_path),
+                                        "subtitle_language": subtitle_lang,
+                                        "engine": audit_engine,
+                                        "model": audit_model,
+                                    }
+                                    if audit_text:
+                                        ratio, overlap, sub_len, asr_len = _audit_similarity(
+                                            subtitle_text,
+                                            audit_text,
+                                        )
+                                        flagged = ratio < args.subtitle_audit_threshold
+                                        audit_record.update(
+                                            {
+                                                "similarity": ratio,
+                                                "token_overlap": overlap,
+                                                "subtitle_chars": sub_len,
+                                                "asr_chars": asr_len,
+                                                "flagged": flagged,
+                                            }
+                                        )
+                                        if flagged:
+                                            subtitle_audit_flagged += 1
+                                    else:
+                                        audit_record["error"] = "asr_failed"
+                                    if audit_handle:
+                                        audit_handle.write(
+                                            json.dumps(audit_record, ensure_ascii=False) + "\n"
+                                        )
+                                except Exception as exc:
+                                    print(
+                                        f"[Transcribe] Subtitle audit failed for {path}: {exc}",
+                                        file=sys.stderr,
+                                    )
+                        else:
+                            reason = "subtitle_missing"
+                            if rejected_for_quality:
+                                reason = "subtitle_quality_failed"
+                                subtitle_quality_failed += 1
+                            else:
+                                subtitle_missing += 1
+                            if missing_handle:
+                                missing_handle.write(
+                                    json.dumps(
+                                        {
+                                            "path": str(path),
+                                            "name": path.name,
+                                            "reason": reason,
+                                            "policy": subtitle_policy,
+                                            "language_hint": language_hint,
+                                        },
+                                        ensure_ascii=False,
+                                    )
+                                    + "\n"
+                                )
+                            if subtitle_policy == "require":
+                                skipped += 1
+                                continue
                     if detector and not language_hint:
                         detected_language = detector.detect(path)
                         language_hint = detected_language or args.language
@@ -1652,7 +2169,15 @@ def main() -> None:
                     if native_text:
                         entry_type = "pdf_text"
                     alpha_ratio = _alpha_ratio(native_text)
-                    should_ocr = args.ocr_pdf and (native_len < 200 or alpha_ratio < 0.2)
+                    ocr_policy = (args.ocr_policy or "heuristic").strip().lower()
+                    should_ocr = False
+                    if args.ocr_pdf and ocr_policy != "off":
+                        if ocr_policy == "fallback":
+                            should_ocr = native_len == 0
+                        elif ocr_policy == "force":
+                            should_ocr = True
+                        else:
+                            should_ocr = native_len < 200 or alpha_ratio < 0.2
                     if should_ocr:
                         detected = _detect_lang(native_text)
                         tess_lang = _map_tesseract_lang(detected)
@@ -1676,7 +2201,12 @@ def main() -> None:
                                 text = ocr_text
                                 entry_type = "ocr_pdf"
                                 engine = "tesseract"
-                    if text is None and ocr_skipped and args.ocr_engine != "easyocr":
+                    if (
+                        text is None
+                        and ocr_skipped
+                        and args.ocr_engine != "easyocr"
+                        and ocr_policy in {"heuristic", "force"}
+                    ):
                         text, _ = ocr_pdf_tesseract(
                             path,
                             args.ocr_lang,
@@ -1730,6 +2260,8 @@ def main() -> None:
             finally:
                 if tmp_audio and tmp_audio.exists():
                     tmp_audio.unlink(missing_ok=True)
+                if audit_audio and audit_audio.exists():
+                    audit_audio.unlink(missing_ok=True)
 
             base_text = (text or "").strip()
             if not base_text and not images:
@@ -1754,6 +2286,14 @@ def main() -> None:
                 "model": model,
                 "source_id": source_id,
             }
+            if subtitle_path:
+                record_base["subtitle_path"] = str(subtitle_path)
+            if subtitle_lang:
+                record_base["subtitle_language"] = subtitle_lang
+            if subtitle_metrics:
+                record_base["subtitle_quality"] = subtitle_metrics
+            if subtitle_policy != "off":
+                record_base["subtitle_policy"] = subtitle_policy
             if images:
                 record_base["images"] = images
                 record_base["image_dir"] = str(Path(images[0]["path"]).parent)
@@ -1778,8 +2318,23 @@ def main() -> None:
     finally:
         if output_handle:
             output_handle.close()
+        if missing_handle:
+            missing_handle.close()
+        if audit_handle:
+            audit_handle.close()
 
     print(f"Transcriptions written: {written}")
+    if subtitle_used:
+        print(f"Subtitle transcriptions: {subtitle_used}")
+    if subtitle_missing:
+        print(f"Subtitle missing: {subtitle_missing}")
+    if subtitle_quality_failed:
+        print(f"Subtitle quality failed: {subtitle_quality_failed}")
+    if subtitle_audit_count:
+        print(
+            f"Subtitle audits: {subtitle_audit_count} "
+            f"(flagged: {subtitle_audit_flagged})"
+        )
     print(f"Skipped items: {skipped}")
     if denylist_path:
         print(f"Denylist added: {denylist_added}")

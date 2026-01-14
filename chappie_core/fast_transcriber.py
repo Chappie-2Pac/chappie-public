@@ -433,6 +433,9 @@ def transcribe_candidates(
     float32_success = 0
     float32_failures = 0
     garbled_skipped = 0
+    error_count = 0
+    error_samples: List[Dict[str, str]] = []
+    max_error_samples = 20
     existing_skipped = 0
     compute_type_lower = (config.compute_type or "").strip().lower()
     total_bytes = 0
@@ -534,79 +537,94 @@ def transcribe_candidates(
                 if not media_input:
                     _append_denylist(path, denylist_path, "pre-extract failed")
                     continue
-            start = time.time()
-            text, segments, detected_language = transcriber.transcribe(
-                media_input, language=language
-            )
-            duration = time.time() - start
-            fallback_extra = 0.0
-            garbled = looks_like_garbage_transcript(text)
-            total_bytes += path.stat().st_size
-            if compute_type_lower != "float32" and garbled:
-                float32_retries += 1
-                if fallback_transcriber is None:
-                    fallback_config = replace(config, compute_type="float32")
-                    fallback_transcriber = FastTranscriber(fallback_config)
-                attempt_failed = False
-                fallback_start = time.time()
-                try:
-                    alt_text, alt_segments, alt_language = fallback_transcriber.transcribe(
-                        path, language=language
-                    )
-                except Exception as exc:  # pragma: no cover
-                    attempt_failed = True
-                    print(
-                        f"[fast_transcribe] Float32 retry failed for {path.name}: {exc}",
-                        file=sys.stderr,
-                    )
-                else:
-                    if not looks_like_garbage_transcript(alt_text):
-                        float32_success += 1
-                        text, segments, detected_language = alt_text, alt_segments, alt_language
-                        print(
-                            f"[fast_transcribe] Suspect output for {path.name}; retried with float32.",
-                            file=sys.stderr,
-                        )
-                        garbled = False
-                    else:
-                        attempt_failed = True
-                        print(
-                            f"[fast_transcribe] Float32 retry for {path.name} still looks garbled.",
-                        file=sys.stderr,
-                    )
-                if attempt_failed:
-                    float32_failures += 1
-                fallback_extra = time.time() - fallback_start
-            if garbled and drop_garbled:
-                garbled_skipped += 1
-                _append_denylist(path, denylist_path, "garbled transcript")
-                continue
-            total_seconds += duration + fallback_extra
-            record = _serialize_record(
-                path,
-                text=text,
-                segments=segments,
-                config=config,
-                language=language,
-                detected_language=detected_language,
-            )
-            if output_mode == "per-file" and output_dir:
-                target = _build_output_path(
-                    output_dir=output_dir,
-                    source_path=path,
-                    common_root=common_root,
+            try:
+                start = time.time()
+                text, segments, detected_language = transcriber.transcribe(
+                    media_input, language=language
                 )
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with target.open("w", encoding="utf-8") as handle:
-                    handle.write(json.dumps(record, ensure_ascii=False) + "\n")
-            elif single_handle:
-                single_handle.write(json.dumps(record, ensure_ascii=False) + "\n")
-            records += 1
-            if preextract_enabled and media_input != path and not preextract_keep:
+                duration = time.time() - start
+                fallback_extra = 0.0
+                garbled = looks_like_garbage_transcript(text)
                 try:
-                    media_input.unlink()
+                    total_bytes += path.stat().st_size
                 except OSError:
                     pass
+                if compute_type_lower != "float32" and garbled:
+                    float32_retries += 1
+                    if fallback_transcriber is None:
+                        fallback_config = replace(config, compute_type="float32")
+                        fallback_transcriber = FastTranscriber(fallback_config)
+                    attempt_failed = False
+                    fallback_start = time.time()
+                    try:
+                        alt_text, alt_segments, alt_language = fallback_transcriber.transcribe(
+                            path, language=language
+                        )
+                    except Exception as exc:  # pragma: no cover
+                        attempt_failed = True
+                        print(
+                            f"[fast_transcribe] Float32 retry failed for {path.name}: {exc}",
+                            file=sys.stderr,
+                        )
+                    else:
+                        if not looks_like_garbage_transcript(alt_text):
+                            float32_success += 1
+                            text, segments, detected_language = alt_text, alt_segments, alt_language
+                            print(
+                                f"[fast_transcribe] Suspect output for {path.name}; retried with float32.",
+                                file=sys.stderr,
+                            )
+                            garbled = False
+                        else:
+                            attempt_failed = True
+                            print(
+                                f"[fast_transcribe] Float32 retry for {path.name} still looks garbled.",
+                            file=sys.stderr,
+                        )
+                    if attempt_failed:
+                        float32_failures += 1
+                    fallback_extra = time.time() - fallback_start
+                if garbled and drop_garbled:
+                    garbled_skipped += 1
+                    _append_denylist(path, denylist_path, "garbled transcript")
+                    continue
+                total_seconds += duration + fallback_extra
+                record = _serialize_record(
+                    path,
+                    text=text,
+                    segments=segments,
+                    config=config,
+                    language=language,
+                    detected_language=detected_language,
+                )
+                if output_mode == "per-file" and output_dir:
+                    target = _build_output_path(
+                        output_dir=output_dir,
+                        source_path=path,
+                        common_root=common_root,
+                    )
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with target.open("w", encoding="utf-8") as handle:
+                        handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+                elif single_handle:
+                    single_handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+                records += 1
+            except Exception as exc:
+                error_count += 1
+                if len(error_samples) < max_error_samples:
+                    error_samples.append(
+                        {
+                            "path": str(path),
+                            "error": f"{type(exc).__name__}: {exc}",
+                        }
+                    )
+                _append_denylist(path, denylist_path, f"transcribe error: {exc}")
+            finally:
+                if preextract_enabled and media_input != path and not preextract_keep:
+                    try:
+                        media_input.unlink()
+                    except OSError:
+                        pass
     finally:
         if single_handle:
             single_handle.close()
@@ -624,6 +642,10 @@ def transcribe_candidates(
         stats["float32_failures"] = float32_failures
     if garbled_skipped:
         stats["garbled_skipped"] = garbled_skipped
+    if error_count:
+        stats["errors"] = error_count
+    if error_samples:
+        stats["error_samples"] = error_samples
     if existing_skipped:
         stats["existing_skipped"] = existing_skipped
     if preextract_enabled:

@@ -106,6 +106,29 @@ def extract_srt(path: Path) -> Optional[str]:
         lines.append(line)
     return "\n".join(lines)
 
+def extract_vtt(path: Path) -> Optional[str]:
+    lines = []
+    skip_block = False
+    for line in path.read_text(errors="ignore").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            skip_block = False
+            continue
+        upper = stripped.upper()
+        if upper.startswith("WEBVTT"):
+            continue
+        if upper.startswith(("NOTE", "STYLE", "REGION")):
+            skip_block = True
+            continue
+        if skip_block:
+            continue
+        if re.match(r"^\d+$", stripped):
+            continue
+        if "-->" in stripped:
+            continue
+        lines.append(line)
+    return "\n".join(lines)
+
 
 CODE_EXTENSIONS = {
     ".py": "python",
@@ -177,6 +200,9 @@ def extract_one(item: dict, max_chars: int) -> Optional[dict]:
         elif ext == ".srt":
             text = extract_srt(path)
             ftype = "srt"
+        elif ext == ".vtt":
+            text = extract_vtt(path)
+            ftype = "vtt"
         elif ext in CODE_EXTENSIONS:
             text = extract_code(path)
             ftype = "code"
