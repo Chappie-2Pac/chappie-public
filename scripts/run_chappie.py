@@ -3399,6 +3399,8 @@ def _run_auto_batch_curation(
         cmd.append("--train-real")
     else:
         cmd.append("--train-stub")
+    if args.pipeline_train_allow_download:
+        cmd.append("--train-allow-download")
     if args.pipeline_train_model_id:
         cmd.extend(["--train-model-id", args.pipeline_train_model_id])
     if args.pipeline_train_output_dir:

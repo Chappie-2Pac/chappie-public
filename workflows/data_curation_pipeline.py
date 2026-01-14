@@ -5863,7 +5863,9 @@ class DataCurationPipeline:
         if self.spec.training_output_dir:
             path = Path(self.spec.training_output_dir)
             return path if path.is_absolute() else self.workspace / path
-        return self.workspace / "trained_model"
+        run_id = str(self.run_id or "run").strip()
+        safe_run_id = "".join(ch if ch.isalnum() or ch in {"-", "_"} else "_" for ch in run_id)
+        return ROOT / "storage" / "models" / "training_runs" / safe_run_id
 
     def _resolve_version_dataset(self) -> Optional[Path]:
         candidates = [
