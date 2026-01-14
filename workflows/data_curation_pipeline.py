@@ -230,6 +230,7 @@ class PipelineSpec:
     transcribe_subtitle_audit_threshold: float = 0.85
     transcribe_subtitle_audit_output: Optional[Path] = None
     transcribe_subtitle_missing_path: Optional[Path] = None
+    transcribe_subtitle_audit_fallback: bool = False
     transcribe_auto_language: bool = False
     transcribe_language_map: Optional[str] = None
     transcribe_language_detect_model: str = "tiny"
@@ -242,6 +243,7 @@ class PipelineSpec:
     transcribe_faster_whisper_cpu_threads: int = 0
     transcribe_faster_whisper_vad_filter: bool = False
     transcribe_auto_tune: bool = False
+    transcribe_language_order: List[str] = field(default_factory=list)
     transcribe_ocr_pdf: bool = False
     transcribe_ocr_engine: str = "tesseract"
     transcribe_ocr_lang: str = "eng"
@@ -2885,6 +2887,8 @@ class DataCurationPipeline:
                     self.spec.transcribe_subtitle_min_alnum_ratio = 0.2
                 if self.spec.transcribe_subtitle_max_repeat_line_ratio <= 0:
                     self.spec.transcribe_subtitle_max_repeat_line_ratio = 0.6
+                if not self.spec.transcribe_subtitle_audit_fallback:
+                    self.spec.transcribe_subtitle_audit_fallback = True
         else:
             self.spec.transcribe_faster_whisper_beam_size = max(
                 3, int(self.spec.transcribe_faster_whisper_beam_size or 0)
@@ -2912,6 +2916,7 @@ class DataCurationPipeline:
         updates["subtitle_quality_check"] = self.spec.transcribe_subtitle_quality_check
         updates["subtitle_min_alnum_ratio"] = self.spec.transcribe_subtitle_min_alnum_ratio
         updates["subtitle_max_repeat_line_ratio"] = self.spec.transcribe_subtitle_max_repeat_line_ratio
+        updates["subtitle_audit_fallback"] = self.spec.transcribe_subtitle_audit_fallback
         updates["ocr_policy"] = self.spec.transcribe_ocr_policy
         self.stats.setdefault("transcribe_quality_preset", {}).update(updates)
 
@@ -3080,6 +3085,7 @@ class DataCurationPipeline:
                 }
                 return
             raise FileNotFoundError("Missing train_candidates.jsonl for transcription.")
+        input_path = self._order_transcribe_input_by_language(input_path)
         original_input_path = input_path
 
         scan_index = self.workspace / "scan_index.jsonl"
@@ -3227,6 +3233,8 @@ class DataCurationPipeline:
                     str(self.spec.transcribe_subtitle_audit_threshold),
                 ]
             )
+        if self.spec.transcribe_subtitle_audit_fallback:
+            args.append("--subtitle-audit-fallback")
         if self.spec.transcribe_subtitle_audit_output:
             args.extend(["--subtitle-audit-output", str(self.spec.transcribe_subtitle_audit_output)])
         if self.spec.transcribe_subtitle_missing_path:
@@ -3792,6 +3800,84 @@ class DataCurationPipeline:
     # ------------------------------------------------------------------
     # Transcribe helpers
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _normalize_language_code(value: Optional[object]) -> str:
+        if value is None:
+            return ""
+        if isinstance(value, list) and value:
+            value = value[0]
+        text = str(value).strip().lower()
+        if not text:
+            return ""
+        return text.split("-")[0].split("_")[0]
+
+    def _order_transcribe_input_by_language(self, input_path: Path) -> Path:
+        order = list(self.spec.transcribe_language_order or self.spec.scan_languages or [])
+        normalized: List[str] = []
+        seen: set[str] = set()
+        for item in order:
+            lang = self._normalize_language_code(item)
+            if not lang or lang in seen:
+                continue
+            seen.add(lang)
+            normalized.append(lang)
+        if not normalized or not input_path.exists() or not input_path.is_file():
+            return input_path
+
+        tmp_dir = self.workspace / "transcribe_language_order"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        temp_paths = {lang: tmp_dir / f"lang_{lang}.jsonl" for lang in normalized}
+        other_path = tmp_dir / "lang_other.jsonl"
+        counts = {lang: 0 for lang in normalized}
+        counts["other"] = 0
+
+        handles = {lang: path.open("w", encoding="utf-8") for lang, path in temp_paths.items()}
+        other_handle = other_path.open("w", encoding="utf-8")
+        try:
+            with input_path.open("r", encoding="utf-8", errors="ignore") as handle:
+                for line in handle:
+                    raw = line.strip()
+                    if not raw:
+                        continue
+                    try:
+                        entry = json.loads(raw)
+                    except Exception:
+                        continue
+                    lang = self._normalize_language_code(entry.get("language"))
+                    if lang in handles:
+                        handles[lang].write(raw + "\n")
+                        counts[lang] += 1
+                    else:
+                        other_handle.write(raw + "\n")
+                        counts["other"] += 1
+        finally:
+            for handle in handles.values():
+                handle.close()
+            other_handle.close()
+
+        ordered_path = self.workspace / "transcribe_input_ordered.jsonl"
+        with ordered_path.open("w", encoding="utf-8") as out:
+            for lang in normalized:
+                src = temp_paths[lang]
+                if not src.exists():
+                    continue
+                with src.open("r", encoding="utf-8", errors="ignore") as inp:
+                    for line in inp:
+                        out.write(line)
+            if other_path.exists():
+                with other_path.open("r", encoding="utf-8", errors="ignore") as inp:
+                    for line in inp:
+                        out.write(line)
+
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+        self.stats["transcribe_language_order"] = {
+            "order": normalized,
+            "counts": counts,
+            "input": str(input_path),
+            "output": str(ordered_path),
+        }
+        return ordered_path
 
     def _resolve_transcribe_input_path(self) -> Optional[Path]:
         input_path = self.workspace / "train_candidates.jsonl"

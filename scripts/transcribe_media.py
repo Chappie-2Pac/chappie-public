@@ -325,6 +325,11 @@ def parse_args() -> argparse.Namespace:
         help="Override subtitle audit JSONL output path.",
     )
     parser.add_argument(
+        "--subtitle-audit-fallback",
+        action="store_true",
+        help="Fallback to ASR when subtitle audit mismatch is flagged.",
+    )
+    parser.add_argument(
         "--subtitle-missing-path",
         help="Path for JSONL listing media without usable subtitles.",
     )
@@ -1798,6 +1803,8 @@ def main() -> None:
     subtitle_quality_failed = 0
     subtitle_audit_count = 0
     subtitle_audit_flagged = 0
+    subtitle_audit_fallback_used = 0
+    subtitle_audit_fallback_failed = 0
 
     subtitle_policy = (args.subtitle_policy or "off").strip().lower()
     if subtitle_policy == "off" and args.prefer_subtitles:
@@ -1868,6 +1875,9 @@ def main() -> None:
             subtitle_path: Optional[Path] = None
             subtitle_lang: Optional[str] = None
             subtitle_metrics: Optional[Dict[str, float]] = None
+            subtitle_audit_similarity: Optional[float] = None
+            subtitle_audit_flagged_item = False
+            subtitle_audit_fallback_item = False
 
             try:
                 if ext in VIDEO_EXT:
@@ -1927,6 +1937,8 @@ def main() -> None:
                                             audit_text,
                                         )
                                         flagged = ratio < args.subtitle_audit_threshold
+                                        subtitle_audit_similarity = ratio
+                                        subtitle_audit_flagged_item = flagged
                                         audit_record.update(
                                             {
                                                 "similarity": ratio,
@@ -1938,8 +1950,17 @@ def main() -> None:
                                         )
                                         if flagged:
                                             subtitle_audit_flagged += 1
+                                            if args.subtitle_audit_fallback:
+                                                text = audit_text
+                                                entry_type = "audio_audit"
+                                                engine = audit_engine
+                                                model = audit_model
+                                                subtitle_audit_fallback_used += 1
+                                                subtitle_audit_fallback_item = True
                                     else:
                                         audit_record["error"] = "asr_failed"
+                                        if args.subtitle_audit_fallback:
+                                            subtitle_audit_fallback_failed += 1
                                     if audit_handle:
                                         audit_handle.write(
                                             json.dumps(audit_record, ensure_ascii=False) + "\n"
@@ -2299,6 +2320,11 @@ def main() -> None:
                 record_base["subtitle_quality"] = subtitle_metrics
             if subtitle_policy != "off":
                 record_base["subtitle_policy"] = subtitle_policy
+            if subtitle_audit_similarity is not None:
+                record_base["subtitle_audit_similarity"] = subtitle_audit_similarity
+                record_base["subtitle_audit_flagged"] = subtitle_audit_flagged_item
+            if subtitle_audit_fallback_item:
+                record_base["subtitle_audit_fallback"] = True
             if images:
                 record_base["images"] = images
                 record_base["image_dir"] = str(Path(images[0]["path"]).parent)
@@ -2340,6 +2366,10 @@ def main() -> None:
             f"Subtitle audits: {subtitle_audit_count} "
             f"(flagged: {subtitle_audit_flagged})"
         )
+    if subtitle_audit_fallback_used:
+        print(f"Subtitle audit fallback used: {subtitle_audit_fallback_used}")
+    if subtitle_audit_fallback_failed:
+        print(f"Subtitle audit fallback failed: {subtitle_audit_fallback_failed}")
     print(f"Skipped items: {skipped}")
     if denylist_path:
         print(f"Denylist added: {denylist_added}")

@@ -1495,6 +1495,11 @@ def parse_args() -> argparse.Namespace:
         help="Override subtitle audit JSONL output path.",
     )
     pipeline.add_argument(
+        "--pipeline-transcribe-subtitle-audit-fallback",
+        action="store_true",
+        help="Fallback to ASR when subtitle audit mismatch is flagged.",
+    )
+    pipeline.add_argument(
         "--pipeline-transcribe-subtitle-missing-path",
         help="Path for JSONL listing media without usable subtitles.",
     )
@@ -1506,6 +1511,11 @@ def parse_args() -> argparse.Namespace:
     pipeline.add_argument(
         "--pipeline-transcribe-language-map",
         help="JSON mapping or JSON file path for language routing",
+    )
+    pipeline.add_argument(
+        "--pipeline-transcribe-language-order",
+        action="append",
+        help="Process transcribe inputs in language order (repeatable or comma-separated).",
     )
     pipeline.add_argument(
         "--pipeline-transcribe-detect-model",
@@ -2839,6 +2849,14 @@ def _apply_pipeline_defaults(
     if force or not args.pipeline_transcribe_language:
         lang = str(defaults.get("transcribe_language", "") or "").strip()
         args.pipeline_transcribe_language = lang if (force or lang) else args.pipeline_transcribe_language
+    if force or not args.pipeline_transcribe_language_order:
+        order = defaults.get("transcribe_language_order")
+        if isinstance(order, str) and order.strip():
+            args.pipeline_transcribe_language_order = [order]
+        elif isinstance(order, list):
+            cleaned = [str(item).strip() for item in order if str(item).strip()]
+            if cleaned:
+                args.pipeline_transcribe_language_order = cleaned
     if force or not args.pipeline_transcribe_quality_preset:
         preset = str(defaults.get("transcribe_quality_preset", "") or "").strip().lower()
         if preset in {"auto", "balanced", "high-accuracy", "max-accuracy"}:
@@ -2883,6 +2901,10 @@ def _apply_pipeline_defaults(
         audit_output = str(defaults.get("transcribe_subtitle_audit_output", "") or "").strip()
         if audit_output:
             args.pipeline_transcribe_subtitle_audit_output = audit_output
+    if force or not args.pipeline_transcribe_subtitle_audit_fallback:
+        audit_fallback = defaults.get("transcribe_subtitle_audit_fallback")
+        if isinstance(audit_fallback, bool) and audit_fallback:
+            args.pipeline_transcribe_subtitle_audit_fallback = True
     if force or not args.pipeline_transcribe_subtitle_missing_path:
         missing_path = str(defaults.get("transcribe_subtitle_missing_path", "") or "").strip()
         if missing_path:
@@ -3506,18 +3528,23 @@ def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) ->
                 f"{_format_optional_str(args.pipeline_transmission_host)}:"
                 f"{_format_optional_int(args.pipeline_transmission_port)}"
             )
+        lang_order = _format_optional_str(
+            ",".join(args.pipeline_transcribe_language_order or [])
+        )
         lines.append(
             f"- Transcribe: {_flag(bool(args.pipeline_transcribe))} | engine={args.pipeline_transcribe_engine} "
             f"| device={args.pipeline_transcribe_device} "
             f"| auto_lang={_flag(bool(args.pipeline_transcribe_auto_language))} "
             f"| auto_tune={_flag(bool(args.pipeline_transcribe_auto_tune))} "
-            f"| lang={_format_optional_str(args.pipeline_transcribe_language)}"
+            f"| lang={_format_optional_str(args.pipeline_transcribe_language)} "
+            f"| lang_order={lang_order}"
         )
         lines.append(
             f"- Untertitel: policy={_format_optional_str(args.pipeline_transcribe_subtitle_policy)} | "
             f"prefer={_flag(bool(args.pipeline_transcribe_prefer_subtitles))} | "
             f"quality_check={_flag(bool(args.pipeline_transcribe_subtitle_quality_check))} | "
-            f"audit={_flag(bool(args.pipeline_transcribe_subtitle_audit))}"
+            f"audit={_flag(bool(args.pipeline_transcribe_subtitle_audit))} | "
+            f"audit_fallback={_flag(bool(args.pipeline_transcribe_subtitle_audit_fallback))}"
         )
         lines.append(
             f"- OCR Policy: {_format_optional_str(args.pipeline_transcribe_ocr_policy)}"
@@ -3605,18 +3632,23 @@ def _print_pipeline_settings_summary(args: argparse.Namespace, language: str) ->
                 f"{_format_optional_str(args.pipeline_transmission_host)}:"
                 f"{_format_optional_int(args.pipeline_transmission_port)}"
             )
+        lang_order = _format_optional_str(
+            ",".join(args.pipeline_transcribe_language_order or [])
+        )
         lines.append(
             f"- Transcribe: {_flag(bool(args.pipeline_transcribe))} | engine={args.pipeline_transcribe_engine} "
             f"| device={args.pipeline_transcribe_device} "
             f"| auto_lang={_flag(bool(args.pipeline_transcribe_auto_language))} "
             f"| auto_tune={_flag(bool(args.pipeline_transcribe_auto_tune))} "
-            f"| lang={_format_optional_str(args.pipeline_transcribe_language)}"
+            f"| lang={_format_optional_str(args.pipeline_transcribe_language)} "
+            f"| lang_order={lang_order}"
         )
         lines.append(
             f"- Subtitles: policy={_format_optional_str(args.pipeline_transcribe_subtitle_policy)} | "
             f"prefer={_flag(bool(args.pipeline_transcribe_prefer_subtitles))} | "
             f"quality_check={_flag(bool(args.pipeline_transcribe_subtitle_quality_check))} | "
-            f"audit={_flag(bool(args.pipeline_transcribe_subtitle_audit))}"
+            f"audit={_flag(bool(args.pipeline_transcribe_subtitle_audit))} | "
+            f"audit_fallback={_flag(bool(args.pipeline_transcribe_subtitle_audit_fallback))}"
         )
         lines.append(
             f"- OCR policy: {_format_optional_str(args.pipeline_transcribe_ocr_policy)}"
@@ -4596,6 +4628,9 @@ def _run_llm_pipeline(
         spec.transcribe_subtitle_audit_output = Path(
             args.pipeline_transcribe_subtitle_audit_output
         ).expanduser()
+    spec.transcribe_subtitle_audit_fallback = bool(
+        args.pipeline_transcribe_subtitle_audit_fallback
+    )
     if args.pipeline_transcribe_subtitle_missing_path:
         spec.transcribe_subtitle_missing_path = Path(
             args.pipeline_transcribe_subtitle_missing_path
@@ -4604,6 +4639,9 @@ def _run_llm_pipeline(
     spec.transcribe_language_map = args.pipeline_transcribe_language_map
     spec.transcribe_language_detect_model = args.pipeline_transcribe_detect_model
     spec.transcribe_language_detect_seconds = args.pipeline_transcribe_detect_seconds
+    language_order = _split_csv(args.pipeline_transcribe_language_order)
+    if language_order:
+        spec.transcribe_language_order = language_order
     spec.transcribe_device = args.pipeline_transcribe_device
     spec.transcribe_max_chars = args.pipeline_transcribe_max_chars
     spec.transcribe_faster_whisper_batch_size = args.pipeline_transcribe_faster_whisper_batch_size
