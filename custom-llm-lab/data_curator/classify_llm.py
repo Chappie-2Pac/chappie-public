@@ -53,6 +53,9 @@ BLOCK_EXT = {
     ".mp3", ".flac", ".wav", ".aac", ".ogg", ".m4a",
     ".iso", ".img", ".bin", ".cue",
     ".exe", ".msi", ".apk",
+    ".pyc", ".pyo", ".class",
+    ".o", ".obj", ".so", ".dll", ".dylib", ".a", ".lib",
+    ".dat",
 }
 
 # =========================

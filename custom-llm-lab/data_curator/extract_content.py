@@ -130,6 +130,36 @@ def extract_vtt(path: Path) -> Optional[str]:
     return "\n".join(lines)
 
 
+def _is_binary_file(path: Path) -> bool:
+    try:
+        with path.open("rb") as handle:
+            chunk = handle.read(2048)
+    except Exception:
+        return True
+    return b"\x00" in chunk
+
+
+def extract_text_file(path: Path) -> Optional[str]:
+    if _is_binary_file(path):
+        return None
+    try:
+        return path.read_text(errors="ignore")
+    except Exception:
+        return None
+
+
+TEXT_EXTENSIONS = {
+    ".txt",
+    ".text",
+    ".log",
+    ".rst",
+    ".csv",
+    ".tsv",
+    ".jsonl",
+    ".ndjson",
+    ".xml",
+}
+
 CODE_EXTENSIONS = {
     ".py": "python",
     ".js": "javascript",
@@ -203,6 +233,9 @@ def extract_one(item: dict, max_chars: int) -> Optional[dict]:
         elif ext == ".vtt":
             text = extract_vtt(path)
             ftype = "vtt"
+        elif ext in TEXT_EXTENSIONS:
+            text = extract_text_file(path)
+            ftype = "text"
         elif ext in CODE_EXTENSIONS:
             text = extract_code(path)
             ftype = "code"

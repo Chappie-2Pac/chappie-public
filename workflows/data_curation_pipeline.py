@@ -1591,11 +1591,54 @@ class DataCurationPipeline:
             payload["error"] = error
         if error_id:
             payload["error_id"] = error_id
+        counts = self._status_counts()
+        if counts:
+            payload["counts"] = counts
         status_path = self.workspace / "pipeline_status.json"
         status_path.write_text(
             json.dumps(payload, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
+
+    def _status_counts(self) -> Dict[str, int]:
+        counts: Dict[str, int] = {}
+
+        def store(key: str, value: Optional[object]) -> None:
+            if value is None:
+                return
+            try:
+                counts[key] = int(value)
+            except (TypeError, ValueError):
+                return
+
+        scan = self.stats.get("scan")
+        if isinstance(scan, dict):
+            store("scan_files", scan.get("files"))
+        manifest = self.stats.get("manifest")
+        if isinstance(manifest, dict):
+            store("manifest_files", manifest.get("files"))
+        build = self.stats.get("build")
+        if isinstance(build, dict):
+            store("build_records", build.get("records"))
+        extract = self.stats.get("extract")
+        if isinstance(extract, dict):
+            store("extract_records", extract.get("records"))
+        transcribe = self.stats.get("transcribe")
+        if isinstance(transcribe, dict):
+            store("transcribed_records", transcribe.get("records"))
+        teach = self.stats.get("teach")
+        if isinstance(teach, dict):
+            store("teach_records", teach.get("records"))
+        teach_quality = self.stats.get("teach_quality")
+        if isinstance(teach_quality, dict):
+            store("teach_quality_kept", teach_quality.get("kept"))
+        export_ready = self.stats.get("export_ready")
+        if isinstance(export_ready, dict):
+            store("training_ready_records", export_ready.get("records"))
+        quality = self.stats.get("quality")
+        if isinstance(quality, dict):
+            store("quality_filtered_records", quality.get("records"))
+        return counts
 
     def _skip_request_path(self) -> Path:
         return self.workspace / "pipeline_skip.json"
@@ -2134,8 +2177,13 @@ class DataCurationPipeline:
 
     def step_build(self) -> None:
         self._run_script(self._script_path("build_training_set.py"), step_name="build")
-        self.outputs["train_candidates"] = str(self.workspace / "train_candidates.jsonl")
-        self._write_build_marker(output=self.workspace / "train_candidates.jsonl")
+        output_path = self.workspace / "train_candidates.jsonl"
+        self.outputs["train_candidates"] = str(output_path)
+        self._write_build_marker(output=output_path)
+        if output_path.exists():
+            self.stats["build"] = {"records": self._count_jsonl(output_path)}
+        else:
+            self.stats["build"] = {"records": 0}
 
     def step_extract(self) -> None:
         script = self._script_path("extract_content.py")
@@ -2172,6 +2220,7 @@ class DataCurationPipeline:
             transcribe_merged=transcribe_merged,
             transcribe_marker=transcribe_marker,
         )
+        self._update_extract_stats(output_target)
 
     def step_chunk(self) -> None:
         script = self._script_path("clean_and_chunk.py")
@@ -2412,6 +2461,8 @@ class DataCurationPipeline:
         if external_script.exists() and not self.spec.lite_mode:
             self._run_script(external_script, step_name="export_ready")
             self.outputs["training_ready_units"] = str(output_path)
+            if output_path.exists():
+                self.stats["export_ready"] = {"records": self._count_jsonl(output_path)}
             return
 
         source_path = self.workspace / "teaching_units_refined.jsonl"
@@ -2453,6 +2504,8 @@ class DataCurationPipeline:
         else:
             shutil.copyfile(current_path, output_path)
         self.outputs["training_ready_units"] = str(output_path)
+        if output_path.exists():
+            self.stats["export_ready"] = {"records": self._count_jsonl(output_path)}
 
     def step_quality(self) -> None:
         script = ROOT / "scripts" / "quality_gate.py"
@@ -2492,6 +2545,10 @@ class DataCurationPipeline:
         self._run_script(script, extra_args=args, cwd=self.workspace, step_name="quality")
         self.outputs["quality_filtered"] = str(output_path)
         self.outputs["quality_report"] = str(report_path)
+        quality_stats = dict(self.stats.get("quality") or {})
+        if output_path.exists():
+            quality_stats["records"] = self._count_jsonl(output_path)
+        self.stats["quality"] = quality_stats
 
     def _ingest_marker_path(self) -> Path:
         return self.workspace / "ingest_units.done"
@@ -2532,6 +2589,15 @@ class DataCurationPipeline:
         path = self._extract_marker_path()
         path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
         self.outputs["extract_marker"] = str(path)
+
+    def _update_extract_stats(self, output_path: Optional[Path] = None) -> None:
+        count_path = self._extracted_output_file()
+        if not count_path.exists():
+            if output_path is None:
+                output_path = Path(self.outputs.get("extracted_text", str(count_path)))
+            count_path = output_path
+        if count_path and count_path.exists():
+            self.stats["extract"] = {"records": self._count_jsonl(count_path)}
 
     def _build_marker_path(self) -> Path:
         return self.workspace / "build.done"
@@ -5164,10 +5230,12 @@ class DataCurationPipeline:
         if not self._scan_language_map:
             return None
         parts = [part.lower() for part in path.parent.parts if part not in {"", os.sep}]
-        for part in reversed(parts):
+        tokens = [path.name.lower(), path.stem.lower()] + list(reversed(parts))
+        tokens.append(str(path).lower())
+        for token in tokens:
             for lang, patterns in self._scan_language_map.items():
                 for pattern in patterns:
-                    if fnmatch.fnmatch(part, pattern):
+                    if fnmatch.fnmatch(token, pattern):
                         return lang
         return None
 
@@ -6068,6 +6136,7 @@ class DataCurationPipeline:
                                 continue
                             out.write(line + "\n")
             self._merge_jsonl_dir(extracted_target, "extracted_text.jsonl")
+            self._update_extract_stats(extracted_target)
             return merged
 
         if not extracted_target.exists():
@@ -6076,9 +6145,10 @@ class DataCurationPipeline:
                     with transcribed_path.open("r", encoding="utf-8", errors="ignore") as inp:
                         for line in inp:
                             line = line.strip()
-                            if not line:
-                                continue
-                            out.write(line + "\n")
+                        if not line:
+                            continue
+                        out.write(line + "\n")
+            self._update_extract_stats(extracted_target)
             return merged
 
         with extracted_target.open("a", encoding="utf-8") as out:
@@ -6089,6 +6159,7 @@ class DataCurationPipeline:
                         if not line:
                             continue
                         out.write(line + "\n")
+        self._update_extract_stats(extracted_target)
         return merged
 
     def _update_extract_marker_merge(
