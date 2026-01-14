@@ -52,7 +52,7 @@
 - Plugin-System fuer neue Module/Builder (n8n-aehnliches Ecosystem).
 - Hybrid-Layer: deterministisch + LLM (gated, GPU-aware).
 - Deploy-Assistent fuer modulare Builds + schlanke Forks.
-- Phase D: Trust/Governance Layer fuer Non-Military Enforcement (siehe Phase D unten).
+- Phase F: Trust/Governance Layer fuer Non-Military Enforcement (siehe Phase F unten).
 
 ## Zielbild (Wettbewerb)
 - Gegen n8n: GPU-first, Offline/Edge, deterministische Layer, Datenpipeline + Training in einem Tool.
@@ -130,6 +130,7 @@
 - C1 Plugin-System fuer neue Module/Builder (n8n-aehnlich).
   - Module Builder (UI + CLI) zum Bauen/Testen/Signieren/Deployen von Modulen.
   - Capability Store fuer signierte Module + Policy-Packs.
+  - Capability Packs: vordefinierte Safety-Bundles (Legal/Medical/Education).
 - C2 Hybrid-Layer (deterministisch + LLM, gated + GPU-aware).
   - Adaptive Data-Tuning: Qualitaet/Coverage/Diversity statt nur Speed.
   - Delta-Training Engine: nur auf Daten-Deltas trainieren + Drift-Reports.
@@ -138,26 +139,52 @@
 - C3 Deploy-Assistent fuer modulare Builds/Forks.
   - Swarm Orchestrator: Tasks ueber mehrere GPUs/Jetsons verteilen.
   - Edge Swarm Mode: deterministische Verteilung ohne Datenleaks.
+  - Elastic Pipeline: Auto-Scale je Step + Queue-Manager + Cold-Start Cache.
 - C4 Observability+: Shadow Runs + Time-Travel Debugger (Run reproduzierbar zurueckspulen).
+  - Deterministic Test Harness: Gold-Tests pro Pipeline-Step.
+  - Pipeline Dry-Run: Kosten/Time-Estimate vor Ausfuehrung.
+- C5 Data Quality + Rights
+  - Active curation loop: Eval-Failures -> neue Daten/Filter.
+  - Rights-aware ingestion: Lizenz-Classifier + Provenance-Score Gate.
+  - Teaching-Unit Style Lint: Struktur/Citations/Quality Thresholds.
+  - Dataset Mix Optimizer: Coverage/Overlap/Diversity fuer Sampling.
+  - Curriculum Diffs: was neu ist, was besser wird.
+- C6 Memory + Reasoning
+  - Episodic vs Semantic Memory, Verdichtung mit Provenance.
+  - Memory Budgets + Decay, Contradiction Tracker statt Ueberschreiben.
+  - Evidence Scoring + Step-aware Retrieval + Focus Manager.
+  - Curated Memory Views + Intuition Checks (rule-based Warnungen).
+- C7 Experiment + Eval
+  - Experiment Manager: A/B/C Runs + Regression-Alarm.
+  - Model Card Builder: automatisch aus Provenance/Eval/Quality.
 
-### Phase D (Governance + Trust, Non-Military Enforcement)
-- D1 Policy-Matrix: verbotene Nutzungen + Capabilities + klare Deny-Gruende.
-- D2 Lizenz + Terms: Non-Military, non-OSI; offizielle Builds nur mit Zustimmung.
-- D3 Signed Builds + Attestation: Signaturen pruefen, Tamper blocken.
-- D4 Capability-Tokens: High-Risk Features nur mit Server-Token (kurzlebig, revocable).
-- D5 Premium-Daten/Weights: keine Rohdaten-Ausgabe; nur serverseitiges Training/Streaming mit
+### Phase D (Hub Console + Ops + Marketplace)
+- D1 Hub Web Console: Live Dashboard (GPU/CPU/Health/Queue), Run Control (Start/Stop/Resume + Flags).
+- D2 Policy Center + Audit Log: Access Guard Entscheidungen, Cap-Tokens, Revocations, Pipeline-Events.
+- D3 Dataset/Model Explorer UI: Lineage/Provenance, Coverage/Quality, Model Cards, Eval-Vergleich.
+- D4 Hub API: Templates, Run Scheduler, Dataset/Model Registry Endpoints, Compliance Export (PDF/JSON).
+- D5 Plugin Marketplace: signed modules + policy packs + capability manifests.
+- D6 Security-First Hub: explizit aktivierbar, default localhost/VPN, Role-Based Access.
+
+### Phase E (Ecosystem + Enterprise + Network Effects)
+- E1 Verified Datasets: Provenance-Badge + Rights-Status + Quality-Score.
+- E2 Shared Templates: reproduzierbare Pipeline-Rezepte fuer gelaeufige Use-Cases.
+- E3 Data/Model Bounties + Leaderboard: messbare Verbesserungen + Benchmarks.
+- E4 Enterprise Packs: Compliance Checklists + Policy-Controlled Sharing.
+- E5 Editions: Chappie Lite/Pro/Edge + Trusted Data Streams (token-gated).
+
+### Phase F (Governance + Trust, Non-Military Enforcement)
+- F1 Policy-Matrix: verbotene Nutzungen + Capabilities + klare Deny-Gruende.
+- F2 Lizenz + Terms: Non-Military, non-OSI; offizielle Builds nur mit Zustimmung.
+- F3 Signed Builds + Attestation: Signaturen pruefen, Tamper blocken.
+- F4 Capability-Tokens: High-Risk Features nur mit Server-Token (kurzlebig, revocable).
+- F5 Premium-Daten/Weights: keine Rohdaten-Ausgabe; nur serverseitiges Training/Streaming mit
   per-Run Keys + Watermarking + Export-Block.
-- D6 Anti-Exfil: Rate-Limits, Export-Guards, no-raw-dataset, per-run audit logs.
-- D7 Global Trust Service: Registry, Revocation, Audit, Abuse-Response.
-- D8 Compliance/Red-Team: Bypass-Tests (offline, tampered, replay, token theft).
-- D9 Policy-Proof Output: Nachweisbare Policy-Konformitaet pro Output.
-- D10 Provenance Ledger (crypto): kryptografische Herkunftskette pro Teaching-Unit.
-
-### Phase C+ (Hub Console + Marketplace)
-- C4 Hub Web Console: Live Dashboard (GPU/CPU/Health), Run Control, Policy Center, Audit Logs.
-- C5 Hub API: Templates, Run Scheduler, Dataset/Model Registry Endpoints, Compliance Export.
-- C6 Plugin Marketplace: signed modules + policy packs + capability manifests.
-- C7 Dataset/Model Explorer UI: Lineage/Provenance + Coverage/Quality + Eval-Vergleich.
+- F6 Anti-Exfil: Rate-Limits, Export-Guards, no-raw-dataset, per-run audit logs.
+- F7 Global Trust Service: Registry, Revocation, Audit, Abuse-Response.
+- F8 Compliance/Red-Team: Bypass-Tests (offline, tampered, replay, token theft).
+- F9 Policy-Proof Output: Nachweisbare Policy-Konformitaet pro Output.
+- F10 Provenance Ledger (crypto): kryptografische Herkunftskette pro Teaching-Unit.
 
 ## Plan nach Ordnerstruktur
 
@@ -195,7 +222,7 @@
   (done: `scan.py` root/output parameterized via args/env).
 - LLM-HTTP Zugriffe nur explizit + Access Guard/Policy Logs.
 - Outputs/Schema stabil halten (teaching_units, training_ready_units).
-- Premium-Data-Export blocken (Phase D): Rohdaten nur via Trust-Service, keine lokalen Dumps.
+- Premium-Data-Export blocken (Phase F): Rohdaten nur via Trust-Service, keine lokalen Dumps.
 
 ### scripts/
 - Test-Suite erweitern (Auswahl + Quick + Full + Pipeline).
@@ -208,6 +235,8 @@
 ### memory/ + reasoning/
 - Session-Summaries fuer Mensch/LLM konsistent formatieren.
 - Memory-Qualitaetssignale fuer Curriculum-Ordering nutzbar machen.
+- Memory Budgets + Decay + Contradiction Tracker.
+- Evidence Scoring + Step-aware Retrieval + Focus Manager.
 
 ### storage/ + artifacts/
 - Klare Ablage fuer Teaching-Units (lokal + Jetson).

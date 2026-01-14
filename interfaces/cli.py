@@ -39,7 +39,7 @@ from interfaces.llm_factory import build_llm
 from interfaces.llm_front import LLMFrontSession
 from interfaces.llm_interface import LLMInterface
 from interfaces.llm_tool_runner import LLMToolRunner
-from interfaces.short_command_router import parse_short_command
+from interfaces.short_command_router import load_short_command_schema, parse_short_command
 from chappie_core.interface_manager import InterfaceManager
 from chappie_core.task_manager import TaskManager, TaskRecord
 
@@ -349,6 +349,9 @@ class ChappieCLI:
             return True
         if lowered in {"harvest", "harvest-wizard", "harvest_wizard", "ernte"}:
             self._run_harvest_wizard()
+            return True
+        if lowered in {"short-commands", "shortcmd", "shortcmds"}:
+            self._show_short_commands()
             return True
         if lowered in {"skip_step", "skip-step", "skipstep"}:
             self._skip_current_pipeline_step()
@@ -754,6 +757,7 @@ class ChappieCLI:
             "artifacts": self._run_artifacts_shortcut,
             "boost": self._run_boost_shortcut,
             "preset": self._run_preset_shortcut,
+            "short_commands": self._show_short_commands,
             "continue": self._run_continue,
             "terminal": self._run_terminal,
             "browser": self._run_doc_browser,
@@ -776,6 +780,44 @@ class ChappieCLI:
         if result == "shutdown" or self._shutdown_requested:
             return "shutdown"
         return None
+
+    def _show_short_commands(self) -> None:
+        schema = load_short_command_schema()
+        commands = schema.get("commands") if isinstance(schema, dict) else None
+        if not isinstance(commands, list) or not commands:
+            if self._ui_language() == "de":
+                print("Keine Kurzbefehle gefunden.")
+            else:
+                print("No short commands found.")
+            return
+        if self._ui_language() == "de":
+            print("Kurzbefehle:")
+        else:
+            print("Short commands:")
+        for cmd in commands:
+            if not isinstance(cmd, dict):
+                continue
+            name = cmd.get("name")
+            summary = cmd.get("summary")
+            if not name:
+                continue
+            if summary:
+                print(f"- /{name}: {summary}")
+            else:
+                print(f"- /{name}")
+        print("")
+        first_examples = None
+        for cmd in commands:
+            if not isinstance(cmd, dict):
+                continue
+            examples = cmd.get("examples")
+            if isinstance(examples, list) and examples:
+                first_examples = examples
+                break
+        if first_examples:
+            print("Examples:")
+            for example in first_examples[:3]:
+                print(f"  {example}")
 
     def _show_help_detail(self, key: str) -> None:
         detail = render_help_detail(key, self._ui_language())

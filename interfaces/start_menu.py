@@ -181,6 +181,15 @@ def build_start_menu() -> StartMenuItem:
                         action="preset",
                     ),
                     StartMenuItem(
+                        key="S",
+                        title={"de": "Kurzbefehle", "en": "Short Commands"},
+                        description={
+                            "de": "Kurzbefehle anzeigen (/, scan, transcribe, train).",
+                            "en": "Show short commands (/, scan, transcribe, train).",
+                        },
+                        action="short_commands",
+                    ),
+                    StartMenuItem(
                         key="J",
                         title={"de": "Docs", "en": "Docs"},
                         description={"de": "Wichtige Docs anzeigen.", "en": "Show key docs."},
