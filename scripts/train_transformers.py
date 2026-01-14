@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -47,6 +48,37 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=0,
         help="Limit dataset records (0 = all)",
+    )
+    parser.add_argument(
+        "--curriculum-mode",
+        choices=["off", "difficulty", "topic", "topic-difficulty", "rkc"],
+        default="off",
+        help="Order records for curriculum training (default: off).",
+    )
+    parser.add_argument(
+        "--curriculum-difficulty-order",
+        choices=["easy-first", "hard-first"],
+        default="easy-first",
+        help="Difficulty ordering when curriculum mode uses difficulty.",
+    )
+    parser.add_argument(
+        "--shuffle",
+        dest="shuffle",
+        action="store_true",
+        help="Shuffle training data (default: on unless curriculum ordering is enabled).",
+    )
+    parser.add_argument(
+        "--no-shuffle",
+        dest="shuffle",
+        action="store_false",
+        help="Disable shuffling to preserve curriculum ordering.",
+    )
+    parser.set_defaults(shuffle=None)
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Random seed for training.",
     )
     return parser.parse_args()
 
@@ -99,6 +131,94 @@ def _format_record(example: Dict[str, object]) -> Dict[str, str]:
         return {"text": ""}
     prompt = f"<s>[INST]\nYou are a precise, technical AI assistant.\n\n{text}\n[/INST]"
     return {"text": prompt}
+
+_DIFFICULTY_RANKS = {
+    "beginner": 1,
+    "easy": 1,
+    "basic": 1,
+    "intro": 1,
+    "introductory": 1,
+    "intermediate": 2,
+    "medium": 2,
+    "mid": 2,
+    "advanced": 3,
+    "hard": 3,
+    "expert": 4,
+    "master": 5,
+    "expert-level": 4,
+}
+
+
+def _normalize_topic(value: object) -> str:
+    text = str(value or "").strip().lower()
+    return text if text else "zzzz"
+
+
+def _difficulty_rank(value: object, *, order: str) -> int:
+    if value is None:
+        return 999
+    text = str(value).strip().lower()
+    rank = None
+    if text.isdigit():
+        rank = int(text)
+    else:
+        match = re.search(r"\d+", text)
+        if match:
+            rank = int(match.group(0))
+        else:
+            rank = _DIFFICULTY_RANKS.get(text)
+    if rank is None:
+        rank = 999
+    else:
+        rank = max(1, min(5, rank))
+    if order == "hard-first" and rank != 999:
+        return -rank
+    return rank
+
+
+def _rkc_rank(example: Dict[str, object], *, order: str) -> int:
+    level = example.get("curriculum_level")
+    if level is None:
+        rkc_payload = example.get("rkc")
+        if isinstance(rkc_payload, dict):
+            level = rkc_payload.get("curriculum_level")
+    try:
+        rank = int(level)
+    except (TypeError, ValueError):
+        rank = 999
+    else:
+        rank = max(1, min(5, rank))
+    if order == "hard-first" and rank != 999:
+        return -rank
+    return rank
+
+
+def _apply_curriculum_sort(dataset, *, mode: str, difficulty_order: str):
+    if mode == "off":
+        return dataset
+
+    def _add_keys(example: Dict[str, object], idx: int) -> Dict[str, object]:
+        return {
+            "curriculum_topic": _normalize_topic(example.get("topic")),
+            "curriculum_difficulty": _difficulty_rank(
+                example.get("difficulty"), order=difficulty_order
+            ),
+            "curriculum_rkc": _rkc_rank(example, order=difficulty_order),
+            "curriculum_index": idx,
+        }
+
+    dataset = dataset.map(_add_keys, with_indices=True)
+    if mode == "difficulty":
+        sort_keys = ["curriculum_difficulty", "curriculum_index"]
+    elif mode == "topic":
+        sort_keys = ["curriculum_topic", "curriculum_index"]
+    elif mode == "topic-difficulty":
+        sort_keys = ["curriculum_topic", "curriculum_difficulty", "curriculum_index"]
+    elif mode == "rkc":
+        sort_keys = ["curriculum_rkc", "curriculum_index"]
+    else:
+        return dataset
+    return dataset.sort(sort_keys)
 
 
 def _resolve_precision(precision: str, *, gpu_available: bool) -> Dict[str, bool]:
@@ -175,7 +295,31 @@ def main() -> int:
     dataset = load_dataset("json", data_files=str(dataset_path), split="train")
     if "decision" in dataset.column_names:
         dataset = dataset.filter(lambda x: x.get("decision", "keep") == "keep")
-    dataset = dataset.map(_format_record, remove_columns=dataset.column_names)
+    if args.curriculum_mode in {"difficulty", "topic-difficulty"} and "difficulty" not in dataset.column_names:
+        print(
+            "[TransformersTrain] Curriculum uses difficulty, but dataset has no difficulty field.",
+            file=sys.stderr,
+        )
+    if args.curriculum_mode in {"topic", "topic-difficulty"} and "topic" not in dataset.column_names:
+        print(
+            "[TransformersTrain] Curriculum uses topic, but dataset has no topic field.",
+            file=sys.stderr,
+        )
+    if args.curriculum_mode == "rkc" and not {
+        "curriculum_level",
+        "rkc",
+    }.intersection(dataset.column_names):
+        print(
+            "[TransformersTrain] Curriculum uses RKC, but dataset has no curriculum_level or rkc field.",
+            file=sys.stderr,
+        )
+    dataset = _apply_curriculum_sort(
+        dataset,
+        mode=args.curriculum_mode,
+        difficulty_order=args.curriculum_difficulty_order,
+    )
+    drop_columns = list(dataset.column_names)
+    dataset = dataset.map(_format_record, remove_columns=drop_columns)
     dataset = dataset.filter(lambda x: bool(x.get("text", "").strip()))
     if args.max_samples and len(dataset) > args.max_samples:
         dataset = dataset.select(range(args.max_samples))
@@ -211,10 +355,38 @@ def main() -> int:
         fp16=precision_flags["fp16"],
         bf16=precision_flags["bf16"],
         report_to="none",
+        seed=args.seed,
+        data_seed=args.seed,
     )
 
     data_collator = DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False)
-    trainer = Trainer(
+
+    shuffle = args.shuffle
+    if shuffle is None:
+        shuffle = args.curriculum_mode == "off"
+    if args.curriculum_mode != "off":
+        print(
+            f"[TransformersTrain] Curriculum mode: {args.curriculum_mode} "
+            f"(difficulty order: {args.curriculum_difficulty_order})",
+            file=sys.stderr,
+        )
+    print(f"[TransformersTrain] Shuffle: {shuffle}", file=sys.stderr)
+
+    if not shuffle:
+        from torch.utils.data import SequentialSampler
+        from transformers.trainer_utils import has_length
+
+        class _SequentialTrainer(Trainer):
+            def _get_train_sampler(self):
+                if self.train_dataset is None or not has_length(self.train_dataset):
+                    return None
+                return SequentialSampler(self.train_dataset)
+
+        trainer_cls = _SequentialTrainer
+    else:
+        trainer_cls = Trainer
+
+    trainer = trainer_cls(
         model=model,
         args=training_args,
         train_dataset=dataset,
