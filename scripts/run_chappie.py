@@ -893,7 +893,8 @@ def parse_args() -> argparse.Namespace:
     )
     pipeline.add_argument(
         "--pipeline-preset",
-        help="Apply a named pipeline preset (from settings or built-ins).",
+        action="append",
+        help="Apply a named pipeline preset (repeatable, supports comma-separated lists).",
     )
     pipeline.add_argument(
         "--pipeline-search-term",
@@ -4186,6 +4187,20 @@ def _prompt_workflow_defaults(
     return defaults, False
 
 
+def _parse_pipeline_presets(value: Any) -> List[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        parts = [item.strip() for item in value.split(",")]
+        return [item for item in parts if item]
+    if isinstance(value, list):
+        names: List[str] = []
+        for item in value:
+            names.extend(_parse_pipeline_presets(item))
+        return names
+    return []
+
+
 def _run_llm_pipeline(
     args: argparse.Namespace,
     config: ChappieConfig,
@@ -4214,13 +4229,16 @@ def _run_llm_pipeline(
         interface_manager.update_status_payload(_status_payload(config, settings))
         interface_manager.render_to_stdout()
     spec.network_policy = network_policy
-    preset_name = (args.pipeline_preset or settings.get("pipeline_preset_default") or "").strip()
-    if preset_name:
+    preset_names = []
+    preset_names.extend(_parse_pipeline_presets(settings.get("pipeline_preset_default")))
+    preset_names.extend(_parse_pipeline_presets(args.pipeline_preset))
+    if preset_names:
         presets = get_pipeline_presets(settings)
-        if preset_name not in presets:
-            print(f"[Pipeline] Unknown preset '{preset_name}'. Using pipeline defaults.")
-            preset_name = ""
-    pipeline_defaults = get_pipeline_defaults(settings, preset=preset_name or None)
+        unknown = [name for name in preset_names if name not in presets]
+        if unknown:
+            print(f"[Pipeline] Unknown preset(s) skipped: {', '.join(unknown)}")
+        preset_names = [name for name in preset_names if name in presets]
+    pipeline_defaults = get_pipeline_defaults(settings, preset=preset_names)
     _apply_pipeline_defaults(args, pipeline_defaults)
     if args.pipeline_resume and not args.pipeline_run_id:
         raise RuntimeError("--pipeline-resume requires --pipeline-run-id.")

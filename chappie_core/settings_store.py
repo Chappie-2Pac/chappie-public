@@ -159,6 +159,8 @@ PIPELINE_PRESETS: Dict[str, Dict[str, Any]] = {
         "transcribe": True,
         "transcribe_auto_language": True,
         "transcribe_quality_preset": "high-accuracy",
+        "transcribe_subtitle_audit": True,
+        "transcribe_subtitle_audit_fallback": True,
         "transcribe_ocr_pdf": True,
         "transcribe_ocr_engine": "tesseract",
         "transcribe_ocr_lang": "deu+eng",
@@ -166,6 +168,7 @@ PIPELINE_PRESETS: Dict[str, Dict[str, Any]] = {
         "quality": True,
         "evaluate": True,
         "teach_quality": True,
+        "teach_quality_preset": "strict",
         "rkc": True,
         "curriculum": True,
         "auto_denylist": True,
@@ -179,6 +182,8 @@ PIPELINE_PRESETS: Dict[str, Dict[str, Any]] = {
         "transcribe": True,
         "transcribe_auto_language": True,
         "transcribe_quality_preset": "max-accuracy",
+        "transcribe_subtitle_audit": True,
+        "transcribe_subtitle_audit_fallback": True,
         "transcribe_ocr_pdf": True,
         "transcribe_ocr_engine": "tesseract",
         "transcribe_ocr_lang": "deu+eng",
@@ -186,6 +191,7 @@ PIPELINE_PRESETS: Dict[str, Dict[str, Any]] = {
         "quality": True,
         "evaluate": True,
         "teach_quality": True,
+        "teach_quality_preset": "strict",
         "rkc": True,
         "curriculum": True,
         "auto_denylist": True,
@@ -589,18 +595,34 @@ def get_pipeline_presets(settings: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     return presets
 
 
+def _parse_preset_list(value: Any) -> List[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        parts = [item.strip() for item in value.split(",")]
+        return [item for item in parts if item]
+    if isinstance(value, list):
+        items: List[str] = []
+        for item in value:
+            items.extend(_parse_preset_list(item))
+        return items
+    return []
+
+
 def get_pipeline_defaults(
     settings: Dict[str, Any],
     *,
-    preset: Optional[str] = None,
+    preset: Optional[Any] = None,
 ) -> Dict[str, Any]:
     defaults = _merge_defaults(PIPELINE_DEFAULTS, settings.get("pipeline_defaults"))
-    preset_name = (preset or settings.get("pipeline_preset_default") or "").strip()
-    if preset_name:
-        presets = get_pipeline_presets(settings)
-        preset_payload = presets.get(preset_name)
-        if isinstance(preset_payload, dict):
-            defaults = _merge_defaults(defaults, preset_payload)
+    preset_names = _parse_preset_list(preset or settings.get("pipeline_preset_default"))
+    if not preset_names:
+        return defaults
+    presets = get_pipeline_presets(settings)
+    for name in preset_names:
+        payload = presets.get(name)
+        if isinstance(payload, dict):
+            defaults = _merge_defaults(defaults, payload)
     return defaults
 
 

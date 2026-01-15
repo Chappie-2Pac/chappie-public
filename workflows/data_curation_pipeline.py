@@ -3468,12 +3468,18 @@ class DataCurationPipeline:
                     str(item.get("output") or "").strip(),
                 ]
                 content = "\n".join([p for p in parts if p])
+                if not content:
+                    text = str(item.get("text") or "").strip()
+                    if text:
+                        content = text
                 decision = rkc.evaluate_unit(
                     unit_id=str(unit_id),
                     content=content,
                     context={
                         "source": item.get("source"),
                         "language": item.get("language"),
+                        "topic": item.get("topic"),
+                        "difficulty": item.get("difficulty"),
                     },
                 )
                 item["rkc"] = decision.to_dict()

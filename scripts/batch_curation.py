@@ -1049,7 +1049,7 @@ def _run_pipeline(
         cmd.extend(["--pipeline-train-script", train_script])
     if train_args:
         for arg in train_args:
-            cmd.extend(["--pipeline-train-arg", arg])
+            cmd.append(f"--pipeline-train-arg={arg}")
     subprocess.run(cmd, check=True)
 
 

@@ -88,6 +88,28 @@ def parse_args() -> argparse.Namespace:
         help="Allow model downloads (default: require local model path).",
     )
     parser.add_argument(
+        "--chat-template",
+        choices=["auto", "off"],
+        default="auto",
+        help="Use tokenizer chat template when available (default: auto).",
+    )
+    parser.add_argument(
+        "--text-mode",
+        choices=["raw", "inst"],
+        default="raw",
+        help="How to handle text-only records (raw or inst).",
+    )
+    parser.add_argument(
+        "--strip-source-excerpt",
+        action="store_true",
+        help="Strip the Source excerpt section from text-only records.",
+    )
+    parser.add_argument(
+        "--system-prompt",
+        default="You are a precise, technical AI assistant.",
+        help="System prompt for chat-template formatting.",
+    )
+    parser.add_argument(
         "--curriculum-mode",
         choices=["off", "difficulty", "topic", "topic-difficulty", "rkc"],
         default="off",
@@ -119,6 +141,14 @@ def parse_args() -> argparse.Namespace:
         help="Random seed for training.",
     )
     return parser.parse_args()
+
+
+def _strip_source_excerpt(text: str) -> str:
+    marker = "Source excerpt:"
+    idx = text.find(marker)
+    if idx == -1:
+        return text
+    return text[:idx].rstrip()
 
 
 _DIFFICULTY_RANKS = {
@@ -210,7 +240,7 @@ def _apply_curriculum_sort(dataset, *, mode: str, difficulty_order: str):
     return dataset.sort(sort_keys)
 
 
-def _format_record(example: dict) -> dict:
+def _base_record(example: dict) -> dict:
     if "instruction" in example:
         instruction = (example.get("instruction") or "").strip()
         user_input = (example.get("input") or "").strip()
@@ -219,18 +249,75 @@ def _format_record(example: dict) -> dict:
         if not instruction:
             return {"text": ""}
 
-        prompt = f"<s>[INST]\n{instruction}"
-        if user_input:
-            prompt = f"{prompt}\n\n{user_input}"
-        prompt = f"{prompt}\n[/INST]"
-        if output:
-            prompt = f"{prompt}{output}"
-        return {"text": prompt}
+        return {
+            "instruction": instruction,
+            "input": user_input,
+            "output": output,
+        }
 
     text = (example.get("text") or "").strip()
     if not text:
         return {"text": ""}
-    prompt = f"<s>[INST]\nYou are a precise, technical AI assistant.\n\n{text}\n[/INST]"
+    return {"text": text}
+
+
+def _format_record(
+    example: dict,
+    *,
+    tokenizer,
+    chat_template: str,
+    text_mode: str,
+    strip_source_excerpt: bool,
+    system_prompt: str,
+) -> dict:
+    base = _base_record(example)
+    if "text" in base and isinstance(base["text"], str):
+        text = base["text"].strip()
+        if strip_source_excerpt:
+            text = _strip_source_excerpt(text)
+        if not text:
+            return {"text": ""}
+        if text_mode == "raw":
+            return {"text": text}
+        prompt = f"<s>[INST]\n{system_prompt}\n\n{text}\n[/INST]"
+        return {"text": prompt}
+
+    instruction = (base.get("instruction") or "").strip()
+    user_input = (base.get("input") or "").strip()
+    output = (base.get("output") or "").strip()
+    if not instruction:
+        return {"text": ""}
+
+    if (
+        chat_template != "off"
+        and tokenizer is not None
+        and hasattr(tokenizer, "apply_chat_template")
+    ):
+        messages = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        user_parts = [instruction, user_input]
+        user_text = "\n\n".join([part for part in user_parts if part])
+        if user_text:
+            messages.append({"role": "user", "content": user_text})
+        if output:
+            messages.append({"role": "assistant", "content": output})
+        try:
+            rendered = tokenizer.apply_chat_template(
+                messages,
+                tokenize=False,
+                add_generation_prompt=False,
+            )
+            return {"text": rendered}
+        except Exception:
+            pass
+
+    prompt = f"<s>[INST]\n{instruction}"
+    if user_input:
+        prompt = f"{prompt}\n\n{user_input}"
+    prompt = f"{prompt}\n[/INST]"
+    if output:
+        prompt = f"{prompt}{output}"
     return {"text": prompt}
 
 
@@ -342,7 +429,17 @@ def main() -> None:
     )
 
     drop_columns = list(dataset.column_names)
-    dataset = dataset.map(_format_record, remove_columns=drop_columns)
+    dataset = dataset.map(
+        _format_record,
+        remove_columns=drop_columns,
+        fn_kwargs={
+            "tokenizer": tokenizer,
+            "chat_template": args.chat_template,
+            "text_mode": args.text_mode,
+            "strip_source_excerpt": args.strip_source_excerpt,
+            "system_prompt": args.system_prompt,
+        },
+    )
     dataset = dataset.filter(lambda x: bool(x.get("text", "").strip()))
     if len(dataset) == 0:
         print("[Train] No usable records after preprocessing.", file=sys.stderr)
