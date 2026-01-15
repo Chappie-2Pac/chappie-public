@@ -593,6 +593,7 @@ def parse_args() -> argparse.Namespace:
             "llm-download",
             "llm-interface",
             "llm-pipeline",
+            "training-eval",
             "memory-stats",
             "memory-query",
             "workflow",
@@ -650,6 +651,66 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=5,
         help="Benchmark samples for live refresh (default: 5)",
+    )
+
+    training_eval = parser.add_argument_group("Training eval")
+    training_eval.add_argument(
+        "--training-eval-report-a",
+        help="Path to training_report.json (A).",
+    )
+    training_eval.add_argument(
+        "--training-eval-report-b",
+        help="Path to training_report.json (B).",
+    )
+    training_eval.add_argument(
+        "--training-eval-eval-a",
+        help="Path to eval_report.json (A).",
+    )
+    training_eval.add_argument(
+        "--training-eval-eval-b",
+        help="Path to eval_report.json (B).",
+    )
+    training_eval.add_argument(
+        "--training-eval-workspace-a",
+        help="Pipeline workspace A (auto-discover reports).",
+    )
+    training_eval.add_argument(
+        "--training-eval-workspace-b",
+        help="Pipeline workspace B (auto-discover reports).",
+    )
+    training_eval.add_argument(
+        "--training-eval-allow-different-dataset",
+        action="store_true",
+        help="Allow different dataset hashes without failing.",
+    )
+    training_eval.add_argument(
+        "--training-eval-max-avg-chars-delta",
+        type=float,
+        help="Allowed delta for avg_chars (default: 0).",
+    )
+    training_eval.add_argument(
+        "--training-eval-max-avg-tokens-delta",
+        type=float,
+        help="Allowed delta for avg_tokens (default: 0).",
+    )
+    training_eval.add_argument(
+        "--training-eval-max-records-delta",
+        type=int,
+        help="Allowed delta for record count (default: 0).",
+    )
+    training_eval.add_argument(
+        "--training-eval-max-text-records-delta",
+        type=int,
+        help="Allowed delta for text_records count (default: 0).",
+    )
+    training_eval.add_argument(
+        "--training-eval-out",
+        help="Write diff report JSON to this path.",
+    )
+    training_eval.add_argument(
+        "--training-eval-strict",
+        action="store_true",
+        help="Exit non-zero if any differences exceed thresholds.",
     )
 
     rkc_group = parser.add_mutually_exclusive_group()
@@ -6530,6 +6591,38 @@ def _run_log_report(args: argparse.Namespace) -> None:
     print(report)
 
 
+def _run_training_eval(args: argparse.Namespace) -> int:
+    cmd = [sys.executable, str(ROOT / "scripts" / "training_eval.py")]
+    mapping = [
+        ("training_eval_report_a", "--report-a"),
+        ("training_eval_report_b", "--report-b"),
+        ("training_eval_eval_a", "--eval-a"),
+        ("training_eval_eval_b", "--eval-b"),
+        ("training_eval_workspace_a", "--workspace-a"),
+        ("training_eval_workspace_b", "--workspace-b"),
+        ("training_eval_out", "--out"),
+    ]
+    for attr, flag in mapping:
+        value = getattr(args, attr, None)
+        if value:
+            cmd.extend([flag, str(value)])
+    if getattr(args, "training_eval_allow_different_dataset", False):
+        cmd.append("--allow-different-dataset")
+    for attr, flag in (
+        ("training_eval_max_avg_chars_delta", "--max-avg-chars-delta"),
+        ("training_eval_max_avg_tokens_delta", "--max-avg-tokens-delta"),
+        ("training_eval_max_records_delta", "--max-records-delta"),
+        ("training_eval_max_text_records_delta", "--max-text-records-delta"),
+    ):
+        value = getattr(args, attr, None)
+        if value is not None:
+            cmd.extend([flag, str(value)])
+    if getattr(args, "training_eval_strict", False):
+        cmd.append("--strict")
+    result = subprocess.run(cmd, check=False)
+    return result.returncode
+
+
 def _has_nonzero_eval(entry: Dict[str, Any]) -> bool:
     eval_reports = entry.get("eval_reports") or []
     for report in eval_reports:
@@ -6855,6 +6948,7 @@ def main() -> int:
             "llm-interface",
             "rkc",
             "rkc-artifacts",
+            "training-eval",
             "access-guard-ca",
         }
         use_torch = config.llm.provider == "transformers"
@@ -6961,6 +7055,10 @@ def main() -> int:
             _run_project_overview(args, config, save_artifact=args.overview_save)
         elif args.mode == "log-report":
             _run_log_report(args)
+        elif args.mode == "training-eval":
+            exit_code = _run_training_eval(args)
+            if exit_code != 0:
+                raise RuntimeError(f"training-eval exit code {exit_code}")
         elif args.mode == "access-guard-ca":
             _run_access_guard_ca(args, settings)
         else:
