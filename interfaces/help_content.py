@@ -1411,7 +1411,8 @@ HELP_TOPICS: List[HelpTopic] = [
                     "- python scripts/run_chappie.py --mode training-eval --training-eval-report-a <path> --training-eval-report-b <path>",
                     "",
                     "Optional:",
-                    "- --training-eval-strict",
+                    "- --training-eval-strict (default)",
+                    "- --training-eval-no-strict",
                     "- --training-eval-out <path>",
                 ]
             ),
@@ -1427,7 +1428,8 @@ HELP_TOPICS: List[HelpTopic] = [
                     "- python scripts/run_chappie.py --mode training-eval --training-eval-report-a <path> --training-eval-report-b <path>",
                     "",
                     "Optional:",
-                    "- --training-eval-strict",
+                    "- --training-eval-strict (default)",
+                    "- --training-eval-no-strict",
                     "- --training-eval-out <path>",
                 ]
             ),

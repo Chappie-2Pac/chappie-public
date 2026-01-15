@@ -14,4 +14,5 @@ Wie benutzen:
 
 Optional:
 - --strict: Exit-Code != 0 bei Abweichungen.
+- --no-strict: Kein Exit-Code bei Abweichungen.
 - --out <path>: Diff-Report als JSON schreiben.

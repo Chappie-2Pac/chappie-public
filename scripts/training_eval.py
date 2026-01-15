@@ -162,9 +162,17 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--strict",
+        dest="strict",
         action="store_true",
-        help="Exit non-zero if any differences exceed thresholds.",
+        help="Exit non-zero if any differences exceed thresholds (default).",
     )
+    parser.add_argument(
+        "--no-strict",
+        dest="strict",
+        action="store_false",
+        help="Do not exit non-zero on differences.",
+    )
+    parser.set_defaults(strict=True)
     return parser.parse_args()
 
 
@@ -198,6 +206,15 @@ def main() -> int:
         max_text_records_delta=args.max_text_records_delta,
     )
     warnings.extend(eval_warnings)
+    if args.strict and (eval_a_path is None or eval_b_path is None):
+        eval_diffs.append(
+            {
+                "field": "eval_report_missing",
+                "a": str(eval_a_path) if eval_a_path else None,
+                "b": str(eval_b_path) if eval_b_path else None,
+                "delta": None,
+            }
+        )
 
     payload = {
         "report_a": str(report_a_path),

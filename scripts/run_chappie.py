@@ -712,6 +712,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Exit non-zero if any differences exceed thresholds.",
     )
+    training_eval.add_argument(
+        "--training-eval-no-strict",
+        action="store_true",
+        help="Do not exit non-zero on differences.",
+    )
 
     rkc_group = parser.add_mutually_exclusive_group()
     rkc_group.add_argument(
@@ -6619,6 +6624,8 @@ def _run_training_eval(args: argparse.Namespace) -> int:
             cmd.extend([flag, str(value)])
     if getattr(args, "training_eval_strict", False):
         cmd.append("--strict")
+    if getattr(args, "training_eval_no_strict", False):
+        cmd.append("--no-strict")
     result = subprocess.run(cmd, check=False)
     return result.returncode
 
