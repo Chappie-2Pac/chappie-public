@@ -366,6 +366,8 @@
     "teach_llm_max_output_chars": 4000,
     "teach_llm_require_quote": true,
     "teach_llm_quote_min_words": 4,
-    "teach_llm_max_retries": 2
+    "teach_llm_max_retries": 2,
+    "teach_quality": false,
+    "teach_quality_preset": ""
   }
 }

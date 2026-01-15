@@ -121,6 +121,8 @@ PIPELINE_DEFAULTS: Dict[str, Any] = {
     "teach_llm_require_quote": True,
     "teach_llm_quote_min_words": 4,
     "teach_llm_max_retries": 2,
+    "teach_quality": False,
+    "teach_quality_preset": "",
     "rkc": False,
     "curriculum": False,
 }

@@ -13,15 +13,15 @@
 
 ## interfaces/
 - Dataset explorer (TUI/CLI): coverage, quality, provenance, diff summaries.
-  (partial: CLI summary via scripts/dataset_explorer.py)
-- Run template chooser + preset preview for pipeline runs.
-  (partial: overview shows dataset_version_diff)
+  (partial: CLI summary + TUI view)
+- ~~Run template chooser + preset preview for pipeline runs.~~
+  (done: pipeline_builder supports preset selection + preview)
 
 ## scripts/
 - Lineage diff CLI (A vs B) with human-readable report output. (done: scripts/lineage_diff.py)
 - Training eval diff for report comparisons (strict by default). (done: scripts/training_eval.py)
 - Audit bundle packager for pipeline reports. (done: scripts/audit_bundle.py)
-- Template packager + validator for presets.
+- ~~Template packager + validator for presets.~~ (done: scripts/template_packager.py)
 
 ## storage/
 - Canonical paths for lineage snapshots and dataset versions.

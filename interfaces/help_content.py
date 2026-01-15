@@ -1472,6 +1472,7 @@ def render_status_bar(
         "workflow": {"de": "Workflow", "en": "Workflow"},
         "assistant": {"de": "Assistant", "en": "Assistant"},
         "harvest": {"de": "Harvest Wizard", "en": "Harvest Wizard"},
+        "dataset-explorer": {"de": "Dataset Explorer", "en": "Dataset Explorer"},
     }
     shortcuts = {
         "main": {
@@ -1497,6 +1498,10 @@ def render_status_bar(
         "harvest": {
             "de": "Kurzbefehle: harvest  searxng/duckduckgo/qbittorrent  auto-verify",
             "en": "Shortcuts: harvest  searxng/duckduckgo/qbittorrent  auto-verify",
+        },
+        "dataset-explorer": {
+            "de": "Kurzbefehle: keine",
+            "en": "Shortcuts: none",
         },
     }
     tips = {

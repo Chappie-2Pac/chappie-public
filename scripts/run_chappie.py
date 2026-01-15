@@ -43,6 +43,7 @@ from chappie_core.profiles import apply_profile
 from chappie_core.recovery import CapsuleStore, CoreCapsule, RecoveryManager, is_gpu_overload_error
 from chappie_core.access_guard import ensure_access_guard
 from chappie_core.config_loader import load_config
+from chappie_core.dataset_explorer import resolve_workspaces
 from chappie_core.network_policy import load_network_policy
 from chappie_core.module_integrity import ModuleIntegrityManager
 from chappie_core.llm_interface import LLMInterfacePipeline
@@ -69,6 +70,7 @@ from interfaces.llm_booster import run_booster, _format_context
 from interfaces.llm_tool_runner import LLMToolRunner
 from interfaces.llm_tools import build_default_tool_router
 from interfaces.ui_theme import format_progress_bar, spinner_frame
+from interfaces.layers.dataset_explorer import DatasetExplorerLayer
 from interfaces.layers.pipeline_progress import PipelineProgressLayer
 from interfaces.layers.sidebar import SidebarLayer
 from interfaces.layers.status_bar import StatusBarLayer
@@ -157,7 +159,7 @@ def _build_interface_manager(
 ) -> Optional[InterfaceManager]:
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         return None
-    if mode not in {"cli", "llm-pipeline"}:
+    if mode not in {"cli", "llm-pipeline", "dataset-explorer"}:
         return None
     language = normalize_language(settings.get("language", "de"))
     sidebar_mode = str(
@@ -185,7 +187,8 @@ def _build_interface_manager(
         sidebar_write_interval=refresh_seconds,
     )
     manager.push(StatusBarLayer())
-    manager.push(PipelineProgressLayer())
+    if mode == "llm-pipeline":
+        manager.push(PipelineProgressLayer())
     manager.push(SidebarLayer(refresh_seconds=refresh_seconds))
     return manager
 
@@ -3276,6 +3279,14 @@ def _apply_pipeline_defaults(
         max_retries = defaults.get("teach_llm_max_retries")
         if isinstance(max_retries, int) and max_retries >= 0:
             args.pipeline_teach_llm_max_retries = max_retries
+
+    if force or args.pipeline_teach_quality is None:
+        if "teach_quality" in defaults:
+            args.pipeline_teach_quality = bool(defaults.get("teach_quality", False))
+    if force or not args.pipeline_teach_quality_preset:
+        preset = str(defaults.get("teach_quality_preset", "") or "").strip().lower()
+        if preset in {"small", "default", "strict"}:
+            args.pipeline_teach_quality_preset = preset
 
     if not args.pipeline_no_rkc:
         if force:
@@ -6721,6 +6732,47 @@ def _run_dataset_explorer(args: argparse.Namespace) -> int:
     return result.returncode
 
 
+def _should_use_dataset_explorer_tui(
+    args: argparse.Namespace, interface_manager: Optional[InterfaceManager]
+) -> bool:
+    if not interface_manager:
+        return False
+    if getattr(args, "dataset_explorer_json", False):
+        return False
+    if getattr(args, "dataset_explorer_out", None):
+        return False
+    return True
+
+
+def _run_dataset_explorer_tui(
+    args: argparse.Namespace,
+    interface_manager: InterfaceManager,
+    settings: Dict[str, Any],
+) -> int:
+    pipeline_root = str(settings.get("pipeline_workspace_root") or "").strip()
+    root_path = Path(pipeline_root) if pipeline_root else None
+    run_ids = getattr(args, "dataset_explorer_run_id", []) or []
+    workspaces = getattr(args, "dataset_explorer_workspace", []) or []
+    latest = getattr(args, "dataset_explorer_latest", 0) or 0
+    resolved = resolve_workspaces(
+        run_ids=run_ids,
+        workspaces=workspaces,
+        latest=latest,
+        root=root_path,
+    )
+    interface_manager.set_status_context("dataset-explorer")
+    interface_manager.push(
+        DatasetExplorerLayer(
+            run_ids=run_ids,
+            workspaces=workspaces,
+            latest=latest,
+            pipeline_root=root_path,
+        )
+    )
+    interface_manager.render_to_stdout()
+    return 0 if resolved else 1
+
+
 def _has_nonzero_eval(entry: Dict[str, Any]) -> bool:
     eval_reports = entry.get("eval_reports") or []
     for report in eval_reports:
@@ -7146,6 +7198,7 @@ def main() -> int:
             "rkc",
             "rkc-artifacts",
             "training-eval",
+            "dataset-explorer",
             "access-guard-ca",
         }
         use_torch = config.llm.provider == "transformers"
@@ -7257,7 +7310,10 @@ def main() -> int:
             if exit_code != 0:
                 raise RuntimeError(f"audit-bundle exit code {exit_code}")
         elif args.mode == "dataset-explorer":
-            exit_code = _run_dataset_explorer(args)
+            if _should_use_dataset_explorer_tui(args, interface_manager):
+                exit_code = _run_dataset_explorer_tui(args, interface_manager, settings)
+            else:
+                exit_code = _run_dataset_explorer(args)
             if exit_code != 0:
                 raise RuntimeError(f"dataset-explorer exit code {exit_code}")
         elif args.mode == "training-eval":

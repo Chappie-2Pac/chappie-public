@@ -14,7 +14,12 @@ if str(ROOT) not in sys.path:
 from chappie_core.pipeline_builder import PipelineBuilder
 from chappie_core.pipeline_preflight import PipelinePreflight
 from chappie_core.session_state import build_resume_command, get_resume_entry
-from chappie_core.settings_store import SETTINGS_PATH, load_settings
+from chappie_core.settings_store import (
+    SETTINGS_PATH,
+    get_pipeline_defaults,
+    get_pipeline_presets,
+    load_settings,
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -50,6 +55,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--execute", action="store_true", help="Run recommended plan")
     parser.add_argument("--yes", action="store_true", help="Skip confirmation prompts")
     parser.add_argument("--json", action="store_true", help="Print proposal as JSON")
+    parser.add_argument(
+        "--pipeline-preset",
+        action="append",
+        help="Apply pipeline preset(s) (repeatable, supports comma-separated).",
+    )
     return parser.parse_args()
 
 
@@ -97,19 +107,111 @@ def _ask_list(label: str, *, defaults: Optional[Sequence[str]] = None) -> List[s
     return items
 
 
+def _parse_preset_list(values: Optional[Sequence[str]]) -> List[str]:
+    names: List[str] = []
+    for raw in values or []:
+        if raw is None:
+            continue
+        parts = [item.strip() for item in str(raw).split(",")]
+        names.extend([item for item in parts if item])
+    return names
+
+
+def _dedupe_presets(names: Sequence[str]) -> List[str]:
+    seen: set[str] = set()
+    ordered: List[str] = []
+    for name in names:
+        if name in seen:
+            continue
+        seen.add(name)
+        ordered.append(name)
+    return ordered
+
+
+def _format_value(value: object) -> str:
+    return json.dumps(value, ensure_ascii=True)
+
+
+def _render_preset_preview(
+    name: str, payload: Dict[str, object], base_defaults: Dict[str, object]
+) -> List[str]:
+    lines = [f"Preset: {name}"]
+    changed = False
+    for key in sorted(payload.keys()):
+        value = payload[key]
+        if key in base_defaults and base_defaults.get(key) == value:
+            continue
+        changed = True
+        lines.append(f"- {key}: {_format_value(value)}")
+    if not changed:
+        lines.append("- (no changes vs defaults)")
+    return lines
+
+
+def _select_pipeline_presets(
+    presets: Dict[str, Dict[str, object]], default_names: Sequence[str]
+) -> List[str]:
+    if not presets:
+        return []
+    names = sorted(presets.keys())
+    default_set = set(default_names)
+    print("")
+    print("Pipeline presets (extra, optional):")
+    print("0) None")
+    for idx, name in enumerate(names, start=1):
+        marker = " (default)" if name in default_set else ""
+        payload = presets.get(name) or {}
+        print(f"{idx}) {name}{marker} ({len(payload)} settings)")
+    raw = _prompt("Select presets (comma-separated numbers, enter to skip): ")
+    if not raw:
+        return []
+    selected: List[str] = []
+    for token in [item.strip() for item in raw.split(",") if item.strip()]:
+        if not token.isdigit():
+            continue
+        idx = int(token)
+        if 1 <= idx <= len(names):
+            selected.append(names[idx - 1])
+    return _dedupe_presets(selected)
+
+
+def _apply_pipeline_presets(
+    plan,
+    preset_names: Sequence[str],
+    presets: Dict[str, Dict[str, object]],
+) -> List[str]:
+    applied: List[str] = []
+    existing: set[str] = set()
+    for idx, arg in enumerate(plan.args):
+        if arg == "--pipeline-preset" and idx + 1 < len(plan.args):
+            existing.add(plan.args[idx + 1])
+    for name in preset_names:
+        payload = presets.get(name)
+        if payload is None:
+            plan.warnings.append(f"Unknown preset: {name}")
+            continue
+        if name in existing:
+            continue
+        plan.args.extend(["--pipeline-preset", name])
+        applied.append(name)
+    if applied:
+        plan.reasons.append(f"Presets: {', '.join(applied)}.")
+    return applied
+
+
 def _select_template(builder: PipelineBuilder) -> Optional[str]:
     templates = builder.list_templates()
     if not templates:
         return None
     print("")
-    print("Pipeline presets:")
-    print("0) No preset")
+    print("Pipeline templates:")
+    print("0) No template")
     for idx, item in enumerate(templates, start=1):
         print(f"{idx}) {item.key}: {item.title}")
         if item.description:
             print(f"   {item.description}")
     while True:
-        choice = _prompt("Select preset: ")
+        choice = _prompt("Select template: ")
         if not choice:
             return None
         if choice == "0":
@@ -249,6 +351,16 @@ def _run_tui(builder: PipelineBuilder, args: argparse.Namespace, settings: dict)
     print("Chappie Pipeline Builder (TUI)")
     print("=" * 72)
 
+    presets = get_pipeline_presets(settings)
+    default_preset_raw = settings.get("pipeline_preset_default")
+    if isinstance(default_preset_raw, list):
+        default_presets = _parse_preset_list(default_preset_raw)
+    elif isinstance(default_preset_raw, str):
+        default_presets = _parse_preset_list([default_preset_raw])
+    else:
+        default_presets = []
+    extra_presets = _parse_preset_list(args.pipeline_preset)
+
     template_key = _select_template(builder)
     template_obj = builder._resolve_template(template_key) if template_key else None
 
@@ -298,6 +410,22 @@ def _run_tui(builder: PipelineBuilder, args: argparse.Namespace, settings: dict)
 
     if features.get("download") and not features.get("search"):
         plan.warnings.append("Download enabled without search; ensure URL sources are provided.")
+
+    if not extra_presets:
+        extra_presets = _select_pipeline_presets(presets, default_presets)
+    applied_presets = _apply_pipeline_presets(plan, extra_presets, presets)
+    preview_presets = _dedupe_presets([*default_presets, *applied_presets])
+
+    if preview_presets:
+        base_defaults = get_pipeline_defaults(settings, preset=[])
+        print("")
+        print("Preset preview:")
+        for name in preview_presets:
+            payload = presets.get(name)
+            if not payload:
+                continue
+            for line in _render_preset_preview(name, payload, base_defaults):
+                print(line)
 
     print("")
     print(_render_plan(plan))
@@ -408,6 +536,12 @@ def main() -> int:
         mode_override=mode_override,
         template=args.template,
     )
+    presets = get_pipeline_presets(settings)
+    extra_presets = _parse_preset_list(args.pipeline_preset)
+    if extra_presets:
+        _apply_pipeline_presets(proposal.recommended, extra_presets, presets)
+        for plan in proposal.alternatives:
+            _apply_pipeline_presets(plan, extra_presets, presets)
     resume_entry = get_resume_entry()
     resume_payload = _resume_payload(resume_entry)
 
@@ -433,6 +567,17 @@ def main() -> int:
             payload["preflight"] = [item.__dict__ for item in preflight_report.findings]
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     else:
+        preview_presets = _dedupe_presets(extra_presets)
+        if preview_presets:
+            base_defaults = get_pipeline_defaults(settings, preset=[])
+            print("Preset preview:")
+            for name in preview_presets:
+                payload = presets.get(name)
+                if not payload:
+                    continue
+                for line in _render_preset_preview(name, payload, base_defaults):
+                    print(line)
+            print("")
         if proposal.template:
             print(f"Template: {proposal.template}")
         print(_render_plan(proposal.recommended))

@@ -15,6 +15,7 @@ from chappie_core.settings_store import (
     DEFAULT_SETTINGS,
     format_language_list,
     get_pipeline_defaults,
+    get_pipeline_presets,
     get_workflow_defaults,
     load_settings,
     normalize_language,
@@ -1355,6 +1356,33 @@ class ChappieCLI:
             else:
                 print("No source path provided.")
             return
+        extra_presets: List[str] = []
+        presets = get_pipeline_presets(self.settings)
+        if presets:
+            preset_names = sorted(presets.keys())
+            default_presets = self.settings.get("pipeline_preset_default")
+            default_hint = ""
+            if isinstance(default_presets, str) and default_presets.strip():
+                default_hint = default_presets.strip()
+            elif isinstance(default_presets, list):
+                default_hint = ", ".join(str(item) for item in default_presets if str(item).strip())
+            if self._ui_language() == "de":
+                print("Pipeline-Presets (optional):")
+            else:
+                print("Pipeline presets (optional):")
+            if default_hint:
+                if self._ui_language() == "de":
+                    print(f"Default: {default_hint}")
+                else:
+                    print(f"Default: {default_hint}")
+            print(", ".join(preset_names))
+            if self._ui_language() == "de":
+                raw = input("Extra-Presets (kommagetrennt, leer = skip): ").strip()
+            else:
+                raw = input("Extra presets (comma-separated, empty = skip): ").strip()
+            if raw:
+                tokens = [item.strip() for item in raw.replace(" ", ",").split(",")]
+                extra_presets = [item for item in tokens if item]
         run_id = self._make_run_id()
         args = [
             "--mode",
@@ -1371,6 +1399,8 @@ class ChappieCLI:
             args.append("--pipeline-full")
         else:
             args.append("--pipeline-lite")
+        for preset in extra_presets:
+            args.extend(["--pipeline-preset", preset])
         self._spawn_run_chappie_async(args, f"pipeline:{run_id}")
 
     def _run_memory_shortcut(self) -> None:
