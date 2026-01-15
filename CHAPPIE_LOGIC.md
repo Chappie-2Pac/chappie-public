@@ -24,6 +24,7 @@ without explicit user intent.
 It loads settings, applies an optional hardware profile (e.g. Jetson),
 runs diagnostics, initializes security gates, then dispatches to a mode:
 CLI, workflow, pipeline, LLM interface, etc.
+Dataset explorer runs as a separate mode for coverage/quality summaries.
 
 Key decisions during startup:
 - **GPU-first**: if a step needs GPU, CPU fallback is only allowed with `--allow-cpu`.
@@ -35,6 +36,7 @@ The interface layer is stacked and event-driven:
 - **Start menu**: letter shortcuts map to actions.
 - **Sidebar/status bar**: lightweight hardware/status snapshots.
 - **Live status**: pipeline/workflow events stream to the UI.
+- **Dataset Explorer**: TUI summary for coverage/quality/lineage when invoked.
 - **LLM-Front**: currently disabled by policy (setting `llm_front_enabled=false`).
 
 The interface does not run business logic; it calls orchestrators.
@@ -100,6 +102,7 @@ These systems are designed to keep pipelines reproducible and debuggable.
 
 ### 8) Storage layout (conceptual)
 - `storage/pipelines/<run_id>/`: pipeline data + status/summary.
+- `storage/pipelines/<run_id>/dataset_version.json`: dataset lineage snapshot per run.
 - `storage/artifacts/`: workflow outputs + reports.
 - `storage/logs/`: security + human summary logs.
 - `storage/llm/`: KB files for deterministic LLM interface.

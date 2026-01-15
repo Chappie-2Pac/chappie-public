@@ -80,6 +80,7 @@ um PDF Dokumente zu transkribieren.
 - Run/Workflow-Defaults: im `settings`-Menue; interaktive Runs zeigen die Settings vor Start
   (abschaltbar mit `--no-run-settings`).
 - UI-Presets: `preset human|llm|balanced` (stellt Ausgabe/Boost/Hilfen ein).
+- Pipeline-Shortcut im Startmenue fragt optional, ob der Template-Builder genutzt werden soll.
 - Auto-Batch (grosse Ordner): Wenn `--pipeline-source` (oder `--pipeline-inbox`) groesser
   als die Schwelle ist, nutzt Chappie automatisch `scripts/batch_curation.py`.
   Flags: `--pipeline-auto-batch-threshold-gb`, `--pipeline-auto-batch-target-gb`,
@@ -196,7 +197,23 @@ Interaktiver Builder fuer Pipeline-Presets (Auto-Preflight, Feature-Toggles):
 ```
 python scripts/pipeline_builder.py
 ```
-Der Builder erzeugt einen Pipeline-Plan, fuehrt Preflight durch und kann sofort starten.
+Der Builder erzeugt einen Pipeline-Plan, zeigt Preset-Aenderungen (Preview),
+fuehrt Preflight durch und kann sofort starten.
+Optional kannst du zusaetzliche Presets anhaengen (CLI):
+```
+python scripts/pipeline_builder.py --pipeline-preset accuracy-max,train-unsloth
+```
+
+### Dataset Explorer (TUI/CLI)
+Uebersicht ueber Coverage/Quality/Eval/Lineage eines Runs:
+```
+python scripts/run_chappie.py --mode dataset-explorer --dataset-explorer-run-id <run_id>
+python scripts/run_chappie.py --mode dataset-explorer --dataset-explorer-latest 1
+```
+JSON-Ausgabe (optional):
+```
+python scripts/run_chappie.py --mode dataset-explorer --dataset-explorer-run-id <run_id> --dataset-explorer-json
+```
 
 ### Connectors (filewatch/chatlog/webhook/web_search/torrent/email)
 Connector-Runner fuer Datei- und Netzwerkquellen:

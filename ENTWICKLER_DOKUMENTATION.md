@@ -152,12 +152,16 @@ Playbook: `CURATION_PLAYBOOK.md`.
 Run-Defaults (Workflow/Pipeline): `storage/settings.json` -> `workflow_defaults` / `pipeline_defaults`.
 Interaktive Runs zeigen Settings vor Start (`--no-run-settings` zum Ueberspringen).
 Pipeline-Quelle kann als Default gesetzt werden (`pipeline_defaults.pipeline_source`).
+Teach-Quality Defaults: `pipeline_defaults.teach_quality` und `pipeline_defaults.teach_quality_preset`.
 Download-Cap:
 - `pipeline_defaults.download_max_bytes` (0 = unlimited) wirkt auf HTTP-Downloads und Magnet-Backends.
 
 Builder (TUI):
 - `scripts/pipeline_builder.py`: interaktive Pipeline-Presets + Auto-Preflight.
 - `scripts/workflow_builder.py`: Workflow-Auswahl + Validate-Only Preflight.
+- `scripts/template_packager.py`: Presets validieren/bundlen (JSON-Export).
+- Dataset Explorer: `scripts/dataset_explorer.py` oder `--mode dataset-explorer`
+  (TTY zeigt eine TUI-Ansicht, JSON mit `--dataset-explorer-json`).
 
 Connectors:
 - `scripts/connectors.py` fuehrt Connectoren aus (filewatch/chatlog/webhook/web_search/torrent/email).

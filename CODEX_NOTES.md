@@ -1,7 +1,7 @@
 # CODEX_NOTES.md
 
 Purpose: consolidated notes from a full repo deep-dive so context is not lost.
-Last updated: 2026-01-11
+Last updated: 2026-01-15
 
 ## Scope read
 - Top-level docs: `README.md`, `CHAPPIE_LOGIC.md`, `CHAPPIE_EXECUTION_CONTRACT.md`,
@@ -26,6 +26,7 @@ Last updated: 2026-01-11
 - Settings defaults: `chappie_core/settings_store.py` -> `storage/settings.json`.
 - Hub server: `chappie_core/hub_server.py` (HTTP API + job registry).
 - Interface stack: `interfaces/cli.py` + `interfaces/layers/*` + `chappie_core/interface_manager.py`.
+- Dataset explorer: `chappie_core/dataset_explorer.py` + `interfaces/layers/dataset_explorer.py`.
 
 ## Pipeline flow (lite vs full)
 - Lite mode: internal scripts only (scan -> manifest -> transcribe -> teach -> quality -> eval -> train).
@@ -81,6 +82,8 @@ Last updated: 2026-01-11
 
 ## Automation & utilities
 - Pipeline builder + preflight: `scripts/pipeline_builder.py`, `chappie_core/pipeline_preflight.py`.
+- Dataset explorer: `scripts/dataset_explorer.py` (TTY TUI via `--mode dataset-explorer`).
+- Preset bundling: `scripts/template_packager.py`.
 - Todo runner: `scripts/chappie_todo.py` with ticket checks in `scripts/todo_ticket.py`.
 - Todo runner defaults include KB refresh + KB verify tasks (disabled by default).
 - Transcription: `scripts/transcribe_media.py` + `chappie_core/fast_transcriber.py`.

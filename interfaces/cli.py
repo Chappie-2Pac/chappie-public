@@ -1338,10 +1338,23 @@ class ChappieCLI:
         self._run_background_task([sys.executable, str(script)], "pipebuilder_verify")
 
     def _run_pipeline_shortcut(self) -> None:
-        self._print_status_bar("pipeline")
         if not sys.stdin.isatty():
             print("Pipeline shortcut requires interactive input.")
             return
+        if self._ui_language() == "de":
+            use_builder = (
+                input("Pipeline mit Template-Builder starten? [y/N]: ").strip().lower()
+                in {"y", "yes", "ja"}
+            )
+        else:
+            use_builder = (
+                input("Start pipeline with template builder? [y/N]: ").strip().lower()
+                in {"y", "yes"}
+            )
+        if use_builder:
+            self._run_pipeline_builder()
+            return
+        self._print_status_bar("pipeline")
         if self._ui_language() == "de":
             source = input("Pipeline-Quelle (Pfad): ").strip()
             task = input("Task (optional): ").strip()

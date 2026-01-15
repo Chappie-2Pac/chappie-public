@@ -74,6 +74,9 @@ Projekt-Overview:
 `scripts/run_chappie.py --mode overview` (optional: `--overview-save`).
 Log-Report:
 `scripts/run_chappie.py --mode log-report` (liest pipeline_events.jsonl + fatal_errors.jsonl).
+Dataset Explorer:
+`scripts/run_chappie.py --mode dataset-explorer --dataset-explorer-run-id <run_id>`
+(TTY zeigt eine TUI-Ansicht; JSON mit `--dataset-explorer-json`).
 GPU:
 - Default: GPU erforderlich (ohne `--allow-cpu`).
 
@@ -102,6 +105,8 @@ Stub-Training:
 Run-Defaults:
 - `storage/settings.json` -> `workflow_defaults` / `pipeline_defaults` fuer interaktive Runs.
 - Interaktive Starts zeigen die Settings vor Run (abschaltbar mit `--no-run-settings`).
+Preset-Bundles:
+- `scripts/template_packager.py` validiert/bundelt Presets als JSON.
 Chat Log Units:
 - `scripts/chatlog_to_units.py` + `scripts/run_units_pipeline.py` fuer Chat-Historie.
 Offline Teaching-Units:

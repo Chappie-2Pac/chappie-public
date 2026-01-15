@@ -15,6 +15,7 @@ Alpha phase completed: 11.01.26 20:00.
 - Runs connectors for filewatch/chatlog/webhook/web_search/torrent/email ingestion.
 - Runs a hub server/client with device pairing for multi-device orchestration.
 - Harvests internet sources (SearxNG / DuckDuckGo / qBittorrent / qBittorrent CLI / Archie / FTP-Auto / FTP / Veronica / Gopher) behind Access Guard.
+- Summarizes runs via Dataset Explorer (coverage/quality/lineage).
 - Provides a deterministic LLM interface (template-only) with optional knowledge base hits.
 - LLM Front UI is currently disabled by policy (use the deterministic interface or Mistral).
 - Uses a todo runner to execute multiple pipeline tasks in parallel (GPU-aware).
@@ -140,6 +141,11 @@ In CLI, type `start` for the Windows-style start menu.
   ```bash
   python scripts/workflow_builder.py
   ```
+- Dataset Explorer (coverage/quality/lineage summary, TUI when TTY):
+  ```bash
+  python scripts/run_chappie.py --mode dataset-explorer --dataset-explorer-run-id <run_id>
+  python scripts/run_chappie.py --mode dataset-explorer --dataset-explorer-latest 1
+  ```
 - Connectors (filewatch/chatlog/webhook/web_search/torrent/email):
   ```bash
   python scripts/connectors.py --list
@@ -207,6 +213,7 @@ Outputs land in `storage/pipelines/<run_id>/`.
 
 - Use `--performance-preset max-performance` for large media runs.
 - `--pipeline-progressive` keeps steps queued for throughput on long runs.
+- Presets can be validated/bundled with `scripts/template_packager.py` (see Developer Docs).
 - Refinement (offline): `scripts/run_refine_local.sh` (Mistral 7B 4bit default).
 - Refinement (API): `scripts/run_refine_codex_mini.sh` (requires API key).
 
