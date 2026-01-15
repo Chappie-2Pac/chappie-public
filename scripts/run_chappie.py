@@ -593,6 +593,7 @@ def parse_args() -> argparse.Namespace:
             "llm-download",
             "llm-interface",
             "llm-pipeline",
+            "audit-bundle",
             "training-eval",
             "memory-stats",
             "memory-query",
@@ -716,6 +717,30 @@ def parse_args() -> argparse.Namespace:
         "--training-eval-no-strict",
         action="store_true",
         help="Do not exit non-zero on differences.",
+    )
+
+    audit_bundle = parser.add_argument_group("Audit bundle")
+    audit_bundle.add_argument(
+        "--audit-bundle-run-id",
+        help="Pipeline run id to bundle (storage/pipelines/<run-id>).",
+    )
+    audit_bundle.add_argument(
+        "--audit-bundle-workspace",
+        help="Explicit pipeline workspace path to bundle.",
+    )
+    audit_bundle.add_argument(
+        "--audit-bundle-output-dir",
+        help="Bundle output directory (default: storage/audit_bundles/<run-id>).",
+    )
+    audit_bundle.add_argument(
+        "--audit-bundle-max-bytes",
+        type=int,
+        help="Skip files larger than this (bytes).",
+    )
+    audit_bundle.add_argument(
+        "--audit-bundle-include-large",
+        action="store_true",
+        help="Include files larger than --audit-bundle-max-bytes.",
     )
 
     rkc_group = parser.add_mutually_exclusive_group()
@@ -6630,6 +6655,26 @@ def _run_training_eval(args: argparse.Namespace) -> int:
     return result.returncode
 
 
+def _run_audit_bundle(args: argparse.Namespace) -> int:
+    cmd = [sys.executable, str(ROOT / "scripts" / "audit_bundle.py")]
+    mapping = [
+        ("audit_bundle_run_id", "--run-id"),
+        ("audit_bundle_workspace", "--workspace"),
+        ("audit_bundle_output_dir", "--output-dir"),
+    ]
+    for attr, flag in mapping:
+        value = getattr(args, attr, None)
+        if value:
+            cmd.extend([flag, str(value)])
+    max_bytes = getattr(args, "audit_bundle_max_bytes", None)
+    if max_bytes is not None:
+        cmd.extend(["--max-bytes", str(max_bytes)])
+    if getattr(args, "audit_bundle_include_large", False):
+        cmd.append("--include-large")
+    result = subprocess.run(cmd, check=False)
+    return result.returncode
+
+
 def _has_nonzero_eval(entry: Dict[str, Any]) -> bool:
     eval_reports = entry.get("eval_reports") or []
     for report in eval_reports:
@@ -7161,6 +7206,10 @@ def main() -> int:
             _run_project_overview(args, config, save_artifact=args.overview_save)
         elif args.mode == "log-report":
             _run_log_report(args)
+        elif args.mode == "audit-bundle":
+            exit_code = _run_audit_bundle(args)
+            if exit_code != 0:
+                raise RuntimeError(f"audit-bundle exit code {exit_code}")
         elif args.mode == "training-eval":
             exit_code = _run_training_eval(args)
             if exit_code != 0:
