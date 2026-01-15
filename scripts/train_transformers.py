@@ -11,6 +11,8 @@ import argparse
 import hashlib
 import inspect
 import json
+import os
+import random
 import re
 import sys
 import time
@@ -61,6 +63,12 @@ def parse_args() -> argparse.Namespace:
         choices=["auto", "fp32", "fp16", "bf16"],
         default="auto",
         help="Training precision (default: auto)",
+    )
+    parser.add_argument(
+        "--determinism",
+        choices=["off", "soft", "hard"],
+        default="off",
+        help="Determinism mode (off, soft=warn, hard=error).",
     )
     parser.add_argument(
         "--max-samples",
@@ -153,6 +161,26 @@ def _hash_file(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             hasher.update(chunk)
     return hasher.hexdigest()
+
+
+def _apply_determinism(mode: str, seed: int) -> None:
+    if mode == "off":
+        return
+    os.environ.setdefault("PYTHONHASHSEED", str(seed))
+    if os.environ.get("PYTHONHASHSEED") != str(seed):
+        print(
+            "[TransformersTrain] WARNING: PYTHONHASHSEED must be set at process start for full determinism.",
+            file=sys.stderr,
+        )
+    if mode == "hard":
+        os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":16:8")
+    try:
+        import numpy as np
+    except Exception:
+        np = None
+    random.seed(seed)
+    if np is not None:
+        np.random.seed(seed)
 
 
 def _deps_available() -> bool:
@@ -447,6 +475,25 @@ def main() -> int:
             file=sys.stderr,
         )
 
+    _apply_determinism(args.determinism, args.seed)
+    torch.manual_seed(args.seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(args.seed)
+    if args.determinism != "off":
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
+        try:
+            if args.determinism == "soft":
+                torch.use_deterministic_algorithms(True, warn_only=True)
+            else:
+                torch.use_deterministic_algorithms(True)
+        except TypeError:
+            torch.use_deterministic_algorithms(True)
+        if hasattr(torch.backends.cuda.matmul, "allow_tf32"):
+            torch.backends.cuda.matmul.allow_tf32 = False
+        if hasattr(torch.backends.cudnn, "allow_tf32"):
+            torch.backends.cudnn.allow_tf32 = False
+
     sdpa_warning = _configure_sdpa_kernel(args.sdpa_kernel)
     if sdpa_warning:
         print(f"[TransformersTrain] SDPA kernel override skipped: {sdpa_warning}", file=sys.stderr)
@@ -671,6 +718,7 @@ def main() -> int:
         "records_min_text_chars_dropped": min_text_chars_dropped,
         "records_dedup_dropped": dedup_dropped,
         "precision": args.precision,
+        "determinism": args.determinism,
         "attn_implementation": args.attn_implementation,
         "sdpa_kernel": args.sdpa_kernel,
         "enable_xformers": args.enable_xformers,
@@ -680,6 +728,7 @@ def main() -> int:
         "curriculum_mode": args.curriculum_mode,
         "curriculum_difficulty_order": args.curriculum_difficulty_order,
         "shuffle": shuffle,
+        "seed": args.seed,
         "max_samples": args.max_samples,
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
