@@ -112,6 +112,7 @@ PIPELINE_DEFAULTS: Dict[str, Any] = {
     "train_stub": False,
     "train_engine": "auto",
     "train_allow_download": False,
+    "train_args": [],
     "teach_llm": False,
     "teach_llm_thinking_mode": "fast",
     "teach_llm_boost_mode": "auto",
@@ -188,6 +189,14 @@ PIPELINE_PRESETS: Dict[str, Dict[str, Any]] = {
         "rkc": True,
         "curriculum": True,
         "auto_denylist": True,
+    },
+    "train-curriculum": {
+        "train_args": [
+            "--curriculum-mode=topic-difficulty",
+            "--curriculum-difficulty-order=easy-first",
+            "--no-shuffle",
+            "--seed=42",
+        ],
     },
 }
 

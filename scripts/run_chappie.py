@@ -3109,6 +3109,14 @@ def _apply_pipeline_defaults(
     if force or not args.pipeline_train_allow_download:
         if defaults.get("train_allow_download", False):
             args.pipeline_train_allow_download = True
+    if force or not args.pipeline_train_arg:
+        train_args = defaults.get("train_args")
+        if isinstance(train_args, str) and train_args.strip():
+            args.pipeline_train_arg = [train_args.strip()]
+        elif isinstance(train_args, list):
+            cleaned = [str(item).strip() for item in train_args if str(item).strip()]
+            if cleaned:
+                args.pipeline_train_arg = cleaned
 
     if force:
         args.pipeline_teach_llm = bool(defaults.get("teach_llm", False))

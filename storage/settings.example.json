@@ -236,6 +236,14 @@
       "rkc": true,
       "curriculum": true,
       "auto_denylist": true
+    },
+    "train-curriculum": {
+      "train_args": [
+        "--curriculum-mode=topic-difficulty",
+        "--curriculum-difficulty-order=easy-first",
+        "--no-shuffle",
+        "--seed=42"
+      ]
     }
   },
   "pipeline_defaults": {
