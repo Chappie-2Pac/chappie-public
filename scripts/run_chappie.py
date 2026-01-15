@@ -594,6 +594,7 @@ def parse_args() -> argparse.Namespace:
             "llm-interface",
             "llm-pipeline",
             "audit-bundle",
+            "dataset-explorer",
             "training-eval",
             "memory-stats",
             "memory-query",
@@ -741,6 +742,33 @@ def parse_args() -> argparse.Namespace:
         "--audit-bundle-include-large",
         action="store_true",
         help="Include files larger than --audit-bundle-max-bytes.",
+    )
+
+    dataset_explorer = parser.add_argument_group("Dataset explorer")
+    dataset_explorer.add_argument(
+        "--dataset-explorer-run-id",
+        action="append",
+        help="Pipeline run id (repeatable).",
+    )
+    dataset_explorer.add_argument(
+        "--dataset-explorer-workspace",
+        action="append",
+        help="Pipeline workspace path (repeatable).",
+    )
+    dataset_explorer.add_argument(
+        "--dataset-explorer-latest",
+        type=int,
+        default=0,
+        help="Use N latest pipeline runs.",
+    )
+    dataset_explorer.add_argument(
+        "--dataset-explorer-json",
+        action="store_true",
+        help="Output JSON.",
+    )
+    dataset_explorer.add_argument(
+        "--dataset-explorer-out",
+        help="Write output to file.",
     )
 
     rkc_group = parser.add_mutually_exclusive_group()
@@ -6675,6 +6703,24 @@ def _run_audit_bundle(args: argparse.Namespace) -> int:
     return result.returncode
 
 
+def _run_dataset_explorer(args: argparse.Namespace) -> int:
+    cmd = [sys.executable, str(ROOT / "scripts" / "dataset_explorer.py")]
+    for run_id in getattr(args, "dataset_explorer_run_id", []) or []:
+        cmd.extend(["--run-id", str(run_id)])
+    for workspace in getattr(args, "dataset_explorer_workspace", []) or []:
+        cmd.extend(["--workspace", str(workspace)])
+    latest = getattr(args, "dataset_explorer_latest", 0) or 0
+    if latest:
+        cmd.extend(["--latest", str(latest)])
+    if getattr(args, "dataset_explorer_json", False):
+        cmd.append("--json")
+    out_path = getattr(args, "dataset_explorer_out", None)
+    if out_path:
+        cmd.extend(["--out", str(out_path)])
+    result = subprocess.run(cmd, check=False)
+    return result.returncode
+
+
 def _has_nonzero_eval(entry: Dict[str, Any]) -> bool:
     eval_reports = entry.get("eval_reports") or []
     for report in eval_reports:
@@ -7210,6 +7256,10 @@ def main() -> int:
             exit_code = _run_audit_bundle(args)
             if exit_code != 0:
                 raise RuntimeError(f"audit-bundle exit code {exit_code}")
+        elif args.mode == "dataset-explorer":
+            exit_code = _run_dataset_explorer(args)
+            if exit_code != 0:
+                raise RuntimeError(f"dataset-explorer exit code {exit_code}")
         elif args.mode == "training-eval":
             exit_code = _run_training_eval(args)
             if exit_code != 0:

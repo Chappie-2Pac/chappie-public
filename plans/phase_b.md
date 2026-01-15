@@ -13,6 +13,7 @@
 
 ## interfaces/
 - Dataset explorer (TUI/CLI): coverage, quality, provenance, diff summaries.
+  (partial: CLI summary via scripts/dataset_explorer.py)
 - Run template chooser + preset preview for pipeline runs.
   (partial: overview shows dataset_version_diff)
 

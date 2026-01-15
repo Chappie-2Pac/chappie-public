@@ -133,7 +133,7 @@
 - ~~B3 Multi-Device Hub (Laptop/Jetson/Server) mit Zertifikaten + Trust.~~
   (done: hub client + device pairing + trust updates + hub client defaults)
 - B4 Dataset-Lineage + Versionierung (Input -> Units -> Train -> Deploy).
-  - B4.1 Dataset Explorer: Coverage/Quality Reports + Quellen-Tracking.
+  - B4.1 Dataset Explorer: Coverage/Quality Reports + Quellen-Tracking. (partial: CLI summary)
   - B4.2 Lineage Diff Viewer: Run A vs B (was hat sich geaendert, warum besser/schlechter). (partial: scripts/lineage_diff.py + overview diff)
   - B4.3 Provenance Chain: Hashes von Quelle -> Unit -> Train (Basis, nicht crypto; audit-ready).
     (partial: dataset_version.json + training report hash/args)
