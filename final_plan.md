@@ -133,7 +133,7 @@
 - ~~B3 Multi-Device Hub (Laptop/Jetson/Server) mit Zertifikaten + Trust.~~
   (done: hub client + device pairing + trust updates + hub client defaults)
 - B4 Dataset-Lineage + Versionierung (Input -> Units -> Train -> Deploy).
-  - B4.1 Dataset Explorer: Coverage/Quality Reports + Quellen-Tracking. (partial: CLI summary + TUI view + dataset_explorer test)
+  - B4.1 Dataset Explorer: Coverage/Quality Reports + Quellen-Tracking. (partial: CLI summary + TUI view + dataset_explorer test + lineage_id exposure)
   - B4.2 Next plan: tighten dataset lineage core + registry hooks by hashing run inputs, persisting lineage_id, and surfacing it in the dataset registry + explorer. Steps: 1) define `lineage_id` generator using SHA256 of dataset_version metadata, 2) store it in `dataset_version.json` and training registry/ KB, 3) expose in Dataset Explorer summary + audit bundle reports, 4) add tests validating stability across reruns.
   - B4.2 Lineage Diff Viewer: Run A vs B (was hat sich geaendert, warum besser/schlechter). (partial: scripts/lineage_diff.py + overview diff)
   - B4.3 Provenance Chain: Hashes von Quelle -> Unit -> Train (Basis, nicht crypto; audit-ready).

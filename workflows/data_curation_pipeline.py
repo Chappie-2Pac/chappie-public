@@ -5941,6 +5941,19 @@ class DataCurationPipeline:
                 }
             )
 
+        basis = {
+            "run_id": self.run_id,
+            "dataset_sha256": dataset_hash,
+            "dataset_bytes": dataset_bytes,
+            "dataset_records": record_count or 0,
+            "manifest": str(self.manifest_path),
+            "sources": sorted(str(item) for item in self.spec.sources),
+            "search_terms": sorted(str(item) for item in self.spec.search_terms),
+        }
+        lineage_id = hashlib.sha256(
+            json.dumps(basis, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+
         payload = {
             "run_id": self.run_id,
             "created_at": self.created_at,
@@ -5948,6 +5961,7 @@ class DataCurationPipeline:
             "dataset_bytes": dataset_bytes,
             "dataset_records": record_count,
             "dataset_sha256": dataset_hash,
+            "lineage_id": lineage_id,
             "lineage": lineage,
             "diff": diff,
         }
@@ -5959,6 +5973,7 @@ class DataCurationPipeline:
             "records": record_count,
             "bytes": dataset_bytes,
             "previous_run_id": diff.get("previous_run_id") if diff else None,
+            "lineage_id": lineage_id,
         }
         return out_path
 
@@ -6064,6 +6079,11 @@ class DataCurationPipeline:
         if eval_report:
             eval_reports.append({"type": "dataset_eval", "path": eval_report, "summary": eval_summary})
 
+        version_payload = (
+            self._read_json_file(dataset_version_path)
+            if dataset_version_path and dataset_version_path.exists()
+            else None
+        )
         entry = {
             "run_id": self.run_id,
             "task": self.spec.task,
@@ -6071,6 +6091,7 @@ class DataCurationPipeline:
             "output_dir": str(output_dir),
             "dataset_path": str(dataset_path) if dataset_path else None,
             "dataset_version": str(dataset_version_path) if dataset_version_path else None,
+            "lineage_id": version_payload.get("lineage_id") if isinstance(version_payload, dict) else None,
             "eval_reports": eval_reports,
             "pipeline_manifest": str(self.manifest_path),
         }
@@ -6114,6 +6135,11 @@ class DataCurationPipeline:
             report_payload = self._read_json_file(Path(report_path))
 
         model_id = self.spec.training_model_id or self._infer_model_id_from_output(output_dir)
+        version_payload = (
+            self._read_json_file(dataset_version_path)
+            if dataset_version_path and dataset_version_path.exists()
+            else None
+        )
         entry = {
             "run_id": self.run_id,
             "task": self.spec.task,
@@ -6128,6 +6154,7 @@ class DataCurationPipeline:
             "output_dir": str(output_dir),
             "dataset_path": str(dataset_path) if dataset_path else None,
             "dataset_version": str(dataset_version_path) if dataset_version_path else None,
+            "lineage_id": version_payload.get("lineage_id") if isinstance(version_payload, dict) else None,
             "training_report": report_path,
             "training_export": export_path,
             "training_args": report_payload.get("args") if isinstance(report_payload, dict) else None,

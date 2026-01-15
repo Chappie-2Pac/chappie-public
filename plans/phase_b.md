@@ -14,7 +14,7 @@
 
 ## interfaces/
 - Dataset explorer (TUI/CLI): coverage, quality, provenance, diff summaries.
-  (partial: CLI summary + TUI view + dataset_explorer unit test)
+  (partial: CLI summary + TUI view + dataset_explorer unit test + lineage_id in summary)
 - ~~Run template chooser + preset preview for pipeline runs.~~
   (done: pipeline_builder supports preset selection + preview)
 

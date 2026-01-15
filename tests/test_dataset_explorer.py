@@ -39,6 +39,7 @@ def test_summarize_workspace_reports_expected_fields(tmp_path: Path) -> None:
         "dataset_bytes": 12345,
         "dataset_sha256": "abc",
         "created_at": "2026-01-01T00:00:00Z",
+        "lineage_id": "lin123",
         "lineage": {"sources": ["source1.pdf", "/data/video.mp4"]},
     }
     _write_json(workspace / "dataset_version.json", dataset_version)
@@ -69,10 +70,12 @@ def test_summarize_workspace_reports_expected_fields(tmp_path: Path) -> None:
     summary = summarize_workspace(workspace)
     assert summary["run_id"] == "run123"
     assert summary["dataset_version"]["records"] == 42
+    assert summary["dataset_version"]["lineage_id"] == "lin123"
     assert summary["coverage"]["extract"]["coverage_percent"] == 100
     assert summary["errors"]["extract_errors"] == 1
     assert summary["training_report"]["determinism"] == "soft"
     text_output = render_text(summary)
     assert "Dataset:" in text_output
     assert "- extract: 100% (1/1)" in text_output
+    assert "- lineage_id: lin123" in text_output
     assert "- engine: dummy" in text_output

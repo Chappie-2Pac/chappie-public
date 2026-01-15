@@ -182,6 +182,7 @@ def summarize_workspace(workspace: Path) -> Dict[str, object]:
             "bytes": (dataset_version or {}).get("dataset_bytes"),
             "sha256": (dataset_version or {}).get("dataset_sha256"),
             "created_at": (dataset_version or {}).get("created_at"),
+            "lineage_id": (dataset_version or {}).get("lineage_id"),
         },
         "sources": sources,
         "counts": counts,
@@ -222,6 +223,8 @@ def render_text(summary: Dict[str, object]) -> str:
     lines.append(f"- sha256: {dataset.get('sha256')}")
     if dataset.get("created_at"):
         lines.append(f"- created_at: {dataset.get('created_at')}")
+    if dataset.get("lineage_id"):
+        lines.append(f"- lineage_id: {dataset.get('lineage_id')}")
 
     sources = summary.get("sources") or []
     if isinstance(sources, list):
