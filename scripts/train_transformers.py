@@ -8,12 +8,13 @@ Falls back to stub metadata for missing dependencies or dry runs.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
 import time
 from pathlib import Path
-from typing import Dict
+from typing import Dict, Set
 
 
 def parse_args() -> argparse.Namespace:
@@ -48,6 +49,22 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=0,
         help="Limit dataset records (0 = all)",
+    )
+    parser.add_argument(
+        "--min-text-chars",
+        type=int,
+        default=0,
+        help="Drop records shorter than this character count (0 = keep all).",
+    )
+    parser.add_argument(
+        "--dedup-text",
+        action="store_true",
+        help="Drop duplicate formatted text records (memory heavy on huge datasets).",
+    )
+    parser.add_argument(
+        "--group-by-length",
+        action="store_true",
+        help="Group sequences by length for faster training (disabled with curriculum).",
     )
     parser.add_argument(
         "--chat-template",
@@ -418,6 +435,38 @@ def main() -> int:
         },
     )
     dataset = dataset.filter(lambda x: bool(x.get("text", "").strip()))
+    if args.min_text_chars > 0:
+        before = len(dataset)
+        dataset = dataset.filter(
+            lambda x: len(x.get("text", "")) >= args.min_text_chars
+        )
+        after = len(dataset)
+        if after != before:
+            print(
+                f"[TransformersTrain] Min text chars filter: {before} -> {after}",
+                file=sys.stderr,
+            )
+    if args.dedup_text:
+        before = len(dataset)
+        seen: Set[str] = set()
+
+        def _dedup(example: Dict[str, str]) -> bool:
+            text = example.get("text", "")
+            if not text:
+                return False
+            digest = hashlib.sha1(text.encode("utf-8")).hexdigest()
+            if digest in seen:
+                return False
+            seen.add(digest)
+            return True
+
+        dataset = dataset.filter(_dedup)
+        after = len(dataset)
+        if after != before:
+            print(
+                f"[TransformersTrain] Deduplicated text records: {before} -> {after}",
+                file=sys.stderr,
+            )
     if args.max_samples and len(dataset) > args.max_samples:
         dataset = dataset.select(range(args.max_samples))
 
@@ -439,6 +488,13 @@ def main() -> int:
         args.precision,
         gpu_available=torch.cuda.is_available(),
     )
+    group_by_length = args.group_by_length
+    if group_by_length and args.curriculum_mode != "off":
+        print(
+            "[TransformersTrain] group-by-length disabled (curriculum active).",
+            file=sys.stderr,
+        )
+        group_by_length = False
     training_args = TrainingArguments(
         output_dir=str(output_dir),
         per_device_train_batch_size=args.batch_size,
@@ -454,6 +510,7 @@ def main() -> int:
         report_to="none",
         seed=args.seed,
         data_seed=args.seed,
+        group_by_length=group_by_length,
     )
 
     data_collator = DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False)
@@ -503,6 +560,9 @@ def main() -> int:
         "output_dir": str(output_dir),
         "records": len(dataset),
         "precision": args.precision,
+        "min_text_chars": args.min_text_chars,
+        "dedup_text": args.dedup_text,
+        "group_by_length": group_by_length,
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
     _write_meta(output_dir, payload, name="train_transformers.json")

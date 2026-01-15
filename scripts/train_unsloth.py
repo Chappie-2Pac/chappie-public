@@ -6,10 +6,12 @@ Parameterizable Unsloth training helper.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import inspect
 import re
 import sys
 from pathlib import Path
+from typing import Set
 
 
 def parse_args() -> argparse.Namespace:
@@ -76,6 +78,22 @@ def parse_args() -> argparse.Namespace:
         "--packing",
         action="store_true",
         help="Enable packing",
+    )
+    parser.add_argument(
+        "--min-text-chars",
+        type=int,
+        default=0,
+        help="Drop records shorter than this character count (0 = keep all).",
+    )
+    parser.add_argument(
+        "--dedup-text",
+        action="store_true",
+        help="Drop duplicate formatted text records (memory heavy on huge datasets).",
+    )
+    parser.add_argument(
+        "--group-by-length",
+        action="store_true",
+        help="Group sequences by length for faster training (disabled with curriculum).",
     )
     parser.add_argument(
         "--allow-cpu",
@@ -441,6 +459,30 @@ def main() -> None:
         },
     )
     dataset = dataset.filter(lambda x: bool(x.get("text", "").strip()))
+    if args.min_text_chars > 0:
+        before = len(dataset)
+        dataset = dataset.filter(lambda x: len(x.get("text", "")) >= args.min_text_chars)
+        after = len(dataset)
+        if after != before:
+            print(f"[Train] Min text chars filter: {before} -> {after}", file=sys.stderr)
+    if args.dedup_text:
+        before = len(dataset)
+        seen: Set[str] = set()
+
+        def _dedup(example: dict) -> bool:
+            text = example.get("text", "")
+            if not text:
+                return False
+            digest = hashlib.sha1(text.encode("utf-8")).hexdigest()
+            if digest in seen:
+                return False
+            seen.add(digest)
+            return True
+
+        dataset = dataset.filter(_dedup)
+        after = len(dataset)
+        if after != before:
+            print(f"[Train] Deduplicated text records: {before} -> {after}", file=sys.stderr)
     if len(dataset) == 0:
         print("[Train] No usable records after preprocessing.", file=sys.stderr)
         raise SystemExit(1)
@@ -475,25 +517,40 @@ def main() -> None:
     else:
         trainer_cls = SFTTrainer
 
-    sft_config = SFTConfig(
-        output_dir=args.output_dir,
-        per_device_train_batch_size=args.batch_size,
-        gradient_accumulation_steps=args.grad_accum,
-        learning_rate=args.learning_rate,
-        num_train_epochs=args.epochs,
-        logging_steps=10,
-        save_steps=250,
-        save_total_limit=2,
-        fp16=False,
-        bf16=False,
-        optim="adamw_8bit",
-        report_to="none",
-        dataset_text_field="text",
-        max_length=args.max_seq_length,
-        packing=args.packing,
-        seed=args.seed,
-        data_seed=args.seed,
-    )
+    group_by_length = args.group_by_length
+    if group_by_length and args.curriculum_mode != "off":
+        print("[Train] group-by-length disabled (curriculum active).", file=sys.stderr)
+        group_by_length = False
+
+    sft_kwargs = {
+        "output_dir": args.output_dir,
+        "per_device_train_batch_size": args.batch_size,
+        "gradient_accumulation_steps": args.grad_accum,
+        "learning_rate": args.learning_rate,
+        "num_train_epochs": args.epochs,
+        "logging_steps": 10,
+        "save_steps": 250,
+        "save_total_limit": 2,
+        "fp16": False,
+        "bf16": False,
+        "optim": "adamw_8bit",
+        "report_to": "none",
+        "dataset_text_field": "text",
+        "max_length": args.max_seq_length,
+        "packing": args.packing,
+        "seed": args.seed,
+        "data_seed": args.seed,
+    }
+    if group_by_length:
+        try:
+            if "group_by_length" in inspect.signature(SFTConfig).parameters:
+                sft_kwargs["group_by_length"] = True
+            else:
+                print("[Train] group-by-length unsupported by this TRL version.", file=sys.stderr)
+        except (TypeError, ValueError):
+            print("[Train] group-by-length unsupported by this TRL version.", file=sys.stderr)
+
+    sft_config = SFTConfig(**sft_kwargs)
 
     trainer = trainer_cls(
         model=model,
