@@ -30,6 +30,9 @@ COMMON_ARTIFACTS = {
     "special_tokens_map.json",
     "model.safetensors",
     "pytorch_model.bin",
+    "train_unsloth.json",
+    "train_transformers.json",
+    "train_transformers_stub.json",
     TRAINING_REPORT_NAME,
     TRAINING_EXPORT_NAME,
 }
@@ -206,6 +209,17 @@ def write_training_report(
 ) -> Path:
     output_dir.mkdir(parents=True, exist_ok=True)
     dataset_stats = _dataset_stats(dataset_path)
+    parsed_args = _parse_train_args(list(args or []))
+    engine_report = _load_engine_report(output_dir)
+    determinism = None
+    seed = None
+    if engine_report:
+        determinism = engine_report.get("determinism")
+        seed = engine_report.get("seed")
+    if determinism is None:
+        determinism = parsed_args.get("determinism")
+    if seed is None:
+        seed = parsed_args.get("seed")
     payload = {
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "engine": status.engine,
@@ -220,9 +234,40 @@ def write_training_report(
         "total_bytes": status.total_bytes,
         "note": status.note,
         "run_id": run_id,
+        "determinism": determinism,
+        "seed": seed,
+        "train_args_parsed": parsed_args or None,
+        "engine_report": engine_report,
     }
     if dataset_stats:
         payload.update(dataset_stats)
+    if isinstance(parsed_args.get("curriculum_mode"), str):
+        payload.setdefault("curriculum_mode", parsed_args.get("curriculum_mode"))
+    if isinstance(parsed_args.get("curriculum_difficulty_order"), str):
+        payload.setdefault(
+            "curriculum_difficulty_order",
+            parsed_args.get("curriculum_difficulty_order"),
+        )
+    if parsed_args.get("shuffle") is not None:
+        payload.setdefault("shuffle", parsed_args.get("shuffle"))
+    for key in (
+        "min_text_chars",
+        "dedup_text",
+        "group_by_length",
+        "attn_implementation",
+        "sdpa_kernel",
+        "enable_xformers",
+        "max_seq_length",
+        "batch_size",
+        "grad_accum",
+        "epochs",
+        "learning_rate",
+        "text_mode",
+        "chat_template",
+        "strip_source_excerpt",
+    ):
+        if key in parsed_args and key not in payload:
+            payload[key] = parsed_args.get(key)
     report_path = output_dir / TRAINING_REPORT_NAME
     report_path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
     return report_path
@@ -261,6 +306,119 @@ def _dataset_stats(dataset_path: Optional[Path]) -> Dict[str, object]:
         "dataset_bytes": total_bytes,
         "dataset_sha256": sha256.hexdigest(),
     }
+
+
+def _load_engine_report(output_dir: Path) -> Optional[Dict[str, object]]:
+    candidates = [
+        "train_unsloth.json",
+        "train_transformers.json",
+        "train_transformers_stub.json",
+        "train_stub.json",
+        "train_nemo_stub.json",
+    ]
+    for name in candidates:
+        path = output_dir / name
+        if not path.exists():
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return None
+        if isinstance(payload, dict):
+            payload["report_path"] = str(path)
+            return payload
+    return None
+
+
+def _parse_train_args(args: List[str]) -> Dict[str, object]:
+    parsed: Dict[str, object] = {}
+    if not args:
+        return parsed
+    value_keys = {
+        "determinism",
+        "seed",
+        "curriculum-mode",
+        "curriculum-difficulty-order",
+        "min-text-chars",
+        "chat-template",
+        "text-mode",
+        "system-prompt",
+        "attn-implementation",
+        "sdpa-kernel",
+        "max-seq-length",
+        "batch-size",
+        "grad-accum",
+        "epochs",
+        "learning-rate",
+    }
+    bool_keys = {
+        "dedup-text": True,
+        "group-by-length": True,
+        "strip-source-excerpt": True,
+        "packing": True,
+        "shuffle": True,
+        "no-shuffle": False,
+        "enable-xformers": True,
+        "allow-download": True,
+    }
+    idx = 0
+    while idx < len(args):
+        raw = args[idx]
+        if raw.startswith("--"):
+            name_value = raw[2:]
+            if "=" in name_value:
+                key, value = name_value.split("=", 1)
+                if key in value_keys:
+                    parsed[key.replace("-", "_")] = value
+                elif key in bool_keys:
+                    parsed[key.replace("-", "_")] = value.lower() in {"1", "true", "yes", "on"}
+                idx += 1
+                continue
+            if name_value in bool_keys:
+                parsed[name_value.replace("-", "_")] = bool_keys[name_value]
+                idx += 1
+                continue
+            if name_value in value_keys and idx + 1 < len(args):
+                parsed[name_value.replace("-", "_")] = args[idx + 1]
+                idx += 2
+                continue
+        idx += 1
+    if "seed" in parsed:
+        try:
+            parsed["seed"] = int(parsed["seed"])
+        except Exception:
+            pass
+    if "min_text_chars" in parsed:
+        try:
+            parsed["min_text_chars"] = int(parsed["min_text_chars"])
+        except Exception:
+            pass
+    if "max_seq_length" in parsed:
+        try:
+            parsed["max_seq_length"] = int(parsed["max_seq_length"])
+        except Exception:
+            pass
+    if "batch_size" in parsed:
+        try:
+            parsed["batch_size"] = int(parsed["batch_size"])
+        except Exception:
+            pass
+    if "grad_accum" in parsed:
+        try:
+            parsed["grad_accum"] = int(parsed["grad_accum"])
+        except Exception:
+            pass
+    if "epochs" in parsed:
+        try:
+            parsed["epochs"] = int(parsed["epochs"])
+        except Exception:
+            pass
+    if "learning_rate" in parsed:
+        try:
+            parsed["learning_rate"] = float(parsed["learning_rate"])
+        except Exception:
+            pass
+    return parsed
 
 
 def export_training_manifest(
