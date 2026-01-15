@@ -15,7 +15,7 @@
 - Run template chooser + preset preview for pipeline runs.
 
 ## scripts/
-- Lineage diff CLI (A vs B) with human-readable report output. (partial: training report diff harness)
+- Lineage diff CLI (A vs B) with human-readable report output. (partial: training report diff harness + scripts/lineage_diff.py)
 - Template packager + validator for presets.
 
 ## storage/
