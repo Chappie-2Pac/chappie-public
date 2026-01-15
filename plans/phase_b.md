@@ -19,6 +19,7 @@
 ## scripts/
 - Lineage diff CLI (A vs B) with human-readable report output. (done: scripts/lineage_diff.py)
 - Training eval diff for report comparisons (strict by default). (done: scripts/training_eval.py)
+- Audit bundle packager for pipeline reports. (done: scripts/audit_bundle.py)
 - Template packager + validator for presets.
 
 ## storage/

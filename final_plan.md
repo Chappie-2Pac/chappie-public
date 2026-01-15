@@ -138,7 +138,7 @@
   - B4.3 Provenance Chain: Hashes von Quelle -> Unit -> Train (Basis, nicht crypto; audit-ready).
     (partial: dataset_version.json + training report hash/args)
   - B4.4 Audit Bundle: Quality/Coverage/Eval pro Run als Report-Paket.
-    (partial: training_report.json + training_eval script)
+    (partial: training_report.json + training_eval script + audit_bundle)
 - B5 Run Templates: One-click Presets fuer klare Use-Cases (Support/Training/Audit).
   (partial: pipeline presets + train-curriculum/train-unsloth)
 
