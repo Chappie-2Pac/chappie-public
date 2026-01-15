@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import inspect
+import json
 import re
 import sys
 from pathlib import Path
@@ -222,6 +223,21 @@ def _configure_sdpa_kernel(choice: str) -> str | None:
         torch.backends.cuda.enable_mem_efficient_sdp(enable_mem)
         return None
     return "sdpa kernel controls unavailable"
+
+
+def _write_meta(output_dir: Path, payload: dict, *, name: str) -> None:
+    Path(output_dir).mkdir(parents=True, exist_ok=True)
+    meta_path = Path(output_dir) / name
+    meta_path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+    print(f"[Train] Wrote metadata: {meta_path}", file=sys.stderr)
+
+
+def _hash_file(path: Path) -> str:
+    hasher = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
 
 
 _DIFFICULTY_RANKS = {
@@ -507,9 +523,14 @@ def main() -> None:
         use_gradient_checkpointing=True,
     )
 
+    dataset_hash = _hash_file(dataset_path)
     dataset = load_dataset("json", data_files=str(dataset_path), split="train")
+    raw_records = len(dataset)
+    decision_dropped = 0
     if "decision" in dataset.column_names:
+        before = len(dataset)
         dataset = dataset.filter(lambda x: x.get("decision", "keep") == "keep")
+        decision_dropped = before - len(dataset)
 
     if args.curriculum_mode in {"difficulty", "topic-difficulty"} and "difficulty" not in dataset.column_names:
         print(
@@ -548,12 +569,15 @@ def main() -> None:
         },
     )
     dataset = dataset.filter(lambda x: bool(x.get("text", "").strip()))
+    min_text_chars_dropped = 0
     if args.min_text_chars > 0:
         before = len(dataset)
         dataset = dataset.filter(lambda x: len(x.get("text", "")) >= args.min_text_chars)
         after = len(dataset)
         if after != before:
             print(f"[Train] Min text chars filter: {before} -> {after}", file=sys.stderr)
+        min_text_chars_dropped = before - after
+    dedup_dropped = 0
     if args.dedup_text:
         before = len(dataset)
         seen: Set[str] = set()
@@ -572,6 +596,7 @@ def main() -> None:
         after = len(dataset)
         if after != before:
             print(f"[Train] Deduplicated text records: {before} -> {after}", file=sys.stderr)
+        dedup_dropped = before - after
     if len(dataset) == 0:
         print("[Train] No usable records after preprocessing.", file=sys.stderr)
         raise SystemExit(1)
@@ -652,6 +677,36 @@ def main() -> None:
     model.save_pretrained(args.output_dir)
     tokenizer.save_pretrained(args.output_dir)
 
+    payload = {
+        "model_id": model_id,
+        "dataset_path": str(dataset_path),
+        "dataset_sha256": dataset_hash,
+        "status": "trained",
+        "engine": "unsloth",
+        "output_dir": str(args.output_dir),
+        "records": len(dataset),
+        "records_raw": raw_records,
+        "records_decision_dropped": decision_dropped,
+        "records_min_text_chars_dropped": min_text_chars_dropped,
+        "records_dedup_dropped": dedup_dropped,
+        "max_seq_length": args.max_seq_length,
+        "batch_size": args.batch_size,
+        "grad_accum": args.grad_accum,
+        "epochs": args.epochs,
+        "learning_rate": args.learning_rate,
+        "load_in_4bit": args.load_in_4bit,
+        "packing": args.packing,
+        "attn_implementation": args.attn_implementation,
+        "sdpa_kernel": args.sdpa_kernel,
+        "enable_xformers": args.enable_xformers,
+        "min_text_chars": args.min_text_chars,
+        "dedup_text": args.dedup_text,
+        "group_by_length": group_by_length,
+        "curriculum_mode": args.curriculum_mode,
+        "curriculum_difficulty_order": args.curriculum_difficulty_order,
+        "shuffle": shuffle,
+    }
+    _write_meta(Path(args.output_dir), payload, name="train_unsloth.json")
     print("[Train] Training complete.")
 
 

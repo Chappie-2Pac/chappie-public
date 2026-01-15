@@ -147,6 +147,14 @@ def _write_meta(output_dir: Path, payload: Dict[str, object], *, name: str) -> N
     print(f"[TransformersTrain] Wrote metadata: {meta_path}")
 
 
+def _hash_file(path: Path) -> str:
+    hasher = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
 def _deps_available() -> bool:
     try:
         import transformers  # noqa: F401
@@ -484,9 +492,14 @@ def main() -> int:
         except Exception as exc:
             print(f"[TransformersTrain] xFormers enable failed: {exc}", file=sys.stderr)
 
+    dataset_hash = _hash_file(dataset_path)
     dataset = load_dataset("json", data_files=str(dataset_path), split="train")
+    raw_records = len(dataset)
+    decision_dropped = 0
     if "decision" in dataset.column_names:
+        before = len(dataset)
         dataset = dataset.filter(lambda x: x.get("decision", "keep") == "keep")
+        decision_dropped = before - len(dataset)
     if args.curriculum_mode in {"difficulty", "topic-difficulty"} and "difficulty" not in dataset.column_names:
         print(
             "[TransformersTrain] Curriculum uses difficulty, but dataset has no difficulty field.",
@@ -523,6 +536,7 @@ def main() -> int:
         },
     )
     dataset = dataset.filter(lambda x: bool(x.get("text", "").strip()))
+    min_text_chars_dropped = 0
     if args.min_text_chars > 0:
         before = len(dataset)
         dataset = dataset.filter(
@@ -534,6 +548,8 @@ def main() -> int:
                 f"[TransformersTrain] Min text chars filter: {before} -> {after}",
                 file=sys.stderr,
             )
+        min_text_chars_dropped = before - after
+    dedup_dropped = 0
     if args.dedup_text:
         before = len(dataset)
         seen: Set[str] = set()
@@ -555,8 +571,10 @@ def main() -> int:
                 f"[TransformersTrain] Deduplicated text records: {before} -> {after}",
                 file=sys.stderr,
             )
+        dedup_dropped = before - after
     if args.max_samples and len(dataset) > args.max_samples:
         dataset = dataset.select(range(args.max_samples))
+    final_records = len(dataset)
 
     def _tokenize(batch: Dict[str, list]) -> Dict[str, list]:
         encoded = tokenizer(
@@ -643,10 +661,15 @@ def main() -> int:
     payload = {
         "model_id": args.model_id,
         "dataset_path": str(dataset_path),
+        "dataset_sha256": dataset_hash,
         "status": "trained",
         "engine": "transformers",
         "output_dir": str(output_dir),
-        "records": len(dataset),
+        "records": final_records,
+        "records_raw": raw_records,
+        "records_decision_dropped": decision_dropped,
+        "records_min_text_chars_dropped": min_text_chars_dropped,
+        "records_dedup_dropped": dedup_dropped,
         "precision": args.precision,
         "attn_implementation": args.attn_implementation,
         "sdpa_kernel": args.sdpa_kernel,
@@ -654,6 +677,10 @@ def main() -> int:
         "min_text_chars": args.min_text_chars,
         "dedup_text": args.dedup_text,
         "group_by_length": group_by_length,
+        "curriculum_mode": args.curriculum_mode,
+        "curriculum_difficulty_order": args.curriculum_difficulty_order,
+        "shuffle": shuffle,
+        "max_samples": args.max_samples,
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
     _write_meta(output_dir, payload, name="train_transformers.json")
