@@ -11,10 +11,10 @@ Ein reproduzierbarer Trainingspfad fuer Chappie, der:
 - Training Adapter (`chappie_core/training_adapter.py`) exportiert deterministische Run-Metadaten.
 - Pipeline Reports bekommen deterministische Hinweise (seed, determinism mode).
 
-## Stufe 1 (jetzt, 2-3h)
+## Stufe 1 (done)
 1) **CLI-Flags** fuer Determinismus in `train_unsloth.py` und `train_transformers.py`.
 2) **Determinism Hook** (Seed + Torch Flags + CUBLAS_WORKSPACE_CONFIG).
-3) **Report-Erweiterung**: determinism mode + seed.
+3) **Report-Erweiterung**: determinism mode + seed + Trainings-Args.
 
 ## Stufe 2 (naechste Iteration)
 1) **Deterministic Sampler**: feste Reihenfolge, stabile Packing/Batching.
@@ -34,3 +34,7 @@ Ein reproduzierbarer Trainingspfad fuer Chappie, der:
 ## Default Empfehlung
 - **Overnight-Run**: `--determinism=soft` + `--seed=42`.
 - **Debug/Regression**: `--determinism=hard` + kleiner Datensatz.
+
+## Aktueller Stand
+- Training-Report schreibt determinism/seed und Engine-Report-Details.
+- `train-curriculum` Preset nutzt `--determinism=soft` + `--seed=42`.
