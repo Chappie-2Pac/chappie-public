@@ -198,10 +198,11 @@ PIPELINE_PRESETS: Dict[str, Dict[str, Any]] = {
     },
     "train-curriculum": {
         "train_args": [
+            "--determinism=soft",
+            "--seed=42",
             "--curriculum-mode=topic-difficulty",
             "--curriculum-difficulty-order=easy-first",
             "--no-shuffle",
-            "--seed=42",
         ],
     },
 }

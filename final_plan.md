@@ -135,8 +135,8 @@
 - B4 Dataset-Lineage + Versionierung (Input -> Units -> Train -> Deploy).
   - B4.1 Dataset Explorer: Coverage/Quality Reports + Quellen-Tracking.
   - B4.2 Lineage Diff Viewer: Run A vs B (was hat sich geaendert, warum besser/schlechter).
-  - B4.3 Provenance Chain: Hashes von Quelle -> Unit -> Train (Basis, nicht crypto; audit-ready).
-  - B4.4 Audit Bundle: Quality/Coverage/Eval pro Run als Report-Paket.
+  - B4.3 Provenance Chain: Hashes von Quelle -> Unit -> Train (Basis, nicht crypto; audit-ready). (partial: training hash + report wiring)
+  - B4.4 Audit Bundle: Quality/Coverage/Eval pro Run als Report-Paket. (partial: training reports + diff harness)
 - B5 Run Templates: One-click Presets fuer klare Use-Cases (Support/Training/Audit).
 
 ### Phase C (Post-Beta)

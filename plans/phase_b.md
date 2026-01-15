@@ -1,7 +1,7 @@
 # Phase B (Beta) - Plan by Folder
 
 ## chappie_core/
-- Dataset lineage core: version metadata, provenance chain, and lineage IDs.
+- Dataset lineage core: version metadata, provenance chain, and lineage IDs. (partial: training report hash + parsed args)
 - Dataset registry hooks for training/eval outputs (source -> units -> train).
 - Audit-ready report schema (quality/coverage/eval) for each run.
 
@@ -15,7 +15,7 @@
 - Run template chooser + preset preview for pipeline runs.
 
 ## scripts/
-- Lineage diff CLI (A vs B) with human-readable report output.
+- Lineage diff CLI (A vs B) with human-readable report output. (partial: training report diff harness)
 - Template packager + validator for presets.
 
 ## storage/
