@@ -265,6 +265,9 @@ def write_training_report(
         "text_mode",
         "chat_template",
         "strip_source_excerpt",
+        "dataloader_num_workers",
+        "dataloader_pin_memory",
+        "dataloader_persistent_workers",
     ):
         if key in parsed_args and key not in payload:
             payload[key] = parsed_args.get(key)
@@ -350,6 +353,7 @@ def _parse_train_args(args: List[str]) -> Dict[str, object]:
         "grad-accum",
         "epochs",
         "learning-rate",
+        "dataloader-num-workers",
     }
     bool_keys = {
         "dedup-text": True,
@@ -360,6 +364,10 @@ def _parse_train_args(args: List[str]) -> Dict[str, object]:
         "no-shuffle": False,
         "enable-xformers": True,
         "allow-download": True,
+        "dataloader-pin-memory": True,
+        "no-dataloader-pin-memory": False,
+        "dataloader-persistent-workers": True,
+        "no-dataloader-persistent-workers": False,
     }
     idx = 0
     while idx < len(args):
@@ -403,6 +411,11 @@ def _parse_train_args(args: List[str]) -> Dict[str, object]:
             parsed["batch_size"] = int(parsed["batch_size"])
         except Exception:
             pass
+    if "dataloader_num_workers" in parsed:
+        try:
+            parsed["dataloader_num_workers"] = int(parsed["dataloader_num_workers"])
+        except Exception:
+            pass
     if "grad_accum" in parsed:
         try:
             parsed["grad_accum"] = int(parsed["grad_accum"])
@@ -429,6 +442,13 @@ def export_training_manifest(
     output_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = output_path or (output_dir / TRAINING_EXPORT_NAME)
     files = []
+    def _hash_path(path: Path) -> str:
+        sha256 = hashlib.sha256()
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                sha256.update(chunk)
+        return sha256.hexdigest()
+
     for path in output_dir.rglob("*"):
         if not path.is_file():
             continue
@@ -439,13 +459,41 @@ def export_training_manifest(
                 "path": rel,
                 "bytes": stat.st_size,
                 "mtime": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(stat.st_mtime)),
+                "sha256": _hash_path(path),
             }
         )
+    report_summary = None
+    versions = None
+    report_path = output_dir / TRAINING_REPORT_NAME
+    if report_path.exists():
+        try:
+            report_payload = json.loads(report_path.read_text(encoding="utf-8"))
+        except Exception:
+            report_payload = None
+        if isinstance(report_payload, dict):
+            report_summary = {
+                "path": str(report_path),
+                "engine": report_payload.get("engine"),
+                "status": report_payload.get("status"),
+                "dataset_sha256": report_payload.get("dataset_sha256"),
+                "dataset_records": report_payload.get("dataset_records"),
+                "model_id": report_payload.get("model_id"),
+                "determinism": report_payload.get("determinism"),
+                "seed": report_payload.get("seed"),
+                "args": report_payload.get("args"),
+                "train_args_parsed": report_payload.get("train_args_parsed"),
+                "engine_report": report_payload.get("engine_report"),
+            }
+            engine_report = report_payload.get("engine_report")
+            if isinstance(engine_report, dict):
+                versions = engine_report.get("versions")
     payload = {
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "output_dir": str(output_dir),
         "file_count": len(files),
         "files": files,
+        "training_report": report_summary,
+        "versions": versions,
     }
     manifest_path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
     return manifest_path

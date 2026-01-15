@@ -106,6 +106,38 @@ def parse_args() -> argparse.Namespace:
         help="Enable packing",
     )
     parser.add_argument(
+        "--dataloader-num-workers",
+        type=int,
+        default=None,
+        help="DataLoader workers (default: auto; determinism sets 0).",
+    )
+    parser.add_argument(
+        "--dataloader-pin-memory",
+        dest="dataloader_pin_memory",
+        action="store_true",
+        help="Enable DataLoader pin_memory.",
+    )
+    parser.add_argument(
+        "--no-dataloader-pin-memory",
+        dest="dataloader_pin_memory",
+        action="store_false",
+        help="Disable DataLoader pin_memory.",
+    )
+    parser.set_defaults(dataloader_pin_memory=None)
+    parser.add_argument(
+        "--dataloader-persistent-workers",
+        dest="dataloader_persistent_workers",
+        action="store_true",
+        help="Enable DataLoader persistent_workers.",
+    )
+    parser.add_argument(
+        "--no-dataloader-persistent-workers",
+        dest="dataloader_persistent_workers",
+        action="store_false",
+        help="Disable DataLoader persistent_workers.",
+    )
+    parser.set_defaults(dataloader_persistent_workers=None)
+    parser.add_argument(
         "--min-text-chars",
         type=int,
         default=0,
@@ -458,6 +490,10 @@ def main() -> None:
 
     try:
         import torch
+        import unsloth as unsloth_module
+        import datasets as datasets_module
+        import transformers as transformers_module
+        import trl as trl_module
         from datasets import load_dataset
         from unsloth import FastLanguageModel
         from trl import SFTConfig, SFTTrainer
@@ -651,6 +687,8 @@ def main() -> None:
     shuffle = args.shuffle
     if shuffle is None:
         shuffle = args.curriculum_mode == "off"
+        if args.determinism != "off":
+            shuffle = False
     if args.curriculum_mode != "off":
         print(
             f"[Train] Curriculum mode: {args.curriculum_mode} "
@@ -683,6 +721,17 @@ def main() -> None:
         print("[Train] group-by-length disabled (curriculum active).", file=sys.stderr)
         group_by_length = False
 
+    dataloader_num_workers = args.dataloader_num_workers
+    dataloader_pin_memory = args.dataloader_pin_memory
+    dataloader_persistent_workers = args.dataloader_persistent_workers
+    if args.determinism != "off":
+        if dataloader_num_workers is None:
+            dataloader_num_workers = 0
+        if dataloader_pin_memory is None:
+            dataloader_pin_memory = False
+        if dataloader_persistent_workers is None:
+            dataloader_persistent_workers = False
+
     sft_kwargs = {
         "output_dir": args.output_dir,
         "per_device_train_batch_size": args.batch_size,
@@ -702,6 +751,20 @@ def main() -> None:
         "seed": args.seed,
         "data_seed": args.seed,
     }
+    for key, value in (
+        ("dataloader_num_workers", dataloader_num_workers),
+        ("dataloader_pin_memory", dataloader_pin_memory),
+        ("dataloader_persistent_workers", dataloader_persistent_workers),
+    ):
+        if value is None:
+            continue
+        try:
+            if key in inspect.signature(SFTConfig).parameters:
+                sft_kwargs[key] = value
+            else:
+                print(f"[Train] {key} unsupported by this TRL version.", file=sys.stderr)
+        except (TypeError, ValueError):
+            print(f"[Train] {key} unsupported by this TRL version.", file=sys.stderr)
     if group_by_length:
         try:
             if "group_by_length" in inspect.signature(SFTConfig).parameters:
@@ -724,6 +787,14 @@ def main() -> None:
     model.save_pretrained(args.output_dir)
     tokenizer.save_pretrained(args.output_dir)
 
+    versions = {
+        "python": sys.version.split()[0],
+        "torch": getattr(torch, "__version__", "unknown"),
+        "transformers": getattr(transformers_module, "__version__", "unknown"),
+        "trl": getattr(trl_module, "__version__", "unknown"),
+        "unsloth": getattr(unsloth_module, "__version__", "unknown"),
+        "datasets": getattr(datasets_module, "__version__", "unknown"),
+    }
     payload = {
         "model_id": model_id,
         "dataset_path": str(dataset_path),
@@ -754,6 +825,10 @@ def main() -> None:
         "curriculum_difficulty_order": args.curriculum_difficulty_order,
         "shuffle": shuffle,
         "seed": args.seed,
+        "dataloader_num_workers": dataloader_num_workers,
+        "dataloader_pin_memory": dataloader_pin_memory,
+        "dataloader_persistent_workers": dataloader_persistent_workers,
+        "versions": versions,
     }
     _write_meta(Path(args.output_dir), payload, name="train_unsloth.json")
     print("[Train] Training complete.")

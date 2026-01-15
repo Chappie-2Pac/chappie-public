@@ -145,6 +145,38 @@ def parse_args() -> argparse.Namespace:
         default=42,
         help="Random seed for training.",
     )
+    parser.add_argument(
+        "--dataloader-num-workers",
+        type=int,
+        default=None,
+        help="DataLoader workers (default: auto; determinism sets 0).",
+    )
+    parser.add_argument(
+        "--dataloader-pin-memory",
+        dest="dataloader_pin_memory",
+        action="store_true",
+        help="Enable DataLoader pin_memory.",
+    )
+    parser.add_argument(
+        "--no-dataloader-pin-memory",
+        dest="dataloader_pin_memory",
+        action="store_false",
+        help="Disable DataLoader pin_memory.",
+    )
+    parser.set_defaults(dataloader_pin_memory=None)
+    parser.add_argument(
+        "--dataloader-persistent-workers",
+        dest="dataloader_persistent_workers",
+        action="store_true",
+        help="Enable DataLoader persistent_workers.",
+    )
+    parser.add_argument(
+        "--no-dataloader-persistent-workers",
+        dest="dataloader_persistent_workers",
+        action="store_false",
+        help="Disable DataLoader persistent_workers.",
+    )
+    parser.set_defaults(dataloader_persistent_workers=None)
     return parser.parse_args()
 
 
@@ -454,6 +486,8 @@ def main() -> int:
         return 0
 
     import torch
+    import datasets
+    import transformers
     from datasets import load_dataset
     from transformers import (
         AutoModelForCausalLM,
@@ -648,29 +682,49 @@ def main() -> int:
             file=sys.stderr,
         )
         group_by_length = False
-    training_args = TrainingArguments(
-        output_dir=str(output_dir),
-        per_device_train_batch_size=args.batch_size,
-        gradient_accumulation_steps=args.grad_accum,
-        learning_rate=args.learning_rate,
-        num_train_epochs=args.epochs,
-        max_steps=args.max_steps if args.max_steps > 0 else -1,
-        logging_steps=args.logging_steps,
-        save_steps=args.save_steps,
-        save_total_limit=args.save_total_limit,
-        fp16=precision_flags["fp16"],
-        bf16=precision_flags["bf16"],
-        report_to="none",
-        seed=args.seed,
-        data_seed=args.seed,
-        group_by_length=group_by_length,
-    )
+    dataloader_num_workers = args.dataloader_num_workers
+    dataloader_pin_memory = args.dataloader_pin_memory
+    dataloader_persistent_workers = args.dataloader_persistent_workers
+    if args.determinism != "off":
+        if dataloader_num_workers is None:
+            dataloader_num_workers = 0
+        if dataloader_pin_memory is None:
+            dataloader_pin_memory = False
+        if dataloader_persistent_workers is None:
+            dataloader_persistent_workers = False
+    training_args_kwargs = {
+        "output_dir": str(output_dir),
+        "per_device_train_batch_size": args.batch_size,
+        "gradient_accumulation_steps": args.grad_accum,
+        "learning_rate": args.learning_rate,
+        "num_train_epochs": args.epochs,
+        "max_steps": args.max_steps if args.max_steps > 0 else -1,
+        "logging_steps": args.logging_steps,
+        "save_steps": args.save_steps,
+        "save_total_limit": args.save_total_limit,
+        "fp16": precision_flags["fp16"],
+        "bf16": precision_flags["bf16"],
+        "report_to": "none",
+        "seed": args.seed,
+        "data_seed": args.seed,
+        "group_by_length": group_by_length,
+    }
+    if dataloader_num_workers is not None:
+        training_args_kwargs["dataloader_num_workers"] = dataloader_num_workers
+    if dataloader_pin_memory is not None:
+        training_args_kwargs["dataloader_pin_memory"] = dataloader_pin_memory
+    if dataloader_persistent_workers is not None:
+        training_args_kwargs["dataloader_persistent_workers"] = dataloader_persistent_workers
+
+    training_args = TrainingArguments(**training_args_kwargs)
 
     data_collator = DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False)
 
     shuffle = args.shuffle
     if shuffle is None:
         shuffle = args.curriculum_mode == "off"
+        if args.determinism != "off":
+            shuffle = False
     if args.curriculum_mode != "off":
         print(
             f"[TransformersTrain] Curriculum mode: {args.curriculum_mode} "
@@ -705,6 +759,12 @@ def main() -> int:
     trainer.save_model(str(output_dir))
     tokenizer.save_pretrained(str(output_dir))
 
+    versions = {
+        "python": sys.version.split()[0],
+        "torch": getattr(torch, "__version__", "unknown"),
+        "transformers": getattr(transformers, "__version__", "unknown"),
+        "datasets": getattr(datasets, "__version__", "unknown"),
+    }
     payload = {
         "model_id": args.model_id,
         "dataset_path": str(dataset_path),
@@ -730,6 +790,10 @@ def main() -> int:
         "shuffle": shuffle,
         "seed": args.seed,
         "max_samples": args.max_samples,
+        "dataloader_num_workers": dataloader_num_workers,
+        "dataloader_pin_memory": dataloader_pin_memory,
+        "dataloader_persistent_workers": dataloader_persistent_workers,
+        "versions": versions,
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
     _write_meta(output_dir, payload, name="train_transformers.json")

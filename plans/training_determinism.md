@@ -16,7 +16,7 @@ Ein reproduzierbarer Trainingspfad fuer Chappie, der:
 2) **Determinism Hook** (Seed + Torch Flags + CUBLAS_WORKSPACE_CONFIG).
 3) **Report-Erweiterung**: determinism mode + seed + Trainings-Args.
 
-## Stufe 2 (naechste Iteration)
+## Stufe 2 (done)
 1) **Deterministic Sampler**: feste Reihenfolge, stabile Packing/Batching.
 2) **DataLoader Policy**: `num_workers=0`, `pin_memory=False`, `persistent_workers=False` (optional).
 3) **Reproduzierbarer Train-Export**: `training_export.json` mit Hashes, Args, Versions.
@@ -38,3 +38,4 @@ Ein reproduzierbarer Trainingspfad fuer Chappie, der:
 ## Aktueller Stand
 - Training-Report schreibt determinism/seed und Engine-Report-Details.
 - `train-curriculum` Preset nutzt `--determinism=soft` + `--seed=42`.
+- DataLoader Defaults greifen im Determinismus-Modus (Workers/Pin/Persistent).
