@@ -3,6 +3,7 @@
 ## chappie_core/
 - Dataset lineage core: version metadata, provenance chain, and lineage IDs.
   (partial: dataset_version.json + training report hash/args)
+- Plan: strengthen lineage core by emitting a deterministic `lineage_id` hash, storing it alongside the version, wiring it into the training registry, and surfacing it in reports/ explorer (test via new dataset_explorer test).
 - Dataset registry hooks for training/eval outputs (source -> units -> train). (partial: training registry entries)
 - Audit-ready report schema (quality/coverage/eval) for each run.
 
@@ -13,7 +14,7 @@
 
 ## interfaces/
 - Dataset explorer (TUI/CLI): coverage, quality, provenance, diff summaries.
-  (partial: CLI summary + TUI view)
+  (partial: CLI summary + TUI view + dataset_explorer unit test)
 - ~~Run template chooser + preset preview for pipeline runs.~~
   (done: pipeline_builder supports preset selection + preview)
 
