@@ -159,6 +159,7 @@ PIPELINE_PRESETS: Dict[str, Dict[str, Any]] = {
         "transcribe": True,
         "transcribe_auto_language": True,
         "transcribe_quality_preset": "high-accuracy",
+        "transcribe_subtitle_policy": "prefer",
         "transcribe_subtitle_audit": True,
         "transcribe_subtitle_audit_fallback": True,
         "transcribe_ocr_pdf": True,
@@ -182,7 +183,9 @@ PIPELINE_PRESETS: Dict[str, Dict[str, Any]] = {
         "transcribe": True,
         "transcribe_auto_language": True,
         "transcribe_quality_preset": "max-accuracy",
+        "transcribe_subtitle_policy": "prefer",
         "transcribe_subtitle_audit": True,
+        "transcribe_subtitle_audit_threshold": 0.9,
         "transcribe_subtitle_audit_fallback": True,
         "transcribe_ocr_pdf": True,
         "transcribe_ocr_engine": "tesseract",
@@ -204,6 +207,10 @@ PIPELINE_PRESETS: Dict[str, Dict[str, Any]] = {
             "--curriculum-difficulty-order=easy-first",
             "--no-shuffle",
         ],
+    },
+    "train-unsloth": {
+        "train_engine": "unsloth",
+        "train_allow_download": True,
     },
 }
 

@@ -424,6 +424,11 @@ def parse_args() -> argparse.Namespace:
         action="append",
         help="Extra training script arg (repeatable)",
     )
+    parser.add_argument(
+        "--train-allow-download",
+        action="store_true",
+        help="Allow training scripts to download models",
+    )
     return parser.parse_args()
 
 def _load_manifest_stats(inbox_dir: Path) -> Tuple[int, int]:
@@ -707,7 +712,7 @@ def _ensure_dependencies(
 
     if not auto_install:
         missing = []
-        for module in ("datasets", "trl", "transformers", "unsloth"):
+        for module in ("unsloth", "trl", "transformers", "datasets"):
             try:
                 __import__(module)
             except Exception:
@@ -725,10 +730,10 @@ def _ensure_dependencies(
         return
 
     for module, package in (
-        ("datasets", "datasets"),
+        ("unsloth", "unsloth"),
         ("trl", "trl"),
         ("transformers", "transformers"),
-        ("unsloth", "unsloth"),
+        ("datasets", "datasets"),
         ("accelerate", "accelerate"),
         ("bitsandbytes", "bitsandbytes"),
         ("peft", "peft"),
@@ -935,6 +940,7 @@ def _run_pipeline(
     train_output_dir: Optional[str],
     train_script: Optional[str],
     train_args: Optional[List[str]],
+    train_allow_download: bool,
     allow_cpu: bool,
     pipeline_resume: bool,
     pipeline_step: Optional[List[str]],
@@ -1005,6 +1011,8 @@ def _run_pipeline(
         cmd.append("--pipeline-train-real")
     else:
         cmd.append("--pipeline-train-stub")
+    if train_allow_download:
+        cmd.append("--pipeline-train-allow-download")
     if teach_llm:
         cmd.append("--pipeline-teach-llm")
         cmd.extend(["--pipeline-teach-llm-thinking-mode", teach_llm_thinking_mode])
@@ -1192,6 +1200,7 @@ def main() -> None:
                 train_output_dir=args.train_output_dir,
                 train_script=args.train_script,
                 train_args=args.train_arg,
+                train_allow_download=args.train_allow_download,
                 allow_cpu=args.allow_cpu,
                 pipeline_resume=args.pipeline_resume,
                 pipeline_step=args.pipeline_step,

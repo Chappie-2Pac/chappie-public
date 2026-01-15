@@ -3145,12 +3145,11 @@ class DataCurationPipeline:
                 else output_path.with_name("subtitle_audit.jsonl")
             )
             self.outputs["subtitle_audit"] = str(audit_path)
-        if subtitle_policy == "require" or self.spec.transcribe_subtitle_missing_path:
-            missing_path = (
-                self.spec.transcribe_subtitle_missing_path
-                if self.spec.transcribe_subtitle_missing_path
-                else output_path.with_name("subtitle_missing.jsonl")
-            )
+        if subtitle_policy in {"prefer", "require"} or self.spec.transcribe_subtitle_missing_path:
+            missing_path = self.spec.transcribe_subtitle_missing_path
+            if not missing_path:
+                missing_path = output_path.with_name("subtitle_missing.jsonl")
+                self.spec.transcribe_subtitle_missing_path = missing_path
             self.outputs["subtitle_missing"] = str(missing_path)
         fast_stats = None
         fast_transcribe_used = False

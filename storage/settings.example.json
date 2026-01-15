@@ -237,6 +237,55 @@
       "curriculum": true,
       "auto_denylist": true
     },
+    "accuracy-high": {
+      "mode": "full",
+      "auto_verify": true,
+      "auto_batch": true,
+      "auto_batch_threshold_gb": 5.0,
+      "auto_batch_target_gb": 0.0,
+      "transcribe": true,
+      "transcribe_auto_language": true,
+      "transcribe_quality_preset": "high-accuracy",
+      "transcribe_subtitle_policy": "prefer",
+      "transcribe_subtitle_audit": true,
+      "transcribe_subtitle_audit_fallback": true,
+      "transcribe_ocr_pdf": true,
+      "transcribe_ocr_engine": "tesseract",
+      "transcribe_ocr_lang": "deu+eng",
+      "transcribe_pdf_images": true,
+      "quality": true,
+      "evaluate": true,
+      "teach_quality": true,
+      "teach_quality_preset": "strict",
+      "rkc": true,
+      "curriculum": true,
+      "auto_denylist": true
+    },
+    "accuracy-max": {
+      "mode": "full",
+      "auto_verify": true,
+      "auto_batch": true,
+      "auto_batch_threshold_gb": 5.0,
+      "auto_batch_target_gb": 0.0,
+      "transcribe": true,
+      "transcribe_auto_language": true,
+      "transcribe_quality_preset": "max-accuracy",
+      "transcribe_subtitle_policy": "prefer",
+      "transcribe_subtitle_audit": true,
+      "transcribe_subtitle_audit_threshold": 0.9,
+      "transcribe_subtitle_audit_fallback": true,
+      "transcribe_ocr_pdf": true,
+      "transcribe_ocr_engine": "tesseract",
+      "transcribe_ocr_lang": "deu+eng",
+      "transcribe_pdf_images": true,
+      "quality": true,
+      "evaluate": true,
+      "teach_quality": true,
+      "teach_quality_preset": "strict",
+      "rkc": true,
+      "curriculum": true,
+      "auto_denylist": true
+    },
     "train-curriculum": {
       "train_args": [
         "--determinism=soft",
@@ -245,6 +294,10 @@
         "--curriculum-difficulty-order=easy-first",
         "--no-shuffle"
       ]
+    },
+    "train-unsloth": {
+      "train_engine": "unsloth",
+      "train_allow_download": true
     }
   },
   "pipeline_defaults": {
