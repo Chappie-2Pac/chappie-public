@@ -18,6 +18,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 
+# PDF extraction heuristics.
+PDF_BAD_CHAR_RATIO = 0.003
+PDF_BAD_CHAR_MIN = 3
+
 # =========================
 # EXTRACTORS
 # =========================
@@ -104,11 +108,46 @@ def _error_entry(
     stage: str,
     error: str,
     fallback: Optional[str] = None,
+    details: Optional[dict] = None,
 ) -> dict:
     payload = {"path": str(path), "type": "pdf", "stage": stage, "error": error}
     if fallback:
         payload["fallback"] = fallback
+    if details:
+        payload["details"] = details
     return payload
+
+
+def _pdf_bad_char_stats(text: str) -> dict:
+    non_space = 0
+    pua_count = 0
+    replacement_count = text.count("\ufffd")
+    for ch in text:
+        if ch.isspace():
+            continue
+        non_space += 1
+        code = ord(ch)
+        if 0xE000 <= code <= 0xF8FF:
+            pua_count += 1
+    bad_count = pua_count + replacement_count
+    ratio = bad_count / non_space if non_space else 0.0
+    return {
+        "non_space": non_space,
+        "bad_chars": bad_count,
+        "pua_chars": pua_count,
+        "replacement_chars": replacement_count,
+        "bad_ratio": round(ratio, 6),
+    }
+
+
+def _pdf_text_suspicious(text: str) -> Optional[dict]:
+    if not text:
+        return None
+    stats = _pdf_bad_char_stats(text)
+    if stats["bad_chars"] >= PDF_BAD_CHAR_MIN and stats["bad_ratio"] >= PDF_BAD_CHAR_RATIO:
+        stats["reason"] = "bad_chars"
+        return stats
+    return None
 
 
 def extract_pdf(path: Path, *, ocr_language: str = "") -> tuple[Optional[str], str, list[dict]]:
@@ -127,14 +166,37 @@ def extract_pdf(path: Path, *, ocr_language: str = "") -> tuple[Optional[str], s
         text = None
     else:
         if text and text.strip():
-            return text, "pdfminer", reports
-        reports.append(
-            _error_entry(path, stage="pdfminer", error="empty_text", fallback="pdftotext")
-        )
+            suspicious = _pdf_text_suspicious(text)
+            if not suspicious:
+                return text, "pdfminer", reports
+            reports.append(
+                _error_entry(
+                    path,
+                    stage="pdfminer",
+                    error="suspicious_text",
+                    fallback="pdftotext",
+                    details=suspicious,
+                )
+            )
+        else:
+            reports.append(
+                _error_entry(path, stage="pdfminer", error="empty_text", fallback="pdftotext")
+            )
 
     text, error = _extract_pdf_pdftotext(path)
     if text:
-        return text, "pdftotext", reports
+        suspicious = _pdf_text_suspicious(text)
+        if not suspicious:
+            return text, "pdftotext", reports
+        reports.append(
+            _error_entry(
+                path,
+                stage="pdftotext",
+                error="suspicious_text",
+                fallback="ocr",
+                details=suspicious,
+            )
+        )
     if error:
         reports.append(_error_entry(path, stage="pdftotext", error=error, fallback="ocr"))
 
