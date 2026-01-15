@@ -6668,6 +6668,92 @@ def _summarize_registry(path: Path) -> Dict[str, Any]:
     }
 
 
+def _load_dataset_version(path: Path) -> Optional[Dict[str, Any]]:
+    payload = _read_json_file(path)
+    if isinstance(payload, dict):
+        return payload
+    return None
+
+
+def _extract_dataset_version_path(run: Dict[str, Any]) -> Optional[Path]:
+    outputs = run.get("outputs") or {}
+    candidate = outputs.get("dataset_version")
+    if candidate:
+        path = Path(str(candidate))
+        if path.exists():
+            return path
+    workspace = run.get("workspace")
+    if workspace:
+        path = Path(str(workspace)) / "dataset_version.json"
+        if path.exists():
+            return path
+    return None
+
+
+def _collect_latest_dataset_versions(
+    runs: List[Dict[str, Any]],
+    *,
+    limit: int = 2,
+) -> List[Dict[str, Any]]:
+    versions: List[Dict[str, Any]] = []
+    for run in runs:
+        path = _extract_dataset_version_path(run)
+        if not path:
+            continue
+        payload = _load_dataset_version(path)
+        if not payload:
+            continue
+        versions.append(
+            {
+                "run_id": run.get("run_id"),
+                "path": str(path),
+                "payload": payload,
+            }
+        )
+        if len(versions) >= limit:
+            break
+    return versions
+
+
+def _build_dataset_version_diff(
+    runs: List[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    versions = _collect_latest_dataset_versions(runs, limit=2)
+    if len(versions) < 2:
+        return None
+    newer = versions[0]
+    older = versions[1]
+    new_payload = newer["payload"]
+    old_payload = older["payload"]
+    new_hash = new_payload.get("dataset_sha256")
+    old_hash = old_payload.get("dataset_sha256")
+    new_records = new_payload.get("dataset_records")
+    old_records = old_payload.get("dataset_records")
+    new_bytes = new_payload.get("dataset_bytes")
+    old_bytes = old_payload.get("dataset_bytes")
+    records_delta = None
+    bytes_delta = None
+    if isinstance(new_records, int) and isinstance(old_records, int):
+        records_delta = new_records - old_records
+    if isinstance(new_bytes, int) and isinstance(old_bytes, int):
+        bytes_delta = new_bytes - old_bytes
+    return {
+        "newer_run_id": newer.get("run_id"),
+        "older_run_id": older.get("run_id"),
+        "newer_path": newer.get("path"),
+        "older_path": older.get("path"),
+        "newer_hash": new_hash,
+        "older_hash": old_hash,
+        "hash_changed": bool(new_hash and old_hash and new_hash != old_hash),
+        "newer_records": new_records,
+        "older_records": old_records,
+        "records_delta": records_delta,
+        "newer_bytes": new_bytes,
+        "older_bytes": old_bytes,
+        "bytes_delta": bytes_delta,
+    }
+
+
 def _select_overview_outputs(outputs: Dict[str, Any]) -> Dict[str, Any]:
     keys = (
         "dataset_version",
@@ -6767,6 +6853,18 @@ def _render_project_overview(overview: Dict[str, Any]) -> str:
         outputs = run.get("outputs") or {}
         if outputs:
             lines.append(f"  outputs={list(outputs.keys())}")
+    lineage = overview.get("dataset_version_diff")
+    if lineage:
+        hash_state = "changed" if lineage.get("hash_changed") else "same"
+        records_delta = lineage.get("records_delta")
+        bytes_delta = lineage.get("bytes_delta")
+        lines.append(
+            "Dataset lineage (last two versions): "
+            f"{lineage.get('older_run_id')} -> {lineage.get('newer_run_id')} "
+            f"hash={hash_state} records_delta={records_delta} bytes_delta={bytes_delta}"
+        )
+    else:
+        lines.append("Dataset lineage (last two versions): <insufficient data>")
     return "\n".join(lines)
 
 
@@ -6811,6 +6909,7 @@ def _run_project_overview(
             "ffmpeg": bool(shutil.which("ffmpeg")),
         },
     }
+    overview["dataset_version_diff"] = _build_dataset_version_diff(overview["recent_runs"])
 
     output = _render_project_overview(overview)
     print(output)
