@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import inspect
 import json
 import re
 import sys
 import time
 from pathlib import Path
-from typing import Dict, Set
+from typing import Dict, Optional, Set
 
 
 def parse_args() -> argparse.Namespace:
@@ -34,6 +35,23 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--grad-accum", type=int, default=16, help="Gradient accumulation steps")
     parser.add_argument("--epochs", type=int, default=3, help="Training epochs")
     parser.add_argument("--learning-rate", type=float, default=2e-4, help="Learning rate")
+    parser.add_argument(
+        "--attn-implementation",
+        choices=["auto", "sdpa", "flash_attention_2", "eager"],
+        default="auto",
+        help="Attention backend override (default: auto).",
+    )
+    parser.add_argument(
+        "--sdpa-kernel",
+        choices=["auto", "math", "flash", "mem_efficient"],
+        default="auto",
+        help="Force SDPA kernel selection when supported (default: auto).",
+    )
+    parser.add_argument(
+        "--enable-xformers",
+        action="store_true",
+        help="Enable xFormers memory-efficient attention if available.",
+    )
     parser.add_argument("--max-steps", type=int, default=0, help="Max training steps (0 = epochs)")
     parser.add_argument("--logging-steps", type=int, default=10, help="Logging interval")
     parser.add_argument("--save-steps", type=int, default=250, help="Save interval")
@@ -337,6 +355,44 @@ def _resolve_precision(precision: str, *, gpu_available: bool) -> Dict[str, bool
     return {"fp16": False, "bf16": False}
 
 
+def _supports_attn_impl(fn) -> bool:
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    for param in params.values():
+        if param.kind == inspect.Parameter.VAR_KEYWORD:
+            return True
+    return "attn_implementation" in params
+
+
+def _configure_sdpa_kernel(choice: str) -> Optional[str]:
+    if choice == "auto":
+        return None
+    try:
+        import torch
+    except ImportError:
+        return "torch missing"
+    if not hasattr(torch.backends, "cuda"):
+        return "cuda backend unavailable"
+    enable_flash = choice == "flash"
+    enable_math = choice == "math"
+    enable_mem = choice == "mem_efficient"
+    if hasattr(torch.backends.cuda, "sdp_kernel"):
+        torch.backends.cuda.sdp_kernel(
+            enable_flash=enable_flash,
+            enable_math=enable_math,
+            enable_mem_efficient=enable_mem,
+        )
+        return None
+    if hasattr(torch.backends.cuda, "enable_flash_sdp"):
+        torch.backends.cuda.enable_flash_sdp(enable_flash)
+        torch.backends.cuda.enable_math_sdp(enable_math)
+        torch.backends.cuda.enable_mem_efficient_sdp(enable_mem)
+        return None
+    return "sdpa kernel controls unavailable"
+
+
 def main() -> int:
     args = parse_args()
     dataset_path = Path(args.dataset)
@@ -383,6 +439,10 @@ def main() -> int:
             file=sys.stderr,
         )
 
+    sdpa_warning = _configure_sdpa_kernel(args.sdpa_kernel)
+    if sdpa_warning:
+        print(f"[TransformersTrain] SDPA kernel override skipped: {sdpa_warning}", file=sys.stderr)
+
     local_files_only = not args.allow_download
     tokenizer = AutoTokenizer.from_pretrained(
         args.model_id,
@@ -391,10 +451,38 @@ def main() -> int:
     )
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token or tokenizer.unk_token
-    model = AutoModelForCausalLM.from_pretrained(
-        args.model_id,
-        local_files_only=local_files_only,
-    )
+    model_kwargs = {"local_files_only": local_files_only}
+    pending_attn_impl = None
+    attn_impl = args.attn_implementation if args.attn_implementation != "auto" else None
+    if attn_impl:
+        if _supports_attn_impl(AutoModelForCausalLM.from_pretrained):
+            model_kwargs["attn_implementation"] = attn_impl
+        else:
+            pending_attn_impl = attn_impl
+    try:
+        model = AutoModelForCausalLM.from_pretrained(args.model_id, **model_kwargs)
+    except Exception as exc:
+        if "attn_implementation" in model_kwargs:
+            print(
+                f"[TransformersTrain] attn_implementation '{attn_impl}' unsupported; retrying default.",
+                file=sys.stderr,
+            )
+            model_kwargs.pop("attn_implementation", None)
+            model = AutoModelForCausalLM.from_pretrained(args.model_id, **model_kwargs)
+        else:
+            raise exc
+    if pending_attn_impl and hasattr(model, "config"):
+        model.config.attn_implementation = pending_attn_impl
+        print(
+            f"[TransformersTrain] attn_implementation '{pending_attn_impl}' set on config.",
+            file=sys.stderr,
+        )
+    if args.enable_xformers:
+        try:
+            model.enable_xformers_memory_efficient_attention()
+            print("[TransformersTrain] xFormers attention enabled.", file=sys.stderr)
+        except Exception as exc:
+            print(f"[TransformersTrain] xFormers enable failed: {exc}", file=sys.stderr)
 
     dataset = load_dataset("json", data_files=str(dataset_path), split="train")
     if "decision" in dataset.column_names:
@@ -560,6 +648,9 @@ def main() -> int:
         "output_dir": str(output_dir),
         "records": len(dataset),
         "precision": args.precision,
+        "attn_implementation": args.attn_implementation,
+        "sdpa_kernel": args.sdpa_kernel,
+        "enable_xformers": args.enable_xformers,
         "min_text_chars": args.min_text_chars,
         "dedup_text": args.dedup_text,
         "group_by_length": group_by_length,

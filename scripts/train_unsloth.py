@@ -75,6 +75,23 @@ def parse_args() -> argparse.Namespace:
         help="Learning rate",
     )
     parser.add_argument(
+        "--attn-implementation",
+        choices=["auto", "sdpa", "flash_attention_2", "eager"],
+        default="auto",
+        help="Attention backend override (default: auto).",
+    )
+    parser.add_argument(
+        "--sdpa-kernel",
+        choices=["auto", "math", "flash", "mem_efficient"],
+        default="auto",
+        help="Force SDPA kernel selection when supported (default: auto).",
+    )
+    parser.add_argument(
+        "--enable-xformers",
+        action="store_true",
+        help="Enable xFormers memory-efficient attention if available.",
+    )
+    parser.add_argument(
         "--packing",
         action="store_true",
         help="Enable packing",
@@ -167,6 +184,44 @@ def _strip_source_excerpt(text: str) -> str:
     if idx == -1:
         return text
     return text[:idx].rstrip()
+
+
+def _supports_attn_impl(fn) -> bool:
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    for param in params.values():
+        if param.kind == inspect.Parameter.VAR_KEYWORD:
+            return True
+    return "attn_implementation" in params
+
+
+def _configure_sdpa_kernel(choice: str) -> str | None:
+    if choice == "auto":
+        return None
+    try:
+        import torch
+    except ImportError:
+        return "torch missing"
+    if not hasattr(torch.backends, "cuda"):
+        return "cuda backend unavailable"
+    enable_flash = choice == "flash"
+    enable_math = choice == "math"
+    enable_mem = choice == "mem_efficient"
+    if hasattr(torch.backends.cuda, "sdp_kernel"):
+        torch.backends.cuda.sdp_kernel(
+            enable_flash=enable_flash,
+            enable_math=enable_math,
+            enable_mem_efficient=enable_mem,
+        )
+        return None
+    if hasattr(torch.backends.cuda, "enable_flash_sdp"):
+        torch.backends.cuda.enable_flash_sdp(enable_flash)
+        torch.backends.cuda.enable_math_sdp(enable_math)
+        torch.backends.cuda.enable_mem_efficient_sdp(enable_mem)
+        return None
+    return "sdpa kernel controls unavailable"
 
 
 _DIFFICULTY_RANKS = {
@@ -382,12 +437,23 @@ def main() -> None:
             file=sys.stderr,
         )
 
+    sdpa_warning = _configure_sdpa_kernel(args.sdpa_kernel)
+    if sdpa_warning:
+        print(f"[Train] SDPA kernel override skipped: {sdpa_warning}", file=sys.stderr)
+
     kwargs = {
         "model_name": model_id,
         "max_seq_length": args.max_seq_length,
         "load_in_4bit": args.load_in_4bit,
         "dtype": None,
     }
+    pending_attn_impl = None
+    attn_impl = args.attn_implementation if args.attn_implementation != "auto" else None
+    if attn_impl:
+        if _supports_attn_impl(FastLanguageModel.from_pretrained):
+            kwargs["attn_implementation"] = attn_impl
+        else:
+            pending_attn_impl = attn_impl
     if not args.allow_download:
         try:
             signature = inspect.signature(FastLanguageModel.from_pretrained)
@@ -399,7 +465,30 @@ def main() -> None:
                 kwargs["local_files_only"] = True
         except (TypeError, ValueError):
             pass
-    model, tokenizer = FastLanguageModel.from_pretrained(**kwargs)
+    try:
+        model, tokenizer = FastLanguageModel.from_pretrained(**kwargs)
+    except Exception as exc:
+        if "attn_implementation" in kwargs:
+            print(
+                f"[Train] attn_implementation '{attn_impl}' unsupported; retrying default.",
+                file=sys.stderr,
+            )
+            kwargs.pop("attn_implementation", None)
+            model, tokenizer = FastLanguageModel.from_pretrained(**kwargs)
+        else:
+            raise exc
+    if pending_attn_impl and hasattr(model, "config"):
+        model.config.attn_implementation = pending_attn_impl
+        print(
+            f"[Train] attn_implementation '{pending_attn_impl}' set on config.",
+            file=sys.stderr,
+        )
+    if args.enable_xformers:
+        try:
+            model.enable_xformers_memory_efficient_attention()
+            print("[Train] xFormers attention enabled.", file=sys.stderr)
+        except Exception as exc:
+            print(f"[Train] xFormers enable failed: {exc}", file=sys.stderr)
 
     model = FastLanguageModel.get_peft_model(
         model,
