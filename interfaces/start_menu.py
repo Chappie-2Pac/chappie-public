@@ -205,6 +205,15 @@ def build_start_menu() -> StartMenuItem:
                         action="kb_refresh",
                     ),
                     StartMenuItem(
+                        key="U",
+                        title={"de": "Training Eval", "en": "Training Eval"},
+                        description={
+                            "de": "Training/Eval-Reports vergleichen.",
+                            "en": "Compare training/eval reports.",
+                        },
+                        action="training_eval",
+                    ),
+                    StartMenuItem(
                         key="O",
                         title={"de": "Connectors", "en": "Connectors"},
                         description={

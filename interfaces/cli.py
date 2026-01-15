@@ -278,6 +278,9 @@ class ChappieCLI:
         if lowered in {"hub-pair", "hubpair", "pair-device", "pair"}:
             self._run_hub_pair()
             return True
+        if lowered in {"training-eval", "training_eval", "train-eval", "train_eval"}:
+            self._run_training_eval()
+            return True
         if lowered in {"pipeline-builder", "pipeline_builder", "pipebuilder", "pipebuild"}:
             self._run_pipeline_builder()
             return True
@@ -758,6 +761,7 @@ class ChappieCLI:
             "boost": self._run_boost_shortcut,
             "preset": self._run_preset_shortcut,
             "short_commands": self._show_short_commands,
+            "training_eval": self._run_training_eval,
             "continue": self._run_continue,
             "terminal": self._run_terminal,
             "browser": self._run_doc_browser,
@@ -869,7 +873,7 @@ class ChappieCLI:
             "O": self._run_connectors,
             "R": self._run_harvest_wizard,
             "T": self._run_todo,
-            "U": self._run_hub_server,
+            "U": self._run_training_eval,
         }
         if letter not in list_help_keys():
             return False
@@ -1205,6 +1209,38 @@ class ChappieCLI:
             subprocess.run([sys.executable, str(script), "--help"], check=False)
         else:
             self._run_background_task([sys.executable, str(script), "--help"], "hub_pair")
+
+    def _run_training_eval(self) -> None:
+        self._print_status_bar("training_eval")
+        if not sys.stdin.isatty():
+            self._spawn_run_chappie(["--mode", "training-eval"])
+            return
+        if self._ui_language() == "de":
+            print("Training Eval: Workspace A/B oder Report-Pfade angeben.")
+            workspace_a = input("Workspace A (optional): ").strip()
+            workspace_b = input("Workspace B (optional): ").strip()
+            report_a = input("training_report A (optional): ").strip()
+            report_b = input("training_report B (optional): ").strip()
+            strict = input("Strict mode? (y/N): ").strip().lower() in {"y", "yes", "ja"}
+        else:
+            print("Training Eval: provide workspace A/B or report paths.")
+            workspace_a = input("Workspace A (optional): ").strip()
+            workspace_b = input("Workspace B (optional): ").strip()
+            report_a = input("training_report A (optional): ").strip()
+            report_b = input("training_report B (optional): ").strip()
+            strict = input("Strict mode? (y/N): ").strip().lower() in {"y", "yes"}
+        cmd = ["--mode", "training-eval"]
+        if workspace_a:
+            cmd.extend(["--training-eval-workspace-a", workspace_a])
+        if workspace_b:
+            cmd.extend(["--training-eval-workspace-b", workspace_b])
+        if report_a:
+            cmd.extend(["--training-eval-report-a", report_a])
+        if report_b:
+            cmd.extend(["--training-eval-report-b", report_b])
+        if strict:
+            cmd.append("--training-eval-strict")
+        self._spawn_run_chappie(cmd)
 
     def _run_pipeline_builder(self) -> None:
         self._print_status_bar("pipeline_builder")

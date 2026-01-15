@@ -1387,6 +1387,53 @@ HELP_TOPICS: List[HelpTopic] = [
         },
         aliases=["to-do", "todo-list"],
     ),
+    HelpTopic(
+        letter="U",
+        command="training-eval",
+        title={
+            "de": "Training Eval",
+            "en": "Training Eval",
+        },
+        short={
+            "de": "Vergleicht Training/Eval-Reports zweier Runs.",
+            "en": "Compare training/eval reports between two runs.",
+        },
+        detail={
+            "de": "\n".join(
+                [
+                    "U) TRAINING EVAL",
+                    "",
+                    "Zweck:",
+                    "- Vergleicht training_report.json + eval_report.json zwischen Runs.",
+                    "",
+                    "Start:",
+                    "- python scripts/run_chappie.py --mode training-eval --training-eval-workspace-a <run_a> --training-eval-workspace-b <run_b>",
+                    "- python scripts/run_chappie.py --mode training-eval --training-eval-report-a <path> --training-eval-report-b <path>",
+                    "",
+                    "Optional:",
+                    "- --training-eval-strict",
+                    "- --training-eval-out <path>",
+                ]
+            ),
+            "en": "\n".join(
+                [
+                    "U) TRAINING EVAL",
+                    "",
+                    "Purpose:",
+                    "- Compare training_report.json + eval_report.json between runs.",
+                    "",
+                    "Run:",
+                    "- python scripts/run_chappie.py --mode training-eval --training-eval-workspace-a <run_a> --training-eval-workspace-b <run_b>",
+                    "- python scripts/run_chappie.py --mode training-eval --training-eval-report-a <path> --training-eval-report-b <path>",
+                    "",
+                    "Optional:",
+                    "- --training-eval-strict",
+                    "- --training-eval-out <path>",
+                ]
+            ),
+        },
+        aliases=["training_eval", "train-eval"],
+    ),
 ]
 
 
