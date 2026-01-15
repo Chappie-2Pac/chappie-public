@@ -124,6 +124,73 @@ PIPELINE_DEFAULTS: Dict[str, Any] = {
     "curriculum": False,
 }
 
+PIPELINE_PRESETS: Dict[str, Dict[str, Any]] = {
+    "standard-full": {
+        "mode": "full",
+        "auto_verify": True,
+        "auto_batch": True,
+        "auto_batch_threshold_gb": 5.0,
+        "auto_batch_target_gb": 0.0,
+        "transcribe": True,
+        "transcribe_auto_language": True,
+        "transcribe_auto_tune": True,
+        "transcribe_ocr_pdf": True,
+        "transcribe_ocr_engine": "tesseract",
+        "transcribe_ocr_lang": "deu+eng",
+        "transcribe_pdf_images": True,
+        "fast_transcribe_preextract": True,
+        "fast_transcribe_preextract_allow_fallback": True,
+        "fast_transcribe_preextract_hwaccel": "cuda",
+        "fast_transcribe_preextract_workers": 2,
+        "quality": True,
+        "evaluate": True,
+        "teach_quality": True,
+        "rkc": True,
+        "curriculum": True,
+        "auto_denylist": True,
+    },
+    "accuracy-high": {
+        "mode": "full",
+        "auto_verify": True,
+        "auto_batch": True,
+        "auto_batch_threshold_gb": 5.0,
+        "auto_batch_target_gb": 0.0,
+        "transcribe": True,
+        "transcribe_auto_language": True,
+        "transcribe_quality_preset": "high-accuracy",
+        "transcribe_ocr_pdf": True,
+        "transcribe_ocr_engine": "tesseract",
+        "transcribe_ocr_lang": "deu+eng",
+        "transcribe_pdf_images": True,
+        "quality": True,
+        "evaluate": True,
+        "teach_quality": True,
+        "rkc": True,
+        "curriculum": True,
+        "auto_denylist": True,
+    },
+    "accuracy-max": {
+        "mode": "full",
+        "auto_verify": True,
+        "auto_batch": True,
+        "auto_batch_threshold_gb": 5.0,
+        "auto_batch_target_gb": 0.0,
+        "transcribe": True,
+        "transcribe_auto_language": True,
+        "transcribe_quality_preset": "max-accuracy",
+        "transcribe_ocr_pdf": True,
+        "transcribe_ocr_engine": "tesseract",
+        "transcribe_ocr_lang": "deu+eng",
+        "transcribe_pdf_images": True,
+        "quality": True,
+        "evaluate": True,
+        "teach_quality": True,
+        "rkc": True,
+        "curriculum": True,
+        "auto_denylist": True,
+    },
+}
+
 SEARCH_MODULE_DEFAULTS: Dict[str, Dict[str, Any]] = {
     "searxng": {
         "enabled": True,
@@ -276,6 +343,8 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "auto_boost_show_warnings": True,
     "cli_show_json": True,
     "cli_show_summary": True,
+    "pipeline_preset_default": "",
+    "pipeline_presets": {},
     "boost_llm_strategy": "auto",
     "boost_llm_provider": "transformers",
     "boost_llm_model_id": "",
@@ -498,8 +567,32 @@ def get_workflow_defaults(settings: Dict[str, Any]) -> Dict[str, Any]:
     return _merge_defaults(WORKFLOW_DEFAULTS, settings.get("workflow_defaults"))
 
 
-def get_pipeline_defaults(settings: Dict[str, Any]) -> Dict[str, Any]:
-    return _merge_defaults(PIPELINE_DEFAULTS, settings.get("pipeline_defaults"))
+def get_pipeline_presets(settings: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    presets = copy.deepcopy(PIPELINE_PRESETS)
+    overrides = settings.get("pipeline_presets")
+    if isinstance(overrides, dict):
+        for name, payload in overrides.items():
+            if not isinstance(payload, dict):
+                continue
+            merged = presets.get(str(name), {}).copy()
+            merged.update(payload)
+            presets[str(name)] = merged
+    return presets
+
+
+def get_pipeline_defaults(
+    settings: Dict[str, Any],
+    *,
+    preset: Optional[str] = None,
+) -> Dict[str, Any]:
+    defaults = _merge_defaults(PIPELINE_DEFAULTS, settings.get("pipeline_defaults"))
+    preset_name = (preset or settings.get("pipeline_preset_default") or "").strip()
+    if preset_name:
+        presets = get_pipeline_presets(settings)
+        preset_payload = presets.get(preset_name)
+        if isinstance(preset_payload, dict):
+            defaults = _merge_defaults(defaults, preset_payload)
+    return defaults
 
 
 def normalize_search_module_key(provider: str) -> Optional[str]:

@@ -211,6 +211,33 @@
   "jetson_user": "",
   "jetson_port": 22,
   "jetson_target_root": "/home/chappie/chappie",
+  "pipeline_preset_default": "standard-full",
+  "pipeline_presets": {
+    "standard-full": {
+      "mode": "full",
+      "auto_verify": true,
+      "auto_batch": true,
+      "auto_batch_threshold_gb": 5.0,
+      "auto_batch_target_gb": 0.0,
+      "transcribe": true,
+      "transcribe_auto_language": true,
+      "transcribe_auto_tune": true,
+      "transcribe_ocr_pdf": true,
+      "transcribe_ocr_engine": "tesseract",
+      "transcribe_ocr_lang": "deu+eng",
+      "transcribe_pdf_images": true,
+      "fast_transcribe_preextract": true,
+      "fast_transcribe_preextract_allow_fallback": true,
+      "fast_transcribe_preextract_hwaccel": "cuda",
+      "fast_transcribe_preextract_workers": 2,
+      "quality": true,
+      "evaluate": true,
+      "teach_quality": true,
+      "rkc": true,
+      "curriculum": true,
+      "auto_denylist": true
+    }
+  },
   "pipeline_defaults": {
     "mode": "lite",
     "pipeline_source": "",

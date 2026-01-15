@@ -50,6 +50,7 @@ from chappie_core.settings_store import (
     SETTINGS_PATH,
     get_search_module,
     get_pipeline_defaults,
+    get_pipeline_presets,
     get_workflow_defaults,
     load_settings,
     normalize_language,
@@ -889,6 +890,10 @@ def parse_args() -> argparse.Namespace:
     pipeline.add_argument(
         "--pipeline-task",
         help="Task description for the curation run",
+    )
+    pipeline.add_argument(
+        "--pipeline-preset",
+        help="Apply a named pipeline preset (from settings or built-ins).",
     )
     pipeline.add_argument(
         "--pipeline-search-term",
@@ -3409,7 +3414,7 @@ def _run_auto_batch_curation(
         cmd.extend(["--train-script", args.pipeline_train_script])
     if args.pipeline_train_arg:
         for arg in args.pipeline_train_arg:
-            cmd.extend(["--train-arg", arg])
+            cmd.append(f"--train-arg={arg}")
     if args.pipeline_allow:
         for pattern in args.pipeline_allow:
             cmd.extend(["--allow", pattern])
@@ -4201,7 +4206,13 @@ def _run_llm_pipeline(
         interface_manager.update_status_payload(_status_payload(config, settings))
         interface_manager.render_to_stdout()
     spec.network_policy = network_policy
-    pipeline_defaults = get_pipeline_defaults(settings)
+    preset_name = (args.pipeline_preset or settings.get("pipeline_preset_default") or "").strip()
+    if preset_name:
+        presets = get_pipeline_presets(settings)
+        if preset_name not in presets:
+            print(f"[Pipeline] Unknown preset '{preset_name}'. Using pipeline defaults.")
+            preset_name = ""
+    pipeline_defaults = get_pipeline_defaults(settings, preset=preset_name or None)
     _apply_pipeline_defaults(args, pipeline_defaults)
     if args.pipeline_resume and not args.pipeline_run_id:
         raise RuntimeError("--pipeline-resume requires --pipeline-run-id.")
