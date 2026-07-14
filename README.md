@@ -190,6 +190,20 @@ In CLI, type `start` for the Windows-style start menu.
 - Harvest Wizard (internet search + download + pipeline):
   - In CLI: press `R` or type `harvest`.
 
+## Pipeline defaults and training arguments
+
+- New runs default to the `accuracy-max,train-unsloth,train-curriculum` preset so transcription, evaluation, teaching-LLMs, curriculum ordering, and Unsloth training all flip on with max-accuracy settings.
+- Supply training script options with `--pipeline-train-arg`. Chappie now rewrites pairs like `--pipeline-train-arg --seed=42` into `--pipeline-train-arg=--seed=42` before parsing, so you can type values that start with `--` without `argparse` complaining; template builders and the CLI/API do the same normalization.
+- Use `--pipeline-train-allow-download` when the engine is allowed to pull remote weights, and override the defaults via `pipeline_builder`, `--pipeline-preset`, or  `storage/settings.json` (see `final_plan.md` and `ENTWICKLER_DOKUMENTATION.md` for the plan roadmap).
+- If you point `--pipeline-train-model-id` at a local folder (starting with `/`, `./`, or `storage/`/`models/`), Chappie now checks the path before launching training and aborts early with a clear message if it doesn’t exist.
+
+## Dataset lineage index
+
+- Every pipeline run now appends a summary line to `storage/dataset_versions.jsonl`, capturing `run_id`, `lineage_id`, dataset hash/size/count, and the path to the recorded snapshot so you can scan lineage history without opening every workspace.
+- The Dataset Explorer still hydrates the full `dataset_version.json` from each workspace, but the index lets you cross-reference runs in reporting tools or in future CLI helpers that only need the metadata.
+- Inspect the index interactively with `python scripts/dataset_index.py --latest 5` or filter by `--run-id`/`--lineage-id` to trace a specific run without opening each workspace.
+- Use `python scripts/run_model_index.py --latest 5` (or `--run-id`/`--model-id`) to read the run→dataset→model mapping generated per training run.
+
 ## Harvest Wizard
 
 The Harvest Wizard guides internet search and downloads, then runs the pipeline.
@@ -214,6 +228,7 @@ Outputs land in `storage/pipelines/<run_id>/`.
 - Use `--performance-preset max-performance` for large media runs.
 - `--pipeline-progressive` keeps steps queued for throughput on long runs.
 - Presets can be validated/bundled with `scripts/template_packager.py` (see Developer Docs).
+- Template bundles now include per-template `preview.command` + `preview.steps` so you can preview the actual `scripts/run_chappie.py` invocation for each template and inspect the steps/flags that will run; the CLI builder already exposes that in `plans/phase_b.md` and the bundle output.
 - Refinement (offline): `scripts/run_refine_local.sh` (Mistral 7B 4bit default).
 - Refinement (API): `scripts/run_refine_codex_mini.sh` (requires API key).
 

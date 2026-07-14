@@ -51,6 +51,7 @@ from chappie_core.transcribe_tuner import (
     recommend_faster_whisper_settings,
 )
 from chappie_core.transcribe_utils import faster_whisper_supports_batch_size
+from chappie_core.lineage import compute_lineage_id
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -87,6 +88,9 @@ SKIP_DIR_NAMES = {
 }
 
 DATASET_DIFF_MAX_RECORDS = 100_000
+DATASET_VERSION_INDEX_PATH = ROOT / "storage" / "dataset_versions.jsonl"
+RUN_MODEL_INDEX_PATH = ROOT / "storage" / "run_model_index.jsonl"
+DATASET_VERSION_INDEX_PATH = ROOT / "storage" / "dataset_versions.jsonl"
 EVAL_MAX_RECORDS_DEFAULT = 20_000
 
 EXTERNAL_STEPS = {
@@ -113,6 +117,24 @@ def _now_iso() -> str:
 
 def _default_curator_root() -> Path:
     return ROOT / "custom-llm-lab" / "data_curator"
+
+
+def _append_dataset_version_index(
+    payload: Dict[str, Any], *, index_path: Optional[Path] = None
+) -> None:
+    target = index_path or DATASET_VERSION_INDEX_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(payload, ensure_ascii=False) + "\n")
+
+
+def _append_run_model_index(
+    payload: Dict[str, Any], *, index_path: Optional[Path] = None
+) -> None:
+    target = index_path or RUN_MODEL_INDEX_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(payload, ensure_ascii=False) + "\n")
 
 
 @dataclass
@@ -1781,6 +1803,10 @@ class DataCurationPipeline:
                 "quality_filtered": record(self.workspace / "quality_filtered.jsonl"),
             },
         }
+        summary["quality_gate"] = self._summarize_quality_report(self.outputs.get("quality_report"))
+        summary["coverage"] = self._summarize_pipeline_quality(self.outputs.get("pipeline_quality_report"))
+        summary["evaluation"] = self._summarize_eval_report(self.outputs.get("eval_report"))
+        summary["dataset_lineage"] = self._dataset_lineage_payload()
         if failed_step:
             summary["failed_step"] = failed_step
         if failed_index is not None:
@@ -5950,9 +5976,7 @@ class DataCurationPipeline:
             "sources": sorted(str(item) for item in self.spec.sources),
             "search_terms": sorted(str(item) for item in self.spec.search_terms),
         }
-        lineage_id = hashlib.sha256(
-            json.dumps(basis, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
+        lineage_id = compute_lineage_id(basis)
 
         payload = {
             "run_id": self.run_id,
@@ -5975,6 +5999,16 @@ class DataCurationPipeline:
             "previous_run_id": diff.get("previous_run_id") if diff else None,
             "lineage_id": lineage_id,
         }
+        index_entry = {
+            "run_id": payload["run_id"],
+            "created_at": payload["created_at"],
+            "dataset_path": payload["dataset_path"],
+            "dataset_sha256": payload["dataset_sha256"],
+            "dataset_bytes": payload["dataset_bytes"],
+            "dataset_records": payload["dataset_records"],
+            "lineage_id": payload["lineage_id"],
+        }
+        _append_dataset_version_index(index_entry)
         return out_path
 
     def _find_previous_version(self) -> Optional[Dict[str, Any]]:
@@ -6175,6 +6209,17 @@ class DataCurationPipeline:
 
         self.outputs["training_registry"] = str(registry_path)
         self.stats["training_registry"] = {"entries": len(registry)}
+        index_payload = {
+            "run_id": self.run_id,
+            "dataset_version": str(dataset_version_path) if dataset_version_path else None,
+            "lineage_id": entry.get("lineage_id"),
+            "model_id": entry.get("model_id"),
+            "training_report": entry.get("training_report"),
+            "training_export": entry.get("training_export"),
+            "engine": entry.get("engine"),
+            "status": entry.get("status"),
+        }
+        _append_run_model_index(index_payload)
         return registry_path
 
     @staticmethod
@@ -6303,6 +6348,65 @@ class DataCurationPipeline:
             "dropped_keyword",
         ]
         return {key: payload.get(key) for key in keys}
+
+    @staticmethod
+    def _summarize_pipeline_quality(path: Optional[str]) -> Dict[str, object]:
+        if not path:
+            return {}
+        payload = DataCurationPipeline._read_json_file(Path(path))
+        if not isinstance(payload, dict):
+            return {}
+        coverage = payload.get("coverage") or {}
+        scan = payload.get("scan") or {}
+        summary = {}
+        if isinstance(coverage, dict):
+            summary["coverage"] = {
+                key: {
+                    "total": value.get("total_sources"),
+                    "covered": value.get("covered_sources"),
+                    "coverage_percent": value.get("coverage_percent"),
+                }
+                for key, value in coverage.items()
+                if isinstance(value, dict)
+            }
+        if isinstance(scan, dict):
+            summary["scan"] = {
+                "raw_sources": scan.get("raw_sources"),
+                "filtered_sources": scan.get("filtered_sources"),
+                "dropped_sources": len(scan.get("dropped_sources") or []),
+            }
+        return summary
+
+    @staticmethod
+    def _summarize_eval_report(path: Optional[str]) -> Dict[str, object]:
+        if not path:
+            return {}
+        payload = DataCurationPipeline._read_json_file(Path(path))
+        if not isinstance(payload, dict):
+            return {}
+        keys = [
+            "records",
+            "text_records",
+            "avg_chars",
+            "avg_tokens",
+            "min_chars",
+            "max_chars",
+            "language_counts",
+        ]
+        return {key: payload.get(key) for key in keys}
+
+    def _dataset_lineage_payload(self) -> Dict[str, object]:
+        path_str = self.outputs.get("dataset_version")
+        if not path_str:
+            return {}
+        path = Path(path_str)
+        payload = self._read_json_file(path)
+        return {
+            "path": str(path),
+            "lineage_id": (payload or {}).get("lineage_id"),
+            "dataset_sha256": (payload or {}).get("dataset_sha256"),
+            "dataset_records": (payload or {}).get("dataset_records"),
+        }
 
     @staticmethod
     def _summarize_eval_report(path: Optional[str]) -> Optional[Dict[str, Any]]:

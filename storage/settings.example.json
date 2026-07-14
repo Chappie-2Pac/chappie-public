@@ -10,6 +10,8 @@
   "ui_sidebar_refresh_seconds": 2.0,
   "advanced_mode": false,
   "llm_front_enabled": false,
+  "llm_front_prompt": "llm>",
+  "cli_prompt": "chappie>",
   "llm_interface_mode": "deterministic",
   "llm_interface_use_kb": false,
   "llm_interface_kb_profile": "docs",
@@ -211,7 +213,7 @@
   "jetson_user": "",
   "jetson_port": 22,
   "jetson_target_root": "/home/chappie/chappie",
-  "pipeline_preset_default": "standard-full",
+  "pipeline_preset_default": "accuracy-max,train-unsloth,train-curriculum",
   "pipeline_presets": {
     "standard-full": {
       "mode": "full",

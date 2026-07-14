@@ -132,7 +132,12 @@ class ChappieCLI:
         Read input from stdin.
         """
         try:
-            return input("> ")
+            prompt = str(self.settings.get("cli_prompt") or ">").strip()
+            if not prompt:
+                prompt = ">"
+            if not prompt.endswith(" "):
+                prompt = f"{prompt} "
+            return input(prompt)
         except EOFError:
             return None
 

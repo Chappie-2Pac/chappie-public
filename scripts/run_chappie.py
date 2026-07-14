@@ -22,7 +22,8 @@ from dataclasses import asdict
 from contextlib import redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -114,6 +115,37 @@ DIAGNOSTICS_STATE_PATH = Path("storage") / "diagnostics_state.json"
 DIAGNOSTICS_LOG_DIR = Path("storage") / "diagnostics"
 LLM_DOCTOR_STATE_PATH = Path("storage") / "llm_doctor_state.json"
 LLM_DOCTOR_LOG_DIR = Path("storage") / "llm_doctor"
+
+
+def _normalize_append_option(argv: Sequence[str], option: str) -> List[str]:
+    normalized: List[str] = []
+    i = 0
+    option_eq = f"{option}="
+    while i < len(argv):
+        token = argv[i]
+        if token == option and i + 1 < len(argv):
+            value = argv[i + 1]
+            normalized.append(f"{option_eq}{value}")
+            i += 2
+            continue
+        normalized.append(token)
+        i += 1
+    return normalized
+
+
+def _validate_training_model_id(model_id: Optional[str]) -> None:
+    if not model_id:
+        return
+    candidate = Path(model_id).expanduser()
+    prefixes = ("/", "./", "../", "storage/", "models/")
+    if candidate.exists():
+        return
+    if any(model_id.startswith(prefix) for prefix in prefixes):
+        raise SystemExit(
+            f"Training model id points to {candidate}. File not found; "
+            "provide an existing model path or use a Hugging Face id (e.g., "
+            "`mistralai/Mistral-7B-Instruct`)."
+        )
 
 
 def _maybe_apply_jetson_profile(args: argparse.Namespace, config: ChappieConfig) -> ChappieConfig:
@@ -584,7 +616,9 @@ def _run_llm_doctor(config: ChappieConfig, state: Dict[str, Any]) -> None:
     print(f"[LLM-Doctor] Log: {log_path}")
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
+    normalized_argv = list(argv or sys.argv)
+    normalized_argv = _normalize_append_option(normalized_argv, "--pipeline-train-arg")
     parser = argparse.ArgumentParser(description="Run Chappie Core")
 
     parser.add_argument(
@@ -595,6 +629,7 @@ def parse_args() -> argparse.Namespace:
             "rkc-artifacts",
             "llm-download",
             "llm-interface",
+            "llm-front",
             "llm-pipeline",
             "audit-bundle",
             "dataset-explorer",
@@ -1006,6 +1041,13 @@ def parse_args() -> argparse.Namespace:
     llm_interface.add_argument(
         "--llm-kb-path",
         help="Override KB path for llm-interface (explicit file path)",
+    )
+
+    llm_front = parser.add_argument_group("LLM front")
+    llm_front.add_argument(
+        "--llm-front-force",
+        action="store_true",
+        help="Run llm-front even if disabled by settings",
     )
 
     pipeline = parser.add_argument_group("LLM pipeline")
@@ -2328,7 +2370,7 @@ def parse_args() -> argparse.Namespace:
         help="Limit number of log events (0 = all)",
     )
 
-    return parser.parse_args()
+    return parser.parse_args(normalized_argv[1:])
 
 
 def _parse_extensions(raw: Optional[str]) -> Optional[Set[str]]:
@@ -3546,6 +3588,7 @@ def _run_auto_batch_curation(
     if args.pipeline_train_allow_download:
         cmd.append("--train-allow-download")
     if args.pipeline_train_model_id:
+        _validate_training_model_id(args.pipeline_train_model_id)
         cmd.extend(["--train-model-id", args.pipeline_train_model_id])
     if args.pipeline_train_output_dir:
         cmd.extend(["--train-output-dir", args.pipeline_train_output_dir])
@@ -7195,6 +7238,7 @@ def main() -> int:
             "model-registry",
             "llm-download",
             "llm-interface",
+            "llm-front",
             "rkc",
             "rkc-artifacts",
             "training-eval",
@@ -7265,6 +7309,15 @@ def main() -> int:
             _run_llm_download(args, config)
         elif args.mode == "llm-interface":
             _run_llm_interface(args, config, settings)
+        elif args.mode == "llm-front":
+            cli = ChappieCLI(core=chappie, interface_manager=interface_manager)
+            if args.llm_front_force:
+                cli.settings["llm_front_enabled"] = True
+            llm_result = cli._run_llm_front()
+            if llm_result == "shutdown":
+                exit_reason = "shutdown"
+            elif llm_result in {"quit", "help"}:
+                exit_reason = "completed"
         elif args.mode == "llm-pipeline":
             benchmark_overrides: Dict[str, Any] = {}
             recovery_overrides: Dict[str, Any] = {}

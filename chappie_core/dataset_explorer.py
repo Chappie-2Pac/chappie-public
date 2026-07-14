@@ -168,6 +168,7 @@ def summarize_workspace(workspace: Path) -> Dict[str, object]:
     training_report = _read_json(training_report_path) if training_report_path.exists() else None
 
     counts = _extract_counts(summary)
+    dataset_diff_payload = (dataset_version or {}).get("diff") or {}
 
     return {
         "run_id": (summary or {}).get("run_id") or workspace.name,
@@ -202,6 +203,13 @@ def summarize_workspace(workspace: Path) -> Dict[str, object]:
             "determinism": (training_report or {}).get("determinism"),
             "seed": (training_report or {}).get("seed"),
         },
+        "dataset_diff": {
+            "added": dataset_diff_payload.get("added"),
+            "removed": dataset_diff_payload.get("removed"),
+            "unchanged": dataset_diff_payload.get("unchanged"),
+            "limited": dataset_diff_payload.get("limited"),
+            "previous_run_id": dataset_diff_payload.get("previous_run_id"),
+        },
     }
 
 
@@ -225,6 +233,22 @@ def render_text(summary: Dict[str, object]) -> str:
         lines.append(f"- created_at: {dataset.get('created_at')}")
     if dataset.get("lineage_id"):
         lines.append(f"- lineage_id: {dataset.get('lineage_id')}")
+
+    diff = summary.get("dataset_diff") or {}
+    diff_keys = ("added", "removed", "unchanged", "limited", "previous_run_id")
+    if any(diff.get(key) is not None for key in diff_keys):
+        lines.append("")
+        lines.append("Dataset diff vs previous:")
+        if diff.get("previous_run_id"):
+            lines.append(f"- previous_run_id: {diff.get('previous_run_id')}")
+        if diff.get("added") is not None:
+            lines.append(f"- added: {diff.get('added')}")
+        if diff.get("removed") is not None:
+            lines.append(f"- removed: {diff.get('removed')}")
+        if diff.get("unchanged") is not None:
+            lines.append(f"- unchanged: {diff.get('unchanged')}")
+        if diff.get("limited") is not None:
+            lines.append(f"- limited: {diff.get('limited')}")
 
     sources = summary.get("sources") or []
     if isinstance(sources, list):

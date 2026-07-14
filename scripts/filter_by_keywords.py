@@ -26,6 +26,7 @@ DEFAULT_TEXT_EXTS = {
     ".log",
     ".html",
     ".htm",
+    ".py",
 }
 
 SKIP_DIRS = {

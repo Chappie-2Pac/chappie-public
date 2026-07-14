@@ -134,12 +134,17 @@
   (done: hub client + device pairing + trust updates + hub client defaults)
 - B4 Dataset-Lineage + Versionierung (Input -> Units -> Train -> Deploy).
   - B4.1 Dataset Explorer: Coverage/Quality Reports + Quellen-Tracking. (partial: CLI summary + TUI view + dataset_explorer test + lineage_id exposure)
-  - B4.2 Next plan: tighten dataset lineage core + registry hooks by hashing run inputs, persisting lineage_id, and surfacing it in the dataset registry + explorer. Steps: 1) define `lineage_id` generator using SHA256 of dataset_version metadata, 2) store it in `dataset_version.json` and training registry/ KB, 3) expose in Dataset Explorer summary + audit bundle reports, 4) add tests validating stability across reruns.
+  - B4.2 Lineage metadata pipeline: `dataset_version.json` now stores a deterministic `lineage_id` via `chappie_core.lineage.compute_lineage_id`, the training registry/audit bundle reference the path, Dataset Explorer shows diffs (added/removed/unchanged/limited), and `storage/dataset_versions.jsonl` plus `scripts/dataset_index.py` provide a quick, CLI-friendly index. Tests validate the hash + explorer diff behavior (`tests/test_lineage.py`, `tests/test_dataset_explorer.py`), so this step is effectively complete; polish ideas include CLI integration tests and wider audit bundle links.
   - B4.2 Lineage Diff Viewer: Run A vs B (was hat sich geaendert, warum besser/schlechter). (partial: scripts/lineage_diff.py + overview diff)
   - B4.3 Provenance Chain: Hashes von Quelle -> Unit -> Train (Basis, nicht crypto; audit-ready).
     (partial: dataset_version.json + training report hash/args)
   - B4.4 Audit Bundle: Quality/Coverage/Eval pro Run als Report-Paket.
     (partial: training_report.json + training_eval script + audit_bundle)
+  - B4.5 CLI/Batch-Curation normalisieren wiederholte `--pipeline-train-arg`/`--train-arg`-Tokens zu `--train-arg=...`, damit Training Flags mit `--` zuverlässig durchkommen (done).
+  - B4.6 Dataset Explorer zeigt jetzt Dataset-Diff-Statistiken (added/removed/unchanged/limited + previous_run_id), was die Lineage-Bridge zur vorherigen Version schließt (done).
+  - B4.7 Lineage-ID-Generator ausgelagert nach `chappie_core.lineage.compute_lineage_id` und mit `tests/test_lineage.py` abgesichert; die von `workflows/data_curation_pipeline._write_dataset_version` verwendete Hash-Funktion ist damit wiederholbar und prüfbar (done).
+  - B4.8 Dataset Versions Index (`storage/dataset_versions.jsonl`) und `scripts/dataset_index.py` ermöglichen schnelle Audits der Lineage-Historie, ohne jeden Workspace zu öffnen (done).
+  - B4.6 Dataset Explorer zeigt jetzt Dataset-Diff-Statistiken (added/removed/unchanged/limited + previous_run_id), was die Lineage-Bridge zur vorherigen Version schließt (done).
 - B5 Run Templates: One-click Presets fuer klare Use-Cases (Support/Training/Audit).
   (partial: pipeline presets + train-curriculum/train-unsloth + template packager/validator + preset preview)
 
@@ -148,6 +153,7 @@
   - Module Builder (UI + CLI) zum Bauen/Testen/Signieren/Deployen von Modulen.
   - Capability Store fuer signierte Module + Policy-Packs.
   - Capability Packs: vordefinierte Safety-Bundles (Legal/Medical/Education).
+- Plan file: `plans/phase_c.md` sketches the Plugin/Capability, Hybrid, and Deploy Assistant tasks so Phase C work has the same folder-level tracking as Phase B.
 - C2 Hybrid-Layer (deterministisch + LLM, gated + GPU-aware).
   - Adaptive Data-Tuning: Qualitaet/Coverage/Diversity statt nur Speed.
   - Delta-Training Engine: nur auf Daten-Deltas trainieren + Drift-Reports.

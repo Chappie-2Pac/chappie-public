@@ -192,6 +192,14 @@ def main() -> None:
         max_bytes=max(0, int(args.max_bytes)),
         include_large=bool(args.include_large),
     )
+    dataset_version_path = workspace / "dataset_version.json"
+    dataset_version = _read_summary(dataset_version_path)
+    dataset_info = None
+    if dataset_version_path.exists():
+        dataset_info = {
+            "path": str(dataset_version_path),
+            "lineage_id": dataset_version.get("lineage_id") if dataset_version else None,
+        }
     manifest = {
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "run_id": args.run_id,
@@ -199,6 +207,11 @@ def main() -> None:
         "output_dir": str(output_dir),
         "copied": copied,
         "skipped": skipped,
+        "dataset_version": dataset_info,
+        "quality_gate": summary.get("quality_gate") if summary else None,
+        "coverage": summary.get("coverage") if summary else None,
+        "evaluation": summary.get("evaluation") if summary else None,
+        "dataset_lineage": summary.get("dataset_lineage") if summary else None,
     }
     manifest_path = output_dir / "bundle_manifest.json"
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=True, indent=2), encoding="utf-8")

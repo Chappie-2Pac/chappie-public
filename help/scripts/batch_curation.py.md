@@ -11,6 +11,7 @@ Wie benutzen:
 
 Wichtig:
 - Achtung: loescht Quellen standardmaessig. Nutze --keep-source/--keep-staged, wenn du testen willst.
+- `--train-arg` (repeatable) nimmt Options-Strings entgegen; die Parser-Vorverarbeitung kombiniert `--train-arg --seed=42` intern zu `--train-arg=--seed=42`, damit `argparse` keine Argument-fehlermeldung ausgibt.
 
 
 Anhang:

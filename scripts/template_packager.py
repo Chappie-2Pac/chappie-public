@@ -12,7 +12,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from chappie_core.pipeline_builder import PIPELINE_TEMPLATES, PipelineTemplate
+from chappie_core.pipeline_builder import (
+    PIPELINE_TEMPLATES,
+    PipelineBuilder,
+    PipelineTemplate,
+)
 from chappie_core.settings_store import (
     PIPELINE_DEFAULTS,
     SETTINGS_PATH,
@@ -88,7 +92,30 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def _serialize_template(template: PipelineTemplate) -> Dict[str, Any]:
+def _template_preview(template: PipelineTemplate, builder: PipelineBuilder) -> Dict[str, object]:
+    request = template.default_request or template.title or template.key
+    proposal = builder.build(
+        request,
+        template=template.key,
+        sources=template.default_sources,
+        search_terms=template.default_search_terms,
+    )
+    plan = proposal.recommended
+    steps: List[str] = []
+    for idx, token in enumerate(plan.args):
+        if token == "--pipeline-step" and idx + 1 < len(plan.args):
+            steps.append(plan.args[idx + 1])
+    return {
+        "command": plan.cli_command(),
+        "args": plan.args,
+        "steps": steps,
+        "features": plan.features,
+        "reasons": plan.reasons,
+        "warnings": plan.warnings,
+    }
+
+
+def _serialize_template(template: PipelineTemplate, builder: PipelineBuilder) -> Dict[str, Any]:
     return {
         "key": template.key,
         "title": template.title,
@@ -100,6 +127,7 @@ def _serialize_template(template: PipelineTemplate) -> Dict[str, Any]:
         "feature_overrides": dict(template.feature_overrides),
         "step_overrides": list(template.step_overrides),
         "extra_args": list(template.extra_args),
+        "preview": _template_preview(template, builder),
     }
 
 
@@ -196,6 +224,7 @@ def main() -> int:
     args = parse_args()
     settings_path = Path(args.settings)
     settings = load_settings(settings_path)
+    builder = PipelineBuilder(settings=settings if isinstance(settings, dict) else {})
 
     presets = get_pipeline_presets(settings)
     preset_names = _parse_preset_list(args.preset)
@@ -228,7 +257,7 @@ def main() -> int:
         if not args.no_defaults:
             bundle["defaults"] = get_pipeline_defaults(settings, preset=[])
         if not args.no_templates:
-            bundle["templates"] = [_serialize_template(item) for item in PIPELINE_TEMPLATES]
+            bundle["templates"] = [_serialize_template(item, builder) for item in PIPELINE_TEMPLATES]
 
         payload = json.dumps(bundle, ensure_ascii=True, indent=2)
         if args.output:

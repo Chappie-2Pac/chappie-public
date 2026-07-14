@@ -1,37 +1,29 @@
-# Phase C (Post-Beta) - Plan by Folder
+# Phase C (Post-Beta) — Early Roadmap Notes
 
-## chappie_core/
-- Plugin system: module registry, capability manifests, signature validation.
-- Hybrid layer gating (deterministic + LLM) with policy hooks.
-- Experiment manager + A/B/C evaluation orchestration.
-- Dataset mix optimizer inputs + skill-gap map metadata.
+## C1 Plugin-System & Capability Store
+- Goal: Make new features modular by letting teams build, test, sign, and publish Capabilities (plugins) that Chappie can discover and enforce via Access Guard.
+- Tasks:
+  1. Define a `scripts/module_builder.py` CLI that scaffolds a capability bundle + manifest (name, version, policy requirements, entry points).
+  2. Build a signed package format (`storage/capabilities/<name>/<version>`) with metadata and integrity hashes; integrate with `chappie_core/integrity`.
+  3. Create a `capability_store` registry + CLI (`scripts/capability_store.py`?) that lists available modules, enforces policy tokens, and interacts with Access Guard for revocation.
+  4. Update interfaces (CLI, hub) to show capability catalog + install/enable toggles per mission.
 
-## workflows/
-- Delta-training pipeline steps + drift reports.
-- Time-travel replay hooks (deterministic re-run with identical seeds).
-- Synthetic data lab gating (policy tokens only).
+## C2 Hybrid Layer & Adaptive Data Tuning
+- Goal: Layer deterministic pipeline logic with LLM reasoning + adaptive tuning (priority weighting, delta training) for more intelligent curriculum flows.
+- Tasks:
+  1. Expand `workflows/` to expose `AdaptiveDataTuner` that tracks coverage/diversity metrics and suggests sampling/quality thresholds.
+  2. Integrate the `MemoryManager` (STM/MTM/LTM) + RKC so that reasoning steps can inform data selections (e.g., focus on undertrained knowledge gaps).
+  3. Sketch the `Time-Travel Debugger` + `Capability Firewall` instrumentation for Phase C compliance planning (logs, seeds, replay).
+  4. Document the hybrid architecture in `CHAPPIE_LOGIC.md` + `CHAPPIE_PROJEKT_DOKUMENTATION.md` with sequence diagrams.
 
-## interfaces/
-- Module builder UI (create/test/sign modules).
-- Experiment dashboard (A/B results, regressions).
-- Skill-gap map view (model strengths/weaknesses).
+## C3 Deploy Assistant & Edge Swarm
+- Goal: Provide multi-device orchestration, Jetson-first presets, and deterministic multi-node coordination (Elastic Pipeline + Edge Swarm).
+- Tasks:
+  1. Update `scripts/run_chappie_tmux.py`/hub client to expose Jetson/Edge health + GPU stats in the sidebar (building on Phase B sidebar work).
+  2. Prototype the `Swarm Orchestrator` scheduler (perhaps `workflows/swarm_scheduler.py`) to queue steps across GPUs/nodes with capability tokens, failover, and auditing.
+  3. Track resource budgeting for Jetson deployments (CPU/GPU/RT). Link Jetson voice I/O (planned Phase A) with the orchestrator for remote control.
+  4. Document the entire deploy stack in `CHAPPIE_PROJEKT_DOKUMENTATION.md` and align README/manifest to highlight the Jetson-first story.
 
-## memory/
-- Memory budgets + decay policy.
-- Contradiction graph + evidence scoring.
-
-## reasoning/
-- Step-aware retrieval + focus manager.
-- Metacognition layer (confidence + evidence + unknowns).
-
-## scripts/
-- Deterministic test harness + replay runner.
-- Synthetic data lab runner (gated) + audit reports.
-
-## storage/
-- Experiment artifacts (runs, diffs, metrics).
-- Module signatures + capability packs.
-
-## tests/
-- Deterministic replay tests.
-- Plugin signature verification tests.
+## Tracking / Testing
+- Extend `plans/phase_b.md` style notes with Phase C tasks as we complete them so no detail gets lost.
+- Use the new dataset index & lineage hooks as foundations for the compliance/Trust stories in Phase C.

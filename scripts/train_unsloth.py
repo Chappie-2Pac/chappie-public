@@ -16,6 +16,9 @@ import sys
 from pathlib import Path
 from typing import Set
 
+if "UNSLOTH_IS_PRESENT" not in os.environ:
+    os.environ["UNSLOTH_IS_PRESENT"] = "1"
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Train a model with Unsloth")
@@ -479,6 +482,11 @@ def main() -> None:
 
     model_id = args.model_id
     model_path = Path(model_id).expanduser()
+    if not model_path.is_absolute():
+        repo_root = Path(__file__).resolve().parent.parent
+        candidate = (repo_root / model_path).resolve()
+        if candidate.exists():
+            model_path = candidate
     if model_path.exists():
         model_id = str(model_path)
     elif not args.allow_download:
@@ -612,7 +620,7 @@ def main() -> None:
     decision_dropped = 0
     if "decision" in dataset.column_names:
         before = len(dataset)
-        dataset = dataset.filter(lambda x: x.get("decision", "keep") == "keep")
+        dataset = dataset.filter(lambda x: (x.get("decision") or "keep") == "keep")
         decision_dropped = before - len(dataset)
 
     if args.curriculum_mode in {"difficulty", "topic-difficulty"} and "difficulty" not in dataset.column_names:

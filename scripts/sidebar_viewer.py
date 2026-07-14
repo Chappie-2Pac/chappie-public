@@ -84,6 +84,21 @@ def parse_args() -> argparse.Namespace:
         help="Disable local lava animation",
     )
     parser.add_argument(
+        "--no-header",
+        action="store_true",
+        help="Disable the header line",
+    )
+    parser.add_argument(
+        "--title",
+        help="Override header title (still shows timestamp unless --no-header)",
+    )
+    parser.add_argument(
+        "--max-lines",
+        type=int,
+        default=0,
+        help="Limit output to N lines (0 = no limit)",
+    )
+    parser.add_argument(
         "--gui",
         action="store_true",
         help="Render in a Tkinter window instead of the terminal",
@@ -138,6 +153,27 @@ def _apply_lava(lines: List[str], frame_index: int) -> List[str]:
     return result
 
 
+def _build_render_lines(
+    lines: List[str],
+    timestamp: str,
+    *,
+    header: bool,
+    title: str | None,
+    max_lines: int,
+) -> List[str]:
+    if header:
+        header_title = title if title else "Chappie Sidebar"
+        render_lines = [f"{header_title} (updated {timestamp})"]
+        if lines:
+            render_lines.append("")
+            render_lines.extend(lines)
+    else:
+        render_lines = list(lines)
+    if max_lines and max_lines > 0:
+        render_lines = render_lines[:max_lines]
+    return render_lines
+
+
 def _render(lines: List[str], width: int, *, border: bool) -> str:
     if width <= 0:
         width = shutil.get_terminal_size(fallback=(50, 24)).columns
@@ -169,15 +205,29 @@ def _render_lines(lines: List[str], width: int, *, border: bool) -> List[str]:
 
 
 def _run_terminal(
-    *, state_path: Path, interval: float, width: int, border: bool, no_lava: bool
+    *,
+    state_path: Path,
+    interval: float,
+    width: int,
+    border: bool,
+    no_lava: bool,
+    no_header: bool,
+    title: str | None,
+    max_lines: int,
 ) -> int:
     frame_index = 0
     while True:
         lines, timestamp = _read_state(state_path)
         if not no_lava:
             lines = _apply_lava(lines, frame_index)
-        header = f"Chappie Sidebar (updated {timestamp})"
-        rendered = _render([header, ""] + lines, width, border=border)
+        render_lines = _build_render_lines(
+            lines,
+            timestamp,
+            header=not no_header,
+            title=title,
+            max_lines=max_lines,
+        )
+        rendered = _render(render_lines, width, border=border)
         sys.stdout.write(ANSI_CLEAR)
         sys.stdout.write(rendered)
         sys.stdout.write("\n")
@@ -187,7 +237,15 @@ def _run_terminal(
 
 
 def _run_gui(
-    *, state_path: Path, interval: float, width: int, border: bool, no_lava: bool
+    *,
+    state_path: Path,
+    interval: float,
+    width: int,
+    border: bool,
+    no_lava: bool,
+    no_header: bool,
+    title: str | None,
+    max_lines: int,
 ) -> int:
     try:
         import tkinter as tk
@@ -203,17 +261,19 @@ def _run_gui(
     root.configure(bg="#f7f2e9")
 
     header_var = tk.StringVar(value="Chappie Sidebar")
-    header = tk.Label(
-        root,
-        textvariable=header_var,
-        bg="#f7f2e9",
-        fg="#1f7a3b",
-        font=("TkDefaultFont", 11, "bold"),
-        anchor="w",
-        padx=10,
-        pady=6,
-    )
-    header.pack(fill="x")
+    header = None
+    if not no_header:
+        header = tk.Label(
+            root,
+            textvariable=header_var,
+            bg="#f7f2e9",
+            fg="#1f7a3b",
+            font=("TkDefaultFont", 11, "bold"),
+            anchor="w",
+            padx=10,
+            pady=6,
+        )
+        header.pack(fill="x")
 
     text_font = tkfont.nametofont("TkFixedFont")
     render_width = width if width > 0 else 52
@@ -240,8 +300,17 @@ def _run_gui(
         if not no_lava:
             lines = _apply_lava(lines, frame_index)
         frame_index += 1
-        header_var.set(f"Chappie Sidebar | Updated {timestamp}")
-        rendered_lines = _render_lines(lines, render_width, border=border)
+        render_lines = _build_render_lines(
+            lines,
+            timestamp,
+            header=not no_header,
+            title=title,
+            max_lines=max_lines,
+        )
+        if not no_header:
+            header_title = title if title else "Chappie Sidebar"
+            header_var.set(f"{header_title} (updated {timestamp})")
+        rendered_lines = _render_lines(render_lines, render_width, border=border)
         text.configure(state="normal")
         text.delete("1.0", "end")
         text.insert("1.0", "\n".join(rendered_lines))
@@ -271,6 +340,9 @@ def main() -> int:
             width=args.width,
             border=not args.no_border,
             no_lava=args.no_lava,
+            no_header=args.no_header,
+            title=args.title,
+            max_lines=args.max_lines,
         )
     return _run_terminal(
         state_path=state_path,
@@ -278,6 +350,9 @@ def main() -> int:
         width=args.width,
         border=not args.no_border,
         no_lava=args.no_lava,
+        no_header=args.no_header,
+        title=args.title,
+        max_lines=args.max_lines,
     )
 
 

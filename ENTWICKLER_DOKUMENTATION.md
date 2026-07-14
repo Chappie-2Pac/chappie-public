@@ -223,14 +223,18 @@ Dataset-Manifest:
 - `dataset_manifest.json` im Workspace, inkl. Hashes (Limit via `--pipeline-manifest-hash-limit`)
 - `pipeline_quality_report.json` (Coverage + fehlende/geskipte Quellen pro Step)
 
-Dataset-Versionierung:
+- Dataset-Versionierung:
 - `dataset_version.json` pro Run, inkl. Lineage und Diff zur vorherigen Version.
+- Die `lineage_id` wird von `chappie_core.lineage.compute_lineage_id` erzeugt, einem deterministischen SHA256-Hash, der JSON-Key-Umsortierungen unberuecksichtigt (`tests/test_lineage.py` prueft das).
+- `storage/dataset_versions.jsonl` dient als schneller Index mit `run_id`, `lineage_id`, Hash, Groesse und Pfad, damit Auditoren die Lineage-Historie ohne kompletten Workspace-Zugriff überblicken koennen.
+- Die `lineage_id` stammt aus `chappie_core.lineage.compute_lineage_id`, einem deterministischen SHA-256-Hash über die Basisdaten, der sogar dann stabil bleibt, wenn JSON-Schlüssel anders sortiert sind (`tests/test_lineage.py` prüft das).
 
-Model-Registry:
+- Model-Registry:
 - `storage/models/registry.json` wird beim `train`-Schritt mit Metadaten und
-  Report-Referenzen erweitert.
+-  Report-Referenzen erweitert.
 - `python scripts/run_chappie.py --mode model-registry` zeigt Eintraege.
 - Filter: `--registry-limit`, `--registry-run-id`, `--registry-model-id`, `--registry-nonzero`, `--registry-path`.
+- Wichtig: Jedes Training registriert neben `model_id`/`output_dir` auch `dataset_version` und `lineage_id`, die auf `storage/pipelines/<run_id>/dataset_version.json` zeigen. Die neue `storage/run_model_index.jsonl` kombiniert Run → Dataset-Version → Model/Engine → Report, und `scripts/run_model_index.py` kann diese Verknüpfung schnell darstellen.
 
 Evaluation:
 - `eval_report.json` via `--pipeline-evaluate` fuer Statistik/Sprachenverteilung.
@@ -253,7 +257,7 @@ Stub-Training:
 
 Chat Log Units:
 - `scripts/chatlog_to_units.py` erzeugt training-ready JSONL aus Chat-Logs.
-- `scripts/run_units_pipeline.py` startet Quality/Eval/Train ab `training_ready_units.jsonl`.
+- CLI und `batch_curation.py` normalisieren doppelte `--pipeline-train-arg`/`--train-arg`-Token jetzt zu `--pipeline-train-arg=...`, damit jede Zeichenkette (auch solche die mit `--` anfangen) sauber in die Unsloth-/Transformers-Adapter wandert und `argparse` keine `expected one argument`-Fehler wirft.
 
 Diagnostics:
 - `--mode memory-stats` und `--mode artifacts` in `scripts/run_chappie.py`

@@ -16,6 +16,8 @@ Default behavior:
 
 from __future__ import annotations
 
+import unsloth
+import torch
 import argparse
 import json
 import os
@@ -24,7 +26,8 @@ import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Iterable, List, Optional, Tuple
+from typing import Iterable, List, Optional, Sequence, Tuple
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -67,7 +70,39 @@ DEFAULT_DENY = [
 ]
 
 
-def parse_args() -> argparse.Namespace:
+def _normalize_append_option(argv: Sequence[str], option: str) -> List[str]:
+    normalized: List[str] = []
+    i = 0
+    option_eq = f"{option}="
+    while i < len(argv):
+        token = argv[i]
+        if token == option and i + 1 < len(argv):
+            value = argv[i + 1]
+            normalized.append(f"{option_eq}{value}")
+            i += 2
+            continue
+        normalized.append(token)
+        i += 1
+    return normalized
+
+
+def _validate_train_model_id(model_id: Optional[str]) -> None:
+    if not model_id:
+        return
+    candidate = Path(model_id).expanduser()
+    prefixes = ("/", "./", "../", "storage/", "models/")
+    if candidate.exists():
+        return
+    if any(model_id.startswith(prefix) for prefix in prefixes):
+        raise SystemExit(
+            f"Training model id points to {candidate}. File not found; "
+            "provide an existing model path or use a Hugging Face id."
+        )
+
+
+def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
+    normalized_argv = list(argv or sys.argv)
+    normalized_argv = _normalize_append_option(normalized_argv, "--train-arg")
     parser = argparse.ArgumentParser(description="Batch-curate downloads and run pipeline")
     parser.add_argument(
         "--source",
@@ -429,7 +464,7 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Allow training scripts to download models",
     )
-    return parser.parse_args()
+    return parser.parse_args(normalized_argv[1:])
 
 def _load_manifest_stats(inbox_dir: Path) -> Tuple[int, int]:
     manifest_path = inbox_dir / "inbox_manifest.json"
@@ -1050,6 +1085,7 @@ def _run_pipeline(
     else:
         cmd.append("--pipeline-no-curriculum")
     if train_model_id:
+        _validate_train_model_id(train_model_id)
         cmd.extend(["--pipeline-train-model-id", train_model_id])
     if train_output_dir:
         cmd.extend(["--pipeline-train-output-dir", train_output_dir])

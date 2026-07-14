@@ -393,12 +393,18 @@ Optional (echtes Training mit Unsloth):
 ```
 python scripts/batch_curation.py --source ~/Downloads --mode move --train-real --train-model-id mistralai/Mistral-7B-Instruct-v0.3
 ```
+Wenn du einen lokalen Modelpfad angibst (`--train-model-id storage/models/...` oder `/home/...`), prüft Chappie jetzt vor dem Start, ob der Ordner tatsächlich existiert und bricht sauber mit einer Hinweismeldung ab, falls nicht.
 Optional kann man vorab Teaching-Units bauen:
 ```
 python scripts/build_teaching_units.py --source assistants/chappie_trainer --output storage/teaching_units.jsonl
 ```
+Die Default-Pipeline nutzt das `accuracy-max,train-unsloth,train-curriculum`-Preset aus `storage/settings.json`, was Quality, Curriculum und Unsloth-Training gleichzeitig aktiviert.
+Training-Argumente gibst du mit `--pipeline-train-arg` ein (wiederholbar). Chappie fasst Paare wie `--pipeline-train-arg --seed=42` intern zu `--pipeline-train-arg=--seed=42` zusammen, damit `argparse` nicht über das `--` stolpert. `--pipeline-train-allow-download` gibt dem Training die Erlaubnis, Modelle zu laden.
+
 Pipeline schreibt pro Quelle eigene Teaching-Units-Dateien nach `storage/pipelines/<run_id>/teaching_units_by_source/`
 und einen Vollstaendigkeits-Report (`teaching_units_completeness.json`).
+Zusaetzlich wird jede Run-Zusammenfassung in `storage/dataset_versions.jsonl` eingetragen, damit man schnell `run_id`, `lineage_id`, SHA256 und Dateigroessen vergleichen kann, ohne jede Pipeline einzeln zu oeffnen; `python scripts/dataset_index.py --latest 5` zeigt die letzten Eintraege sofort.  
+Aehnlich dokumentiert `storage/run_model_index.jsonl` die Zuordnung Run→Dataset-Version→Model, und `python scripts/run_model_index.py --latest 5` gibt dazu sofort eine Uebersicht (Filter mit `--run-id`/`--model-id` moeglich).
 Zusaetzlich schreibt die Pipeline `pipeline_quality_report.json` (Coverage + fehlende/geskipte Quellen).
 Der Vollstaendigkeits-Report enthaelt die jeweilige JSONL-Datei je Quelle.
 Optional orchestriert Chappie externe Curations-Skripte in

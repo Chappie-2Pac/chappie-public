@@ -45,6 +45,12 @@ class LLMFrontSession:
         self.store_memory = bool(settings.get("llm_front_store_memory", True))
         self.history_limit = int(settings.get("llm_front_history_limit", 12) or 12)
         self.tool_max_calls = int(settings.get("llm_front_tool_max_calls", 2) or 2)
+        prompt = str(settings.get("llm_front_prompt") or "llm>").strip()
+        if not prompt:
+            prompt = "llm>"
+        if not prompt.endswith(" "):
+            prompt = f"{prompt} "
+        self.prompt = prompt
         self.thinking_mode = resolve_reasoning_mode(settings, "llm_front")
         self.max_thinking_tokens = resolve_reasoning_max_tokens(settings, self.thinking_mode)
         self.history: list[dict] = []
@@ -65,7 +71,7 @@ class LLMFrontSession:
         try:
             while True:
                 try:
-                    prompt = input("llm> ").strip()
+                    prompt = input(self.prompt).strip()
                 except EOFError:
                     return "quit"
                 if not prompt:

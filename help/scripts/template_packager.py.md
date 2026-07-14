@@ -15,9 +15,10 @@ Wie benutzen:
 - Templates auslassen (nur Presets): `--no-templates`.
 - Strikter Modus (`--strict`) sorgt dafür, dass auch Warnungen als Fehler gezählt werden.
 
-Wichtig:
-- Validiert Typen, Listen (z.B. `train_args`) und Enum-Werte (z.B. `transcribe_quality_preset`).
-- Das Bundle enthält `generated_at`, `pipeline_preset_default`, `presets` und (wenn aktiv) Defaults/Templates.
+- Wichtig:
+  - Validiert Typen, Listen (z.B. `train_args`) und Enum-Werte (z.B. `transcribe_quality_preset`).
+  - Das Bundle enthält `generated_at`, `pipeline_preset_default`, `presets` und (wenn aktiv) Defaults/Templates.
+  - Jede Template-Dokumentation enthält ein `preview`-Objekt (`command`, `args`, `steps`, `features`, `reasons`, `warnings`), damit du siehst, welche `scripts/run_chappie.py`-Flags und Schritte der Builder angibt.
 - Hilft bei Code-Reviews oder wenn Presets für andere Installationen exportiert werden sollen.
 
 Anhang:
