@@ -18,9 +18,16 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 
+try:
+    from semantic_chunker import semantic_chunks
+except ImportError:  # pragma: no cover - direct/package import compatibility
+    from .semantic_chunker import semantic_chunks
+
 # PDF extraction heuristics.
 PDF_BAD_CHAR_RATIO = 0.003
 PDF_BAD_CHAR_MIN = 3
+KNOWN_WATERMARK_RE = re.compile(r"(?:enrichmentors|growing through excellence)", re.I)
+PAGE_NUMBER_RE = re.compile(r"^\s*(?:page\s+)?\d+(?:\s*/\s*\d+)?\s*$", re.I)
 
 # =========================
 # EXTRACTORS
@@ -148,6 +155,67 @@ def _pdf_text_suspicious(text: str) -> Optional[dict]:
         stats["reason"] = "bad_chars"
         return stats
     return None
+
+
+def normalize_extracted_text(text: str) -> tuple[str, dict]:
+    """Apply only conservative, deterministic PDF/OCR text cleanup.
+
+    The returned diagnostics are intentionally explicit: callers can audit what
+    was detected and what, if anything, was removed.
+    """
+    diagnostics = {
+        "formfeeds": text.count("\f"),
+        "watermark_lines_removed": 0,
+        "page_number_lines_removed": 0,
+        "header_footer_lines_removed": 0,
+        "ocr_replacement_chars": text.count("\ufffd"),
+        "control_chars": sum(1 for char in text if ord(char) < 32 and char not in "\n\r\t\f"),
+        "soft_linebreaks_joined": 0,
+        "table_fragment_lines": 0,
+        "list_fragment_lines": 0,
+    }
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    pages = normalized.split("\f")
+    boundary_counts: dict[str, int] = {}
+    for page in pages:
+        lines = [line.strip() for line in page.splitlines() if line.strip()]
+        for line in set(lines[:2] + lines[-2:]):
+            boundary_counts[line] = boundary_counts.get(line, 0) + 1
+    known_line_counts: dict[str, int] = {}
+    for line in normalized.splitlines():
+        stripped = line.strip()
+        if stripped and KNOWN_WATERMARK_RE.search(stripped):
+            known_line_counts[stripped] = known_line_counts.get(stripped, 0) + 1
+    repeated_boundary = {
+        line for line, count in boundary_counts.items() if count >= 2 and len(line) <= 160
+    }
+    kept_lines: list[str] = []
+    for line in normalized.splitlines():
+        stripped = line.strip()
+        is_repeated_watermark = bool(
+            stripped and KNOWN_WATERMARK_RE.search(stripped) and known_line_counts.get(stripped, 0) >= 2
+        )
+        if stripped and (is_repeated_watermark or PAGE_NUMBER_RE.fullmatch(stripped)):
+            if is_repeated_watermark:
+                diagnostics["watermark_lines_removed"] += 1
+            else:
+                diagnostics["page_number_lines_removed"] += 1
+            continue
+        if stripped and stripped in repeated_boundary and not stripped.endswith((".", ":", ";", "?", "!")):
+            diagnostics["header_footer_lines_removed"] += 1
+            continue
+        if stripped.startswith(("- ", "* ", "+ ")) or re.match(r"^\d+[.)]\s+", stripped):
+            diagnostics["list_fragment_lines"] += 1
+        if len(re.split(r"\s{2,}", stripped)) >= 2:
+            diagnostics["table_fragment_lines"] += 1
+        kept_lines.append(line)
+    normalized = "\n".join(kept_lines).replace("\f", "\n\n")
+    before = normalized
+    normalized = re.sub(r"(?<![.!?:;])\n(?=[a-zäöüß])", " ", normalized)
+    diagnostics["soft_linebreaks_joined"] = max(0, before.count("\n") - normalized.count("\n"))
+    normalized = re.sub(r"\n{3,}", "\n\n", normalized).strip()
+    diagnostics["changed"] = normalized != text.strip()
+    return normalized, diagnostics
 
 
 def extract_pdf(path: Path, *, ocr_language: str = "") -> tuple[Optional[str], str, list[dict]]:
@@ -400,13 +468,25 @@ def extract_one(item: dict, max_chars: int, *, ocr_language: str) -> tuple[Optio
         if not text:
             return None, reports
 
-        text = text.strip()
+        raw_extracted_text = text
+        raw_extracted_sha256 = hashlib.sha256(raw_extracted_text.encode("utf-8")).hexdigest()
+        text, normalization_report = normalize_extracted_text(raw_extracted_text)
+        if not text:
+            return None, reports
 
+        source_bytes = path.read_bytes()
+        source_sha256 = hashlib.sha256(source_bytes).hexdigest()
         payload = {
             "name": item.get("name"),
             "path": str(path),
+            "source_path": str(path),
+            "source_file": path.name,
+            "source_sha256": source_sha256,
             "type": ftype,
             "text": text,
+            "extraction_method": method or f"{ftype}_local",
+            "raw_extracted_sha256": raw_extracted_sha256,
+            "normalization_report": normalization_report,
         }
         if ftype == "pdf" and method:
             payload["extraction_method"] = method
@@ -445,27 +525,7 @@ def _safe_output_name(value: str) -> str:
 
 
 def _split_text(text: str, max_chars: int) -> list[str]:
-    if max_chars <= 0 or len(text) <= max_chars:
-        return [text]
-    chunks: list[str] = []
-    cursor = 0
-    length = len(text)
-    while cursor < length:
-        end = min(cursor + max_chars, length)
-        if end < length:
-            window_start = max(cursor, end - 200)
-            cut = text.rfind("\n", window_start, end)
-            if cut == -1:
-                cut = text.rfind(" ", window_start, end)
-            if cut > cursor:
-                end = cut
-        chunk = text[cursor:end].strip()
-        if chunk:
-            chunks.append(chunk)
-        cursor = end
-        while cursor < length and text[cursor].isspace():
-            cursor += 1
-    return chunks or [text]
+    return [chunk["text"].strip() for chunk in semantic_chunks(text, max_chars) if chunk["text"].strip()] or [text]
 
 
 def parse_args() -> argparse.Namespace:
@@ -560,7 +620,7 @@ def main() -> None:
             text = result.get("text") or ""
             if not isinstance(text, str) or not text.strip():
                 continue
-            chunks = _split_text(text, args.max_chars)
+            chunks = [chunk for chunk in semantic_chunks(text, args.max_chars) if chunk["text"].strip()]
             total_chunks = len(chunks)
             source_key = result.get("path") or result.get("name") or "source"
             out_path = None
@@ -573,18 +633,26 @@ def main() -> None:
                 with out_path.open(mode, encoding="utf-8") as handle:
                     for index, chunk in enumerate(chunks, start=1):
                         payload = dict(result)
-                        payload["text"] = chunk
+                        payload["text"] = chunk["text"].strip()
                         payload["chunk_index"] = index
                         payload["chunk_count"] = total_chunks
+                        payload["chunk_total"] = total_chunks
+                        payload["char_start"] = chunk["char_start"]
+                        payload["char_end"] = chunk["char_end"]
+                        payload["repair_status"] = "extracted"
                         payload["source_path"] = str(source_key)
                         line = _json_dumps(payload)
                         handle.write(line + "\n")
             else:
                 for index, chunk in enumerate(chunks, start=1):
                     payload = dict(result)
-                    payload["text"] = chunk
+                    payload["text"] = chunk["text"].strip()
                     payload["chunk_index"] = index
                     payload["chunk_count"] = total_chunks
+                    payload["chunk_total"] = total_chunks
+                    payload["char_start"] = chunk["char_start"]
+                    payload["char_end"] = chunk["char_end"]
+                    payload["repair_status"] = "extracted"
                     payload["source_path"] = str(source_key)
                     line = _json_dumps(payload)
                     out_handle.write(line + "\n")

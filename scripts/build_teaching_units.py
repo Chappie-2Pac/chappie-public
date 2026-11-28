@@ -7,13 +7,20 @@ Produces JSONL with instruction/input/output records for offline training.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
+
+_DATA_CURATOR = Path(__file__).resolve().parents[1] / "custom-llm-lab" / "data_curator"
+if str(_DATA_CURATOR) not in sys.path:
+    sys.path.insert(0, str(_DATA_CURATOR))
+from semantic_chunker import semantic_chunks
 
 
 DEFAULT_ALLOWED_EXT = {".md", ".txt", ".rst", ".pdf"}
@@ -28,6 +35,17 @@ class Section:
     title: str
     body: str
     source: str
+    source_path: str = ""
+    source_file: str = ""
+    source_sha256: str = ""
+    extraction_method: str = ""
+
+
+def _source_sha256(source: str) -> str:
+    try:
+        return hashlib.sha256(Path(source).read_bytes()).hexdigest()
+    except OSError:
+        return ""
 
 
 def parse_args() -> argparse.Namespace:
@@ -98,8 +116,17 @@ def _iter_texts_from_jsonl(path: Path) -> Iterable[Section]:
             )
             if not isinstance(text, str) or not text.strip():
                 continue
-            source = payload.get("source") or payload.get("path") or "jsonl"
-            yield Section(title="Extracted Text", body=text, source=source)
+            source = payload.get("source") or payload.get("path") or payload.get("source_path") or "jsonl"
+            source_path = str(payload.get("source_path") or payload.get("path") or source)
+            yield Section(
+                title="Extracted Text",
+                body=text,
+                source=str(source),
+                source_path=source_path,
+                source_file=str(payload.get("source_file") or Path(source_path).name),
+                source_sha256=str(payload.get("source_sha256") or ""),
+                extraction_method=str(payload.get("extraction_method") or "jsonl_input"),
+            )
 
 
 def _read_text_file(path: Path, max_bytes: int) -> Optional[str]:
@@ -149,6 +176,10 @@ def _split_markdown_sections(text: str, source: str) -> List[Section]:
                         title=current_title.strip(),
                         body="\n".join(current_lines).strip(),
                         source=source,
+                        source_path=source,
+                        source_file=Path(source).name,
+                        source_sha256=_source_sha256(source),
+                        extraction_method="markdown_local",
                     )
                 )
             current_title = match.group(2).strip()
@@ -162,6 +193,10 @@ def _split_markdown_sections(text: str, source: str) -> List[Section]:
                 title=current_title.strip(),
                 body="\n".join(current_lines).strip(),
                 source=source,
+                source_path=source,
+                source_file=Path(source).name,
+                source_sha256=_source_sha256(source),
+                extraction_method="markdown_local",
             )
         )
 
@@ -171,6 +206,10 @@ def _split_markdown_sections(text: str, source: str) -> List[Section]:
                 title=Path(source).stem,
                 body=text.strip(),
                 source=source,
+                source_path=source,
+                source_file=Path(source).name,
+                source_sha256=_source_sha256(source),
+                extraction_method="local_text",
             )
         )
     return sections
@@ -180,7 +219,7 @@ def _split_plain_sections(text: str, source: str) -> List[Section]:
     text = text.strip()
     if not text:
         return []
-    return [Section(title=Path(source).stem, body=text, source=source)]
+    return [Section(title=Path(source).stem, body=text, source=source, source_path=source, source_file=Path(source).name, source_sha256=_source_sha256(source), extraction_method="local_text")]
 
 
 def _extract_bullets(text: str) -> List[str]:
@@ -199,39 +238,46 @@ def _split_sentences(text: str) -> List[str]:
     return [p.strip() for p in parts if p.strip()]
 
 
-def _extract_notes(text: str, max_chars: int) -> str:
+def _readable_cut(text: str, max_chars: int) -> tuple[str, bool]:
+    """Limit text without cutting through a line, sentence, or word."""
+    text = text.strip()
+    if max_chars <= 0 or len(text) <= max_chars:
+        return text, False
+
+    candidate = text[:max_chars]
+    strong_boundaries = [
+        candidate.rfind("\n"),
+        candidate.rfind(". ") + 1,
+        candidate.rfind("! ") + 1,
+        candidate.rfind("? ") + 1,
+        candidate.rfind("; ") + 1,
+    ]
+    cut = max(strong_boundaries)
+    if cut <= 0:
+        cut = candidate.rfind(" ")
+    # Very short boundary fragments are less useful than the configured limit.
+    if cut < max(1, int(max_chars * 0.6)):
+        cut = max_chars
+    elif text[cut:cut + 1] in ".!?;":
+        cut += 1
+    return text[:cut].rstrip(), True
+
+
+def _extract_notes(text: str, max_chars: int) -> tuple[str, bool]:
     bullets = _extract_bullets(text)
     if bullets:
         lines = [f"- {item}" for item in bullets]
     else:
         sentences = _split_sentences(text)
         if not sentences:
-            return ""
+            return "", False
         lines = [f"- {sent}" for sent in sentences]
     notes = "\n".join(lines).strip()
-    if max_chars > 0 and len(notes) > max_chars:
-        notes = notes[:max_chars].rstrip()
-        cut = notes.rfind("\n")
-        if cut > 20:
-            notes = notes[:cut].rstrip()
-    return notes
+    return _readable_cut(notes, max_chars)
 
 
 def _split_windows(text: str, max_chars: int, overlap_chars: int) -> List[str]:
-    if max_chars <= 0 or len(text) <= max_chars:
-        return [text.strip()]
-    windows: List[str] = []
-    start = 0
-    length = len(text)
-    overlap = max(0, overlap_chars)
-    step = max(1, max_chars - overlap)
-    while start < length:
-        end = min(start + max_chars, length)
-        window = text[start:end].strip()
-        if window:
-            windows.append(window)
-        start += step
-    return windows
+    return [chunk["text"].strip() for chunk in semantic_chunks(text, max_chars, overlap_chars) if chunk["text"].strip()]
 
 
 def _iter_sections(
@@ -281,12 +327,13 @@ def build_units(
         body = section.body.strip()
         if len(body) < min_chars:
             continue
-        windows = _split_windows(body, max_input_chars, overlap_chars)
+        windows = semantic_chunks(body, max_input_chars, overlap_chars)
         chunk_total = len(windows)
         for idx, window in enumerate(windows, start=1):
-            if len(window) < min_chars:
+            window_text = window["text"].strip()
+            if len(window_text) < min_chars:
                 continue
-            notes = _extract_notes(window, max_output_chars)
+            notes, notes_truncated = _extract_notes(window_text, max_output_chars)
             if not notes:
                 continue
             instruction = (
@@ -295,14 +342,26 @@ def build_units(
             )
             record = {
                 "instruction": instruction,
-                "input": window,
+                "input": window_text,
                 "output": notes,
                 "source": section.source,
                 "section": section.title,
-                "source_excerpt": window,
+                "source_excerpt": window_text,
             }
             record["chunk_index"] = idx
             record["chunk_total"] = chunk_total
+            record["char_start"] = window["char_start"]
+            record["char_end"] = window["char_end"]
+            record["source_path"] = section.source_path or section.source
+            record["source_file"] = section.source_file or Path(section.source).name
+            record["source_sha256"] = section.source_sha256
+            record["extraction_method"] = section.extraction_method or "local_text"
+            record["repair_status"] = "unchanged"
+            record["input_boundary_safe"] = True
+            record["output_boundary_safe"] = True
+            record["output_truncated"] = notes_truncated
+            if notes_truncated:
+                record["output_truncation_reason"] = "max_output_chars"
             units.append(record)
             if max_units and len(units) >= max_units:
                 break

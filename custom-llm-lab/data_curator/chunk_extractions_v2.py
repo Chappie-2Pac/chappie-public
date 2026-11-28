@@ -9,9 +9,15 @@ Filesystem-aware Chunking:
 
 import duckdb
 import json
+import hashlib
 import uuid
 from pathlib import Path
 from datetime import datetime, UTC
+
+try:
+    from semantic_chunker import semantic_chunks
+except ImportError:  # pragma: no cover
+    from .semantic_chunker import semantic_chunks
 
 DB_PATH = Path("data_curator.db")
 
@@ -23,28 +29,7 @@ CHUNK_OVERLAP = 200    # Zeichen
 
 
 def chunk_text(text: str):
-    chunks = []
-    start = 0
-    idx = 0
-
-    while start < len(text):
-        end = min(start + CHUNK_SIZE, len(text))
-        chunk = text[start:end]
-
-        if chunk.strip():
-            chunks.append(
-                {
-                    "chunk_index": idx,
-                    "char_start": start,
-                    "char_end": end,
-                    "text": chunk.strip(),
-                }
-            )
-
-        idx += 1
-        start += CHUNK_SIZE - CHUNK_OVERLAP
-
-    return chunks
+    return semantic_chunks(text, CHUNK_SIZE, CHUNK_OVERLAP)
 
 
 def ingest():
@@ -59,8 +44,12 @@ def ingest():
             extraction_id,
             file_id,
             extractor,
-            output_path
+            output_path,
+            f.filename,
+            f.path,
+            f.sha256
         FROM extractions
+        JOIN files f ON f.file_id = extractions.file_id
         WHERE status = 'success'
           AND output_path IS NOT NULL
         """
@@ -70,7 +59,7 @@ def ingest():
     skipped = 0
     batch = []
 
-    for extraction_id, file_id, extractor, output_path in rows:
+    for extraction_id, file_id, extractor, output_path, filename, source_path, source_sha256 in rows:
         path = Path(output_path)
 
         if not path.exists():
@@ -96,6 +85,13 @@ def ingest():
         chunks = chunk_text(text)
 
         for ch in chunks:
+            ch = dict(ch)
+            ch["source_extraction"] = str(extraction_id)
+            ch["source_path"] = str(source_path)
+            ch["source_file"] = filename
+            ch["source_sha256"] = source_sha256 or hashlib.sha256(path.read_bytes()).hexdigest()
+            ch["extraction_method"] = extractor or "unknown"
+            ch["repair_status"] = "unchanged"
             batch.append(
                 [
                     str(uuid.uuid4()),

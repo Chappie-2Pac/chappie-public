@@ -32,3 +32,68 @@ def test_build_teaching_units_from_markdown(tmp_path):
     assert payload["instruction"]
     assert payload["input"]
     assert payload["output"]
+
+
+def test_long_input_uses_readable_boundaries_and_preserves_chunk_metadata(tmp_path):
+    sample = tmp_path / "long.md"
+    sentences = [f"Sentence number {index} contains useful source facts." for index in range(30)]
+    sample.write_text("# Long section\n\n" + " ".join(sentences), encoding="utf-8")
+
+    output = tmp_path / "teaching_units.jsonl"
+    subprocess.run(
+        [
+            sys.executable,
+            str(Path("scripts") / "build_teaching_units.py"),
+            "--source",
+            str(sample),
+            "--output",
+            str(output),
+            "--min-chars",
+            "10",
+            "--max-input-chars",
+            "120",
+            "--overlap-chars",
+            "20",
+        ],
+        check=True,
+    )
+
+    records = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+    assert len(records) > 1
+    assert all(len(record["input"]) <= 120 for record in records)
+    assert all(record["input_boundary_safe"] for record in records)
+    assert all(record["chunk_total"] == len(records) for record in records)
+    assert all(record["source_path"] == str(sample) for record in records)
+    assert all(record["source_file"] == sample.name for record in records)
+    assert all(len(record["source_sha256"]) == 64 for record in records)
+    assert all(record["char_end"] > record["char_start"] for record in records)
+    assert all(not record["input"].endswith(("Sentence", "contains", "useful")) for record in records)
+
+
+def test_long_output_is_marked_when_safely_bounded(tmp_path):
+    sample = tmp_path / "notes.md"
+    bullets = "\n".join(f"- Important fact {index} is retained." for index in range(20))
+    sample.write_text("# Notes\n\n" + bullets, encoding="utf-8")
+
+    output = tmp_path / "teaching_units.jsonl"
+    subprocess.run(
+        [
+            sys.executable,
+            str(Path("scripts") / "build_teaching_units.py"),
+            "--source",
+            str(sample),
+            "--output",
+            str(output),
+            "--min-chars",
+            "10",
+            "--max-output-chars",
+            "80",
+        ],
+        check=True,
+    )
+
+    record = json.loads(output.read_text(encoding="utf-8").splitlines()[0])
+    assert len(record["output"]) <= 80
+    assert record["output_truncated"] is True
+    assert record["output_truncation_reason"] == "max_output_chars"
+    assert not record["output"].endswith(("Important", "fact", "is"))

@@ -122,3 +122,9 @@ Thumbs.db
 extracted_text.jsonl
 teaching_units.jsonl
 teaching_units_refined.jsonl
+
+# Local quality-loop runs and review packets
+work/
+custom-llm-lab/data_curator/*_audit.json
+custom-llm-lab/data_curator/*_comparison.json
+custom-llm-lab/data_curator/*-report.json

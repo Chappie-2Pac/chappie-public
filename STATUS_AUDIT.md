@@ -1,5 +1,40 @@
 # Status Audit (2026-01-04)
 
+## Recheck (2026-11-28)
+
+- `custom-llm-lab/data_curator/` wird als integrierter Chappie-Baustein behandelt:
+  Full-Mode-Kuratierung, Provenienz, Teaching Units, Qualitätsprüfung und
+  Vorbereitung für den Unsloth/QLoRA-Trainingspfad bleiben im selben Projekt.
+- Der lokale Qualitätsumbau wurde mit `129 passed` in `tests/` geprüft.
+- Syntaxprüfung und `git diff --check` sind für die geänderten Projektdateien
+  sauber; die kritischen Flake8-Regeln (`E9,F63,F7,F82`) sind für alle
+  geänderten und neuen Python-Dateien sauber.
+- Die optionale Projektgruppe `.[training]` dokumentiert die GPU-/Unsloth-
+  Abhängigkeiten, ohne die leichte Basisinstallation zu vergrößern.
+- Lokale Reports, Trainingsdaten, Runs, Caches und `work/` bleiben ignoriert
+  und werden nicht in den Quellcommit aufgenommen.
+
+## Recheck (2026-11-01)
+
+- Der live verwendete Transformers-Modellpfad in `storage/config.json` zeigte
+  noch auf `/home/christoph/...`; er verweist jetzt repo-relativ auf das lokal
+  vorhandene Mistral-7B-Modell. Config-Ladeprobe: `model_exists=True`.
+- `tesseract-ocr-deu` wurde als isolierte Systemabhängigkeit installiert; es
+  gab keine Paket-Upgrades oder Entfernungen.
+- `tesseract --list-langs` meldet jetzt `deu`, `eng`, `osd`; der konfigurierte
+  OCR-Default `deu+eng` ist damit vollständig.
+- `python3 scripts/diagnostics.py`: `STATUS: HEALTHY`; GPU ist die NVIDIA GTX
+  1660 Ti mit 6.0 GB.
+- `scripts/diagnostics.py`: `STATUS: HEALTHY`; die abschließende Suite meldet
+  `131 passed, 1 skipped`. Eine zwischenzeitliche isolierte Quality-Gate-
+  Interaktion war nicht reproduzierbar; `git diff --check` ist ebenfalls grün.
+- Offen bleiben nur optionale `llama_cpp`/`llama-cli`; `orjson`,
+  `faster-whisper`, Torch und Transformers sind in der Projektumgebung vorhanden.
+- Die projektinterne `.venv` war auf den historischen Pfad `/home/christoph/...`
+  verankert und hatte fehlende Interpreter-Links. Die drei fehlenden Links
+  wurden minimal auf `/usr/bin/python3.10` gesetzt; es wurden keine Pakete
+  überschrieben oder neu installiert. Venv-Diagnose und Suite sind danach grün.
+
 Scope:
 - final_plan.md status
 - Anmerkungen_des_Benutzers-erst-READ_ME.md-lesen.md status

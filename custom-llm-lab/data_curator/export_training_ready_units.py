@@ -11,20 +11,138 @@ B) decision = 'revise' AND quality >= 0.6 AND engineering_value >= 0.5
    AND NOT intro/outro/meta
 C) ALLE unit_type = 'curated'
 
-Maximale Textlänge: 2048 Zeichen
+Maximale Segmentlänge: 2048 Zeichen; lange Einheiten werden ohne Textverlust
+an lesbaren Grenzen segmentiert.
 """
 
 import duckdb
 import json
+import argparse
+import hashlib
+import re
+import sys
 from pathlib import Path
 
+_SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
+if str(_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS))
+from quality_gate import classify_text, find_near_duplicates  # noqa: E402
+from repair_source_chunks import clean_source  # noqa: E402
+
+try:
+    from semantic_chunker import semantic_chunks
+except ImportError:  # pragma: no cover
+    from .semantic_chunker import semantic_chunks
+
 DB_PATH = "data_curator.db"
-OUT_PATH = Path("training_ready_units.jsonl")
 MAX_CHARS = 2048
+STOPWORDS = {"and", "the", "with", "from", "that", "this", "der", "die", "das", "und", "für", "ein", "eine"}
+
+
+def _terms(text: str) -> set[str]:
+    return {
+        token.lower()
+        for token in re.findall(r"[\w][\w'-]{2,}", text)
+        if token.lower() not in STOPWORDS
+    }
+
+
+def _cross_language_source(unit_text: str, source_text: str) -> bool:
+    """Detect likely translation/transcription mismatch before lexical checks."""
+    unit_script, _, _ = classify_text(unit_text)
+    source_script, _, _ = classify_text(source_text)
+    non_latin_sources = {"arabic", "cyrillic", "greek", "mixed_scripts"}
+    return unit_script == "latin" and source_script in non_latin_sources
+
+
+def _transcription_noise(source_text: str) -> bool:
+    """Identify likely ASR text without treating it as missing evidence."""
+    lines = [line.strip() for line in source_text.splitlines() if line.strip()]
+    if len(lines) < 20:
+        return False
+    word_counts = [len(re.findall(r"\b\w+\b", line)) for line in lines]
+    short_ratio = sum(count <= 3 for count in word_counts) / len(word_counts)
+    median_words = sorted(word_counts)[len(word_counts) // 2]
+    return short_ratio >= 0.35 or median_words <= 4
+
+
+def split_readable(text: str, max_chars: int) -> list[str]:
+    return [chunk["text"].strip() for chunk in semantic_chunks(text, max_chars) if chunk["text"].strip()]
+
+
+def route_record(record: dict, *, max_chars: int = MAX_CHARS) -> tuple[str, list[str]]:
+    """Classify an export record without deleting or rewriting its source."""
+    flags: list[str] = []
+    text = record.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return "rejected", ["rejected_empty_or_invalid_text"]
+    required_provenance = ("source_path", "source_file", "source_sha256", "extraction_method")
+    flags.extend(f"review_missing_{field}" for field in required_provenance if not record.get(field))
+    status = str(record.get("repair_status") or "")
+    if status.startswith("review") or status.endswith("_review"):
+        flags.append("review_repair_status")
+    if len(text) > max_chars:
+        flags.append("review_boundary")
+    if "\ufffd" in text or any(ord(char) < 32 and char not in "\n\r\t" for char in text):
+        flags.append("review_encoding")
+    source_path = record.get("source_path")
+    if source_path and Path(str(source_path)).is_file():
+        source_text = Path(str(source_path)).read_text(encoding="utf-8", errors="replace")
+        if _cross_language_source(text, source_text):
+            flags.append("review_cross_language_source")
+        elif (
+            str(record.get("extraction_method") or "").lower()
+            in {"asr", "speech_transcription", "whisper", "transcription"}
+            or Path(str(source_path)).suffix.lower() in {".srt", ".vtt"}
+        ) and _transcription_noise(source_text):
+            flags.append("review_source_transcription_noise")
+        else:
+            unit_terms = _terms(text)
+            source_terms = _terms(source_text)
+            overlap = len(unit_terms & source_terms) / len(unit_terms) if unit_terms else 0.0
+            if overlap < 0.08:
+                flags.append("review_source_overlap")
+            if unit_terms and not (unit_terms & source_terms):
+                flags.append("review_unsubstantiated")
+        expected_hash = record.get("source_sha256")
+        if expected_hash:
+            actual_hash = hashlib.sha256(Path(str(source_path)).read_bytes()).hexdigest()
+            if actual_hash != expected_hash:
+                flags.append("review_source_hash")
+    return ("review" if flags else "accepted"), list(dict.fromkeys(flags))
+
+
+def repair_export_record(record: dict) -> dict:
+    """Remove only source-confirmed formfeed/watermark artifacts in a copy."""
+    source_path = record.get("source_path")
+    text = record.get("text")
+    if not isinstance(source_path, str) or not isinstance(text, str) or not Path(source_path).is_file():
+        return record
+    raw_source = Path(source_path).read_text(encoding="utf-8", errors="replace")
+    _, removed_lines = clean_source(raw_source)
+    repaired = text.replace("\f", "\n\n")
+    for line in removed_lines:
+        repaired = re.sub(rf"(?m)^\s*{re.escape(line)}\s*$\n?", "", repaired)
+    repaired = re.sub(r"\n{3,}", "\n\n", repaired).strip()
+    if repaired == text:
+        return record
+    result = dict(record)
+    result["text"] = repaired
+    result["repair_status"] = "source_artifacts_normalized"
+    result["repair_notes"] = {
+        "removed_watermark_lines": removed_lines,
+        "formfeeds_replaced": text.count("\f"),
+    }
+    return result
 
 
 def main():
-    con = duckdb.connect(DB_PATH)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--db", type=Path, default=DB_PATH)
+    parser.add_argument("--output-prefix", type=Path, default=Path("training_ready_units"))
+    parser.add_argument("--max-chars", type=int, default=MAX_CHARS)
+    args = parser.parse_args()
+    con = duckdb.connect(str(args.db), read_only=True)
 
     rows = con.execute(
         """
@@ -36,10 +154,15 @@ def main():
             r.decision,
             r.quality,
             r.engineering_value,
-            r.notes
+            r.notes,
+            f.path,
+            f.filename,
+            f.sha256
         FROM teaching_units u
         LEFT JOIN teaching_unit_reviews r
             ON u.unit_id = r.unit_id
+        LEFT JOIN files f
+            ON u.source_file = f.file_id
         WHERE
             (
                 r.decision = 'keep'
@@ -56,10 +179,20 @@ def main():
 
     print(f"[+] Selected {len(rows)} teaching units for export")
 
-    written = 0
+    buckets = {"accepted": [], "review": [], "rejected": []}
+    report = {
+        "schema": 2,
+        "input_db": str(args.db),
+        "input_db_sha256": hashlib.sha256(args.db.read_bytes()).hexdigest() if args.db.exists() else "",
+        "max_chars": args.max_chars,
+        "selected": len(rows),
+        "counts": {"accepted": 0, "review": 0, "rejected": 0},
+        "review_flags": {},
+        "rejection_reasons": {},
+        "original_output_preserved": True,
+    }
 
-    with OUT_PATH.open("w", encoding="utf-8") as f:
-        for (
+    for (
             unit_id,
             unit_type,
             topic,
@@ -68,6 +201,9 @@ def main():
             quality,
             engineering_value,
             notes,
+            db_source_path,
+            db_source_file,
+            db_source_sha256,
         ) in rows:
 
             # content kann JSON-String oder dict sein
@@ -75,44 +211,121 @@ def main():
                 try:
                     content_obj = json.loads(content)
                 except json.JSONDecodeError:
+                    buckets["rejected"].append({"id": str(unit_id), "quality_flags": ["rejected_invalid_json"]})
+                    report["counts"]["rejected"] += 1
+                    report["rejection_reasons"]["rejected_invalid_json"] = report["rejection_reasons"].get("rejected_invalid_json", 0) + 1
                     continue
             elif isinstance(content, dict):
                 content_obj = content
             else:
+                buckets["rejected"].append({"id": str(unit_id), "quality_flags": ["rejected_invalid_content"]})
+                report["counts"]["rejected"] += 1
+                report["rejection_reasons"]["rejected_invalid_content"] = report["rejection_reasons"].get("rejected_invalid_content", 0) + 1
                 continue
 
             text = content_obj.get("text", "")
-            if not text:
+            if not isinstance(text, str) or not text.strip():
+                buckets["rejected"].append({"id": str(unit_id), "quality_flags": ["rejected_empty_text"]})
+                report["counts"]["rejected"] += 1
+                report["rejection_reasons"]["rejected_empty_text"] = report["rejection_reasons"].get("rejected_empty_text", 0) + 1
                 continue
 
             text = text.strip()
-            if len(text) > MAX_CHARS:
-                text = text[:MAX_CHARS]
+            chunks = [chunk for chunk in semantic_chunks(text, args.max_chars) if chunk["text"].strip()]
+            source_obj = content_obj.get("source") if isinstance(content_obj.get("source"), dict) else {}
+            source_file = content_obj.get("source_file") or source_obj.get("file") or db_source_file
+            local_source = None
+            if source_file:
+                extracted_root = args.db.parent / "extracted_outputs"
+                source_name = Path(str(source_file))
+                candidates = [
+                    extracted_root / source_name.name,
+                    extracted_root / f"{source_name.stem}.txt",
+                    extracted_root / f"{source_name.stem}.md",
+                ]
+                local_source = next((candidate for candidate in candidates if candidate.is_file()), None)
+            source_path = content_obj.get("source_path") or source_obj.get("path")
+            # The DB may contain an obsolete path from another machine. Use a
+            # verified project-local extracted source instead of exposing or
+            # reading paths outside the project context.
+            if local_source and local_source.is_file():
+                source_path = str(local_source.resolve())
+                source_file = local_source.name
+            elif not source_path or not Path(str(source_path)).is_file():
+                source_path = None
+            source_sha256 = content_obj.get("source_sha256") or db_source_sha256
+            if local_source and local_source.is_file():
+                source_sha256 = hashlib.sha256(local_source.read_bytes()).hexdigest()
+            extraction_method = content_obj.get("extraction_method") or "jsonl_import"
+            for index, chunk in enumerate(chunks, start=1):
+                part = chunk["text"].strip()
+                record = {
+                    "id": str(unit_id) if len(chunks) == 1 else f"{unit_id}::segment-{index:03d}",
+                    "type": unit_type,
+                    "topic": topic,
+                    "difficulty": content_obj.get("difficulty"),
+                    "quality": quality,
+                    "engineering_value": engineering_value,
+                    "decision": decision,
+                    "text": part,
+                    "source": {
+                        "file": source_file,
+                        "path": source_path,
+                    },
+                    "tags": content_obj.get("tags", []),
+                    "source_path": source_path,
+                    "source_file": source_file,
+                    "source_sha256": source_sha256,
+                    "extraction_method": extraction_method,
+                    "char_start": chunk["char_start"],
+                    "char_end": chunk["char_end"],
+                    "chunk_index": index,
+                    "chunk_total": len(chunks),
+                    "repair_status": content_obj.get("repair_status") or "unchanged",
+                }
+                if len(chunks) > 1:
+                    record.update({"segment_of": str(unit_id), "segment_index": index, "segment_count": len(chunks), "repair_status": "segmented_without_loss"})
+                record = repair_export_record(record)
+                bucket, flags = route_record(record, max_chars=args.max_chars)
+                record["quality_status"] = bucket
+                record["quality_flags"] = flags
+                buckets[bucket].append(record)
+                report["counts"][bucket] += 1
+                target = report["review_flags"] if bucket == "review" else report["rejection_reasons"]
+                for flag in flags:
+                    target[flag] = target.get(flag, 0) + 1
 
-            record = {
-                "id": str(unit_id),
-                "type": unit_type,
-                "topic": topic,
-                "difficulty": content_obj.get("difficulty"),
-                "quality": quality,
-                "engineering_value": engineering_value,
-                "decision": decision,
-                "text": text,
-                "source": {
-                    "file": content_obj.get("source_file"),
-                    "path": content_obj.get("source_path"),
-                },
-                "tags": content_obj.get("tags", []),
-            }
-
-            f.write(json.dumps(record, ensure_ascii=False) + "\n")
-            written += 1
+    # Near-duplicates are review-only. Move both sides out of accepted so the
+    # final accepted file is reproducibly free of known duplicate candidates.
+    near_indices, near_pairs = find_near_duplicates(buckets["accepted"], 0.85)
+    for index in sorted(near_indices, reverse=True):
+        record = buckets["accepted"].pop(index)
+        record["quality_status"] = "review"
+        record["quality_flags"] = list(dict.fromkeys(record.get("quality_flags", []) + ["review_near_duplicate"]))
+        buckets["review"].append(record)
+        report["counts"]["accepted"] -= 1
+        report["counts"]["review"] += 1
+        report["review_flags"]["review_near_duplicate"] = report["review_flags"].get("review_near_duplicate", 0) + 1
+    report["near_duplicate_pairs"] = len(near_pairs)
+    report["near_duplicate_examples"] = near_pairs[:100]
 
     con.close()
 
+    for bucket, records in buckets.items():
+        path = args.output_prefix.with_name(f"{args.output_prefix.name}.{bucket}.jsonl")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("w", encoding="utf-8") as handle:
+            for record in records:
+                handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+    report_path = args.output_prefix.with_name(f"{args.output_prefix.name}.quality-report.json")
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
     print(f"✔ Export completed")
-    print(f"Written: {written}")
-    print(f"File: {OUT_PATH.resolve()}")
+    print(f"Accepted: {report['counts']['accepted']}")
+    print(f"Review: {report['counts']['review']}")
+    print(f"Rejected: {report['counts']['rejected']}")
+    print(f"Prefix: {args.output_prefix.resolve()}")
 
 
 if __name__ == "__main__":

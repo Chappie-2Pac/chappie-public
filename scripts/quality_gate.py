@@ -8,6 +8,9 @@ from __future__ import annotations
 import argparse
 import json
 import hashlib
+import re
+import unicodedata
+from collections import Counter
 from pathlib import Path
 from typing import Iterable, Optional
 
@@ -41,10 +44,21 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Disable duplicate filtering",
     )
+    parser.add_argument(
+        "--near-duplicate-threshold",
+        type=float,
+        default=0.85,
+        help="Token-Jaccard threshold for review-only near-duplicate marking",
+    )
+    parser.add_argument(
+        "--no-near-duplicate",
+        action="store_true",
+        help="Disable review-only near-duplicate detection",
+    )
     return parser.parse_args()
 
 
-def load_jsonl(path: Path) -> Iterable[dict]:
+def load_jsonl(path: Path) -> Iterable[object]:
     with path.open("r", encoding="utf-8", errors="ignore") as handle:
         for line in handle:
             line = line.strip()
@@ -53,11 +67,13 @@ def load_jsonl(path: Path) -> Iterable[dict]:
             try:
                 yield json.loads(line)
             except Exception:
-                continue
+                yield None
 
 
 def extract_text(item: dict) -> Optional[str]:
-    for key in ("text", "input", "content"):
+    if not isinstance(item, dict):
+        return None
+    for key in ("text", "input", "output", "content", "instruction"):
         value = item.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()
@@ -96,6 +112,134 @@ def count_keyword_hits(text: str, keywords: list[str]) -> int:
     return sum(1 for keyword in keywords if keyword in lowered)
 
 
+def _token_set(text: str) -> set[str]:
+    return set(normalize(text).split())
+
+
+def classify_text(text: str) -> tuple[str, float, list[str]]:
+    scripts = Counter()
+    for char in text:
+        if not char.isalpha():
+            continue
+        name = unicodedata.name(char, "")
+        if "CYRILLIC" in name:
+            scripts["cyrillic"] += 1
+        elif "ARABIC" in name:
+            scripts["arabic"] += 1
+        elif "GREEK" in name:
+            scripts["greek"] += 1
+        elif "LATIN" in name:
+            scripts["latin"] += 1
+        else:
+            scripts["other"] += 1
+    major = [name for name, count in scripts.items() if count >= 3]
+    language_class = "mixed_scripts" if len(major) > 1 else (major[0] if major else "unknown")
+    visible = sum(1 for char in text if not char.isspace())
+    density = sum(1 for char in text if char.isalnum()) / visible if visible else 0.0
+    flags: list[str] = []
+    controls = [char for char in text if unicodedata.category(char) == "Cc" and char not in "\n\r\t"]
+    if "\ufffd" in text or controls:
+        flags.append("review_encoding")
+    if len(text) >= 40 and density < 0.35:
+        flags.append("review_source_noise")
+    if language_class == "mixed_scripts":
+        flags.append("review_source_noise")
+    if re.search(r"(?:\b\w\s){8,}\w", text):
+        flags.append("review_source_noise")
+    return language_class, round(density, 6), list(dict.fromkeys(flags))
+
+
+def find_near_duplicates(items: list[object], threshold: float) -> tuple[set[int], list[dict]]:
+    """Return indices/pairs for similar, but not exactly identical, text."""
+    candidates: list[tuple[int, set[str], str]] = []
+    for index, item in enumerate(items):
+        if not isinstance(item, dict):
+            continue
+        text = extract_text(item)
+        if text:
+            normalized = normalize(text)
+            candidates.append((index, _token_set(text), normalized))
+    flagged: set[int] = set()
+    pairs: list[dict] = []
+    for left, (left_index, left_tokens, left_normalized) in enumerate(candidates):
+        if not left_tokens:
+            continue
+        for right_index, right_tokens, right_normalized in candidates[left + 1 :]:
+            if left_normalized == right_normalized or not right_tokens:
+                continue
+            left_item = items[left_index]
+            right_item = items[right_index]
+            if isinstance(left_item, dict) and isinstance(right_item, dict):
+                left_source = left_item.get("source_path") or left_item.get("source_file")
+                right_source = right_item.get("source_path") or right_item.get("source_file")
+                left_chunk = left_item.get("chunk_index")
+                right_chunk = right_item.get("chunk_index")
+                if (
+                    left_source
+                    and left_source == right_source
+                    and isinstance(left_chunk, int)
+                    and isinstance(right_chunk, int)
+                    and abs(left_chunk - right_chunk) <= 1
+                ):
+                    continue
+            score = len(left_tokens & right_tokens) / len(left_tokens | right_tokens)
+            if score >= threshold:
+                flagged.update((left_index, right_index))
+                pairs.append({"left_index": left_index, "right_index": right_index, "token_jaccard": round(score, 6)})
+    return flagged, pairs
+
+
+def _review_flags(
+    item: dict,
+    text: str,
+    args: argparse.Namespace,
+    *,
+    duplicate: bool,
+    language: Optional[str],
+) -> list[str]:
+    flags: list[str] = []
+    if len(text) < args.min_chars:
+        structured_curated = (
+            item.get("type") == "curated"
+            and re.search(r"\bTopic:\s*.+\bCore idea:\s*", text, re.I | re.S)
+        )
+        flags.append("info_short_structured" if structured_curated else "review_short")
+    if args.max_chars > 0 and len(text) > args.max_chars:
+        flags.append("review_boundary")
+    if duplicate:
+        flags.append("review_duplicate")
+    boundary_metadata_missing = (
+        "input" in item and item.get("input_boundary_safe") is not True
+    )
+    if item.get("output_truncated") is True or boundary_metadata_missing:
+        flags.append("review_boundary")
+    if any(marker in text for marker in ("\ufffd", "\x00")):
+        flags.append("review_encoding")
+    if language and args.lang:
+        allowed = {value.strip().lower() for value in args.lang.split(",") if value.strip()}
+        if language not in allowed:
+            flags.append("review_source_noise")
+    return list(dict.fromkeys(flags))
+
+
+def _provenance_flags(item: dict) -> list[str]:
+    """Keep provenance findings separate from content-quality findings."""
+    flags: list[str] = []
+    source = item.get("source_path") or item.get("source")
+    if isinstance(source, dict):
+        source = source.get("path") or source.get("file")
+    if not source:
+        flags.append("review_missing_source")
+    if item.get("type") == "text_chunk" and not {
+        "char_start",
+        "char_end",
+        "chunk_index",
+        "chunk_total",
+    }.issubset(item):
+        flags.append("review_missing_chunk_metadata")
+    return flags
+
+
 def main() -> None:
     args = parse_args()
     input_path = Path(args.input)
@@ -118,16 +262,38 @@ def main() -> None:
         except Exception:
             detect_lang = None
 
-    seen_hashes = set()
+    items = list(load_jsonl(input_path))
+    duplicate_counts = Counter(
+        sha1(normalize(text))
+        for item in items
+        if isinstance(item, dict) and (text := extract_text(item)) and not args.no_dedup
+    )
+    near_duplicate_indices, near_duplicate_pairs = (
+        find_near_duplicates(items, args.near_duplicate_threshold)
+        if not args.no_near_duplicate
+        else (set(), [])
+    )
     stats = {
         "total": 0,
         "kept": 0,
+        "accepted": 0,
+        "review": 0,
+        "rejected": 0,
         "dropped_short": 0,
         "dropped_long": 0,
         "dropped_duplicate": 0,
         "dropped_language": 0,
         "dropped_keyword": 0,
+        "rejected_empty": 0,
+        "rejected_invalid": 0,
+        "review_flag_counts": {},
+        "info_flag_counts": {},
+        "provenance_review": 0,
+        "provenance_flag_counts": {},
+        "near_duplicate_pairs": len(near_duplicate_pairs),
+        "near_duplicate_examples": near_duplicate_pairs[:100],
         "language_counts": {},
+        "classified_language_counts": {},
         "langdetect_available": bool(detect_lang),
         "keywords_from_dataset": bool(args.keywords_from_dataset),
         "keyword_field": args.keyword_field if args.keywords_from_dataset else None,
@@ -137,27 +303,23 @@ def main() -> None:
     }
 
     with output_path.open("w", encoding="utf-8") as out:
-        for item in load_jsonl(input_path):
+        for item_index, item in enumerate(items):
             stats["total"] += 1
+            if not isinstance(item, dict):
+                stats["rejected_invalid"] += 1
+                stats["rejected"] += 1
+                continue
             text = extract_text(item)
             if not text:
-                stats["dropped_short"] += 1
+                stats["rejected_empty"] += 1
+                stats["rejected"] += 1
                 continue
 
             length = len(text)
             if length < args.min_chars:
                 stats["dropped_short"] += 1
-                continue
             if args.max_chars > 0 and length > args.max_chars:
                 stats["dropped_long"] += 1
-                continue
-
-            if not args.no_dedup:
-                digest = sha1(normalize(text))
-                if digest in seen_hashes:
-                    stats["dropped_duplicate"] += 1
-                    continue
-                seen_hashes.add(digest)
 
             if args.keywords_from_dataset and args.keyword_min_hits > 0:
                 keywords = normalize_keywords(item.get(args.keyword_field))
@@ -166,7 +328,6 @@ def main() -> None:
                     hits = count_keyword_hits(text, keywords)
                     if hits < args.keyword_min_hits:
                         stats["dropped_keyword"] += 1
-                        continue
                 else:
                     stats["keyword_missing"] += 1
 
@@ -178,7 +339,43 @@ def main() -> None:
                 stats["language_counts"][lang] = stats["language_counts"].get(lang, 0) + 1
                 if languages and lang not in languages:
                     stats["dropped_language"] += 1
-                    continue
+            duplicate = bool(not args.no_dedup and duplicate_counts[sha1(normalize(text))] > 1)
+            near_duplicate = item_index in near_duplicate_indices
+            language_class, alphanumeric_density, classification_flags = classify_text(text)
+            flags = _review_flags(
+                item,
+                text,
+                args,
+                duplicate=duplicate,
+                language=lang if detect_lang else None,
+            )
+            if near_duplicate:
+                flags.append("review_near_duplicate")
+                flags = list(dict.fromkeys(flags))
+            flags.extend(flag for flag in classification_flags if flag not in flags)
+            provenance_flags = _provenance_flags(item)
+            item = dict(item)
+            item["quality_flags"] = flags
+            review_flags = [flag for flag in flags if not flag.startswith("info_")]
+            item["quality_status"] = "review" if review_flags else "accepted"
+            item["provenance_flags"] = provenance_flags
+            item["provenance_status"] = "review" if provenance_flags else "verified"
+            item["language_classification"] = language_class
+            item["alphanumeric_density"] = alphanumeric_density
+            stats["classified_language_counts"][language_class] = stats["classified_language_counts"].get(language_class, 0) + 1
+            if review_flags:
+                stats["review"] += 1
+                for flag in review_flags:
+                    stats["review_flag_counts"][flag] = stats["review_flag_counts"].get(flag, 0) + 1
+            else:
+                stats["accepted"] += 1
+            for flag in flags:
+                if flag.startswith("info_"):
+                    stats["info_flag_counts"][flag] = stats["info_flag_counts"].get(flag, 0) + 1
+            if provenance_flags:
+                stats["provenance_review"] += 1
+                for flag in provenance_flags:
+                    stats["provenance_flag_counts"][flag] = stats["provenance_flag_counts"].get(flag, 0) + 1
 
             out.write(json.dumps(item, ensure_ascii=False) + "\n")
             stats["kept"] += 1

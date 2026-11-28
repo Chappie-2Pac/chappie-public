@@ -8,9 +8,15 @@ Deterministisch, kein LLM
 
 import duckdb
 import json
+import hashlib
 import uuid
 from pathlib import Path
 from datetime import datetime, UTC
+
+try:
+    from semantic_chunker import semantic_chunks
+except ImportError:  # pragma: no cover
+    from .semantic_chunker import semantic_chunks
 
 DB_PATH = Path("data_curator.db")
 INPUT_JSONL = Path("extracted_text.jsonl")
@@ -21,31 +27,7 @@ OVERLAP_CHARS = 120
 
 
 def chunk_text(text: str):
-    paragraphs = [p.strip() for p in text.split("\n\n") if p.strip()]
-    chunks = []
-    current = ""
-
-    for p in paragraphs:
-        if len(current) + len(p) <= MAX_CHARS:
-            current += ("\n\n" + p) if current else p
-        else:
-            if len(current) >= MIN_CHARS:
-                chunks.append(current)
-                current = p
-            else:
-                current += "\n\n" + p
-
-    if current and len(current) >= MIN_CHARS:
-        chunks.append(current)
-
-    final = []
-    for i, c in enumerate(chunks):
-        if i > 0:
-            overlap = chunks[i - 1][-OVERLAP_CHARS:]
-            c = overlap + "\n\n" + c
-        final.append(c)
-
-    return final
+    return [chunk["text"].strip() for chunk in semantic_chunks(text, MAX_CHARS, OVERLAP_CHARS) if chunk["text"].strip()]
 
 
 def main():
@@ -78,7 +60,14 @@ def main():
             file_id = res[0]
             chunks = chunk_text(text)
 
-            for idx, chunk in enumerate(chunks):
+            source_path = str(obj.get("source_path") or path)
+            source_file = str(obj.get("source_file") or name or Path(source_path).name)
+            source_sha256 = str(obj.get("source_sha256") or "")
+            if not source_sha256 and Path(source_path).is_file():
+                source_sha256 = hashlib.sha256(Path(source_path).read_bytes()).hexdigest()
+            semantic = semantic_chunks(text, MAX_CHARS, OVERLAP_CHARS)
+            semantic = [chunk for chunk in semantic if chunk["text"].strip()]
+            for idx, chunk in enumerate(semantic, start=1):
                 con.execute(
                     """
                     INSERT INTO teaching_units (
@@ -97,9 +86,17 @@ def main():
                         "raw_chunk",
                         name,
                         json.dumps({
-                            "text": chunk,
+                            "text": chunk["text"].strip(),
                             "chunk_index": idx,
-                            "source": path
+                            "chunk_total": len(semantic),
+                            "source": path,
+                            "source_path": source_path,
+                            "source_file": source_file,
+                            "source_sha256": source_sha256,
+                            "extraction_method": str(obj.get("extraction_method") or "jsonl_input"),
+                            "char_start": chunk["char_start"],
+                            "char_end": chunk["char_end"],
+                            "repair_status": "unchanged",
                         }),
                         datetime.now(UTC),
                     ]

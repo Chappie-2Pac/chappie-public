@@ -1,0 +1,112 @@
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+
+def test_quality_gate_marks_review_cases_and_rejects_only_empty(tmp_path):
+    source = tmp_path / "input.jsonl"
+    output = tmp_path / "quality.jsonl"
+    report = tmp_path / "report.json"
+    rows = [
+        {"id": "short", "text": "tiny", "source_path": "lesson.txt"},
+        {"id": "dup-a", "text": "A useful repeated source passage.", "source_path": "lesson.txt"},
+        {"id": "dup-b", "text": "A useful repeated source passage.", "source_path": "lesson.txt"},
+        {"id": "empty", "text": "", "source_path": "lesson.txt"},
+    ]
+    source.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+
+    subprocess.run(
+        [
+            sys.executable,
+            "scripts/quality_gate.py",
+            "--input",
+            str(source),
+            "--output",
+            str(output),
+            "--report",
+            str(report),
+            "--min-chars",
+            "10",
+        ],
+        check=True,
+    )
+
+    kept = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+    summary = json.loads(report.read_text(encoding="utf-8"))
+    assert {row["id"] for row in kept} == {"short", "dup-a", "dup-b"}
+    assert "review_short" in next(row for row in kept if row["id"] == "short")["quality_flags"]
+    assert all("review_duplicate" in row["quality_flags"] for row in kept if row["id"].startswith("dup"))
+    assert summary["rejected_empty"] == 1
+    assert summary["rejected"] == 1
+    assert summary["review"] == 3
+    assert summary["dropped_duplicate"] == 0
+
+
+def test_quality_gate_separates_curated_provenance_from_chunk_boundaries(tmp_path):
+    source = tmp_path / "input.jsonl"
+    output = tmp_path / "quality.jsonl"
+    report = tmp_path / "report.json"
+    rows = [
+        {"id": "curated", "type": "curated", "text": "A coherent curated teaching summary."},
+        {"id": "chunk", "type": "text_chunk", "text": "A raw chunk without offsets."},
+    ]
+    source.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+
+    subprocess.run(
+        [
+            sys.executable,
+            "scripts/quality_gate.py",
+            "--input",
+            str(source),
+            "--output",
+            str(output),
+            "--report",
+            str(report),
+            "--min-chars",
+            "1",
+        ],
+        check=True,
+    )
+
+    kept = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+    curated = next(row for row in kept if row["id"] == "curated")
+    chunk = next(row for row in kept if row["id"] == "chunk")
+    assert "review_boundary" not in curated["quality_flags"]
+    assert curated["provenance_flags"] == ["review_missing_source"]
+    assert "review_missing_chunk_metadata" in chunk["provenance_flags"]
+    assert "review_boundary" not in chunk["quality_flags"]
+
+
+def test_quality_gate_accepts_complete_short_curated_unit_with_info_flag(tmp_path):
+    source = tmp_path / "input.jsonl"
+    output = tmp_path / "quality.jsonl"
+    report = tmp_path / "report.json"
+    source.write_text(
+        json.dumps(
+            {
+                "id": "short-curated",
+                "type": "curated",
+                "text": "Topic: Pandas\n\nCore idea: A library for data analysis.\n\nDifficulty level: beginner",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    subprocess.run(
+        [
+            sys.executable,
+            "scripts/quality_gate.py",
+            "--input", str(source),
+            "--output", str(output),
+            "--report", str(report),
+            "--min-chars", "200",
+        ],
+        check=True,
+    )
+    row = json.loads(output.read_text(encoding="utf-8"))
+    summary = json.loads(report.read_text(encoding="utf-8"))
+    assert row["quality_status"] == "accepted"
+    assert "info_short_structured" in row["quality_flags"]
+    assert summary["review"] == 0
+    assert summary["info_flag_counts"]["info_short_structured"] == 1

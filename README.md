@@ -9,7 +9,7 @@ Alpha phase completed: 11.01.26 20:00.
 ## What Chappie does
 
 - Runs a CLI with a start menu, letter shortcuts, and a layered status UI.
-- Executes the LLM data pipeline (lite/full) for scan -> transcribe -> curate -> teach.
+- Executes the integrated LLM data pipeline (lite/full) for scan -> transcribe -> curate -> teach -> train.
 - Runs YAML workflows for repeatable tasks and artifacts.
 - Provides TUI builders for pipeline + workflow presets with auto-preflight.
 - Runs connectors for filewatch/chatlog/webhook/web_search/torrent/email ingestion.
@@ -92,6 +92,14 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 ```
+
+Optional GPU training environment (CUDA/Unsloth/QLoRA):
+
+```bash
+pip install -e ".[training]"
+```
+
+The base setup stays suitable for curation, tests, and deterministic pipeline work; install the training extra only in the GPU environment that will run fine-tuning.
 
 Start the CLI (standard, with sidecar):
 
@@ -197,6 +205,12 @@ In CLI, type `start` for the Windows-style start menu.
 - Use `--pipeline-train-allow-download` when the engine is allowed to pull remote weights, and override the defaults via `pipeline_builder`, `--pipeline-preset`, or  `storage/settings.json` (see `final_plan.md` and `ENTWICKLER_DOKUMENTATION.md` for the plan roadmap).
 - If you point `--pipeline-train-model-id` at a local folder (starting with `/`, `./`, or `storage/`/`models/`), Chappie now checks the path before launching training and aborts early with a clear message if it doesn’t exist.
 
+### Integrated curation and Unsloth training
+
+`custom-llm-lab/data_curator/` is an integrated part of the Chappie source tree. It provides the deeper full-mode curation path: source extraction, provenance-aware chunking, teaching-unit generation, quality review, validation, and export for training. It is not a separate product or repository dependency.
+
+The training path continues from those curated units into GPU-first fine-tuning. Chappie can select `scripts/train_unsloth.py` for Unsloth/QLoRA training, while the deterministic stub and Transformers/Nemo-compatible paths remain available for testing and controlled environments. Model weights, datasets, run outputs, and caches stay in local runtime storage and are not part of the source release.
+
 ## Dataset lineage index
 
 - Every pipeline run now appends a summary line to `storage/dataset_versions.jsonl`, capturing `run_id`, `lineage_id`, dataset hash/size/count, and the path to the recorded snapshot so you can scan lineage history without opening every workspace.
@@ -220,7 +234,8 @@ Outputs land in `storage/pipelines/<run_id>/`.
 ## LLM Data Pipeline (lite vs full)
 
 - Lite mode: internal scripts only; no external data_curator required.
-- Full mode: uses `custom-llm-lab/data_curator` for deeper curation steps.
+- Full mode: uses the integrated `custom-llm-lab/data_curator` subtree for deeper curation, provenance, quality gates, and training preparation.
+- The complete flow is `source -> extraction -> curation -> teaching units -> validation -> Unsloth/QLoRA or selected training backend`.
 - Pipeline builder + preflight help assemble and validate commands.
 
 ## Presets and performance
@@ -487,7 +502,7 @@ Folder map (high level):
 - `workflows/`: pipeline + YAML workflows
 - `scripts/`: entrypoints + wizards + utilities
 - `storage/`: runtime state (pipelines, logs, llm, todo)
-- `custom-llm-lab/`: external data curator (full mode only)
+- `custom-llm-lab/`: integrated curation and training-preparation layer used by full mode
 
 Key entrypoints:
 - `scripts/run_chappie.py` (main)

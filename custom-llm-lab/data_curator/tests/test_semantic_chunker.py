@@ -1,0 +1,60 @@
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parents[1]))
+
+from semantic_chunker import semantic_chunks
+from extract_content import extract_one
+
+
+def _normalise(value: str) -> str:
+    return re.sub(r"\s+", " ", value).strip()
+
+
+def test_semantic_chunks_are_bounded_indexed_and_lossless():
+    text = "# Heading\n\n" + " ".join(
+        f"Sentence {index} contains a complete fact." for index in range(80)
+    )
+    chunks = semantic_chunks(text, max_chars=240, overlap_chars=24)
+
+    assert chunks
+    assert all(len(item["text"]) <= 240 for item in chunks)
+    assert [item["chunk_index"] for item in chunks] == list(range(1, len(chunks) + 1))
+    assert all(item["chunk_total"] == len(chunks) for item in chunks)
+    assert _normalise(" ".join(item["text"] for item in chunks)).find("Sentence 0") >= 0
+    # The non-overlap source coverage is contiguous; overlap may duplicate text
+    # but must never create a gap.
+    assert chunks[0]["char_start"] == 0
+    for previous, current in zip(chunks, chunks[1:]):
+        assert current["char_start"] <= previous["char_end"]
+    cursor = 0
+    covered_parts = []
+    for item in chunks:
+        start = max(cursor, item["char_start"])
+        covered_parts.append(text[start : item["char_end"]])
+        cursor = item["char_end"]
+    assert _normalise("".join(covered_parts)) == _normalise(text)
+
+
+def test_semantic_chunks_are_idempotent_and_reject_invalid_configuration():
+    text = "A short paragraph.\n\nAnother short paragraph. " * 20
+    assert semantic_chunks(text, 180, 20) == semantic_chunks(text, 180, 20)
+    with pytest.raises(ValueError):
+        semantic_chunks(text, 0)
+    with pytest.raises(ValueError):
+        semantic_chunks(text, 100, -1)
+
+
+def test_extraction_records_complete_provenance(tmp_path):
+    source = tmp_path / "lesson.txt"
+    source.write_text("A source sentence. " * 40, encoding="utf-8")
+    payload, reports = extract_one({"path": str(source), "name": source.name}, 120, ocr_language="")
+
+    assert not reports
+    assert payload["source_path"] == str(source)
+    assert payload["source_file"] == source.name
+    assert len(payload["source_sha256"]) == 64
+    assert payload["extraction_method"] == "text_local"

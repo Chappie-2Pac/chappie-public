@@ -10,9 +10,15 @@ Phase 1B: Chunking Layer
 
 import duckdb
 import json
+import hashlib
 import uuid
 from pathlib import Path
 from datetime import datetime, UTC
+
+try:
+    from semantic_chunker import semantic_chunks
+except ImportError:  # pragma: no cover
+    from .semantic_chunker import semantic_chunks
 
 DB_PATH = Path("data_curator.db")
 
@@ -26,34 +32,7 @@ def chunk_text(text: str):
     """
     Chunk text using paragraph-aware splitting.
     """
-    paragraphs = [p.strip() for p in text.split("\n\n") if p.strip()]
-    chunks = []
-
-    current = ""
-    for para in paragraphs:
-        if len(current) + len(para) <= MAX_CHARS:
-            current += ("\n\n" + para) if current else para
-        else:
-            if len(current) >= MIN_CHARS:
-                chunks.append(current)
-                current = para
-            else:
-                # force append if paragraph too large
-                chunks.append(current + "\n\n" + para)
-                current = ""
-
-    if current and len(current) >= MIN_CHARS:
-        chunks.append(current)
-
-    # add overlap
-    final_chunks = []
-    for i, c in enumerate(chunks):
-        if i > 0:
-            overlap = chunks[i - 1][-OVERLAP_CHARS:]
-            c = overlap + "\n\n" + c
-        final_chunks.append(c)
-
-    return final_chunks
+    return [chunk["text"].strip() for chunk in semantic_chunks(text, MAX_CHARS, OVERLAP_CHARS) if chunk["text"].strip()]
 
 
 def main():
@@ -64,7 +43,10 @@ def main():
             e.extraction_id,
             e.output_path,
             f.file_id,
-            f.filename
+            f.filename,
+            f.path,
+            f.sha256,
+            e.extractor
         FROM extractions e
         JOIN files f ON e.file_id = f.file_id
         WHERE e.status = 'success'
@@ -73,7 +55,7 @@ def main():
     inserted = 0
     skipped = 0
 
-    for extraction_id, output_path, file_id, filename in rows:
+    for extraction_id, output_path, file_id, filename, source_path, source_sha256, extractor in rows:
         path = Path(output_path)
         if not path.exists():
             skipped += 1
@@ -84,9 +66,9 @@ def main():
             skipped += 1
             continue
 
-        chunks = chunk_text(text)
+        chunks = [chunk for chunk in semantic_chunks(text, MAX_CHARS, OVERLAP_CHARS) if chunk["text"].strip()]
 
-        for idx, chunk in enumerate(chunks):
+        for idx, chunk in enumerate(chunks, start=1):
             con.execute(
                 """
                 INSERT INTO teaching_units (
@@ -105,9 +87,17 @@ def main():
                     "raw_chunk",
                     filename,
                     json.dumps({
-                        "text": chunk,
-                        "chunk_index": idx,
-                        "source_extraction": str(extraction_id)
+                            "text": chunk["text"].strip(),
+                            "source_extraction": str(extraction_id),
+                            "source_path": str(source_path),
+                            "source_file": filename,
+                            "source_sha256": source_sha256 or hashlib.sha256(path.read_bytes()).hexdigest(),
+                            "extraction_method": extractor or "unknown",
+                            "char_start": chunk["char_start"],
+                            "char_end": chunk["char_end"],
+                            "chunk_index": idx,
+                            "chunk_total": len(chunks),
+                            "repair_status": "unchanged",
                     }),
                     datetime.now(UTC),
                 ]

@@ -46,6 +46,17 @@ speech = [
     "whisper"
 ]
 
+training = [
+    "torch",
+    "transformers",
+    "datasets",
+    "trl",
+    "accelerate>=0.30.0",
+    "peft",
+    "bitsandbytes",
+    "unsloth",
+]
+
 dev = [
     "pytest",
     "black",
