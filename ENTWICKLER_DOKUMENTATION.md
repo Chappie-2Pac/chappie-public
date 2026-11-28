@@ -10,6 +10,13 @@
 - `tests/`: Pytest-Suite
 - `CHAPPIE_LOGIC.md`: Architektur + Modul-Zusammenspiel (kompakt + detailliert)
 
+## Laufzeit-Entrypoint
+Der einzige Benutzer-Startpunkt ist:
+`python scripts/run_chappie_tmux.py -- --mode <mode>`.
+Der Launcher erstellt die zweispaltige Tmux-Oberflaeche und ruft intern
+`scripts/run_chappie.py` auf. Direkte Aufrufe des Dispatchers sind keine
+zweite dokumentierte Startvariante.
+
 ## Entwicklungs-Setup
 ```
 python -m venv .venv
@@ -71,13 +78,13 @@ Neue Workflows erben von `WorkflowBase` und implementieren `step()`.
 Lite-Mode kann jetzt Teaching-Units offline erzeugen:
 `scripts/build_teaching_units.py` (Markdown/TXT -> JSONL).
 Example-Workflows liegen in `workflows/examples/` und koennen per
-`python scripts/run_chappie.py --mode workflow` ausgefuehrt werden
+`python scripts/run_chappie_tmux.py -- --mode workflow` ausgefuehrt werden
 (PyYAML erforderlich). Unterstuetzte Actions im Runner:
 `analyze.structure`, `analyze.modules`, `analyze.architecture`,
 `analyze.subsystem`, `verify.constraints`, `document.generate`.
 Workflow-Artefakte werden zusaetzlich in `storage/artifacts/` registriert,
 Versionen unter `storage/artifacts/workflow_versions.json`.
-Validierung ohne Ausfuehrung: `python scripts/run_chappie.py --mode workflow --workflow-validate-only`.
+Validierung ohne Ausfuehrung: `python scripts/run_chappie_tmux.py -- --mode workflow --workflow-validate-only`.
 Pipeline Status/Resume:
 - `pipeline_manifest.json` wird pro Step gecheckpointet.
 - `pipeline_status.json` liefert Live-Snapshots (aktueller Step/Status).
@@ -141,7 +148,7 @@ Access Guard Recovery (kurz):
 
 ## Pipeline-Integration (Custom LLM Lab)
 Standard ist Lite-Mode ohne externes Repo. Fuer den vollen Ablauf:
-`python scripts/run_chappie.py --mode llm-pipeline --pipeline-full`.
+`python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-full`.
 Optional laeuft die Pipeline gegen:
 `./custom-llm-lab/data_curator` (falls vorhanden). Alternativ via `--pipeline-curator-root`.
 Voraussetzung fuer den externen Curator: `duckdb` im venv.
@@ -232,7 +239,7 @@ Dataset-Manifest:
 - Model-Registry:
 - `storage/models/registry.json` wird beim `train`-Schritt mit Metadaten und
 -  Report-Referenzen erweitert.
-- `python scripts/run_chappie.py --mode model-registry` zeigt Eintraege.
+- `python scripts/run_chappie_tmux.py -- --mode model-registry` zeigt Eintraege.
 - Filter: `--registry-limit`, `--registry-run-id`, `--registry-model-id`, `--registry-nonzero`, `--registry-path`.
 - Wichtig: Jedes Training registriert neben `model_id`/`output_dir` auch `dataset_version` und `lineage_id`, die auf `storage/pipelines/<run_id>/dataset_version.json` zeigen. Die neue `storage/run_model_index.jsonl` kombiniert Run → Dataset-Version → Model/Engine → Report, und `scripts/run_model_index.py` kann diese Verknüpfung schnell darstellen.
 

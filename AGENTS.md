@@ -6,7 +6,8 @@ and deterministic LLM interface flows. It is non-autonomous by design and gates
 network actions through Access Guard.
 
 ## Primary entrypoints
-- CLI / main: scripts/run_chappie.py
+- User-facing runtime launcher: scripts/run_chappie_tmux.py
+- Internal dispatcher (called by the launcher): scripts/run_chappie.py
 - Pipeline core: workflows/data_curation_pipeline.py
 - Security gate: chappie_core/access_guard.py
 - Settings defaults: chappie_core/settings_store.py
@@ -38,9 +39,8 @@ network actions through Access Guard.
 
 ## Common commands
 - python scripts/run_chappie_tmux.py -- --mode cli
-- python scripts/run_chappie.py --mode cli
-- python scripts/run_chappie.py --mode workflow
-- python scripts/run_chappie.py --mode llm-pipeline --pipeline-source data/ --pipeline-auto-verify
+- python scripts/run_chappie_tmux.py -- --mode workflow
+- python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-source data/ --pipeline-auto-verify
 - python scripts/diagnostics.py
 
 ## Onboarding quickstart (3 commands)

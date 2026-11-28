@@ -101,16 +101,13 @@ pip install -e ".[training]"
 
 The base setup stays suitable for curation, tests, and deterministic pipeline work; install the training extra only in the GPU environment that will run fine-tuning.
 
-Start the CLI (standard, with sidecar):
+Start Chappie through the single supported runtime launcher. It creates the
+two-column tmux view: the CLI is on the left and the live sidebar is on the
+right. `scripts/run_chappie.py` is the internal dispatcher and is not a second
+user-facing start path.
 
 ```bash
 python scripts/run_chappie_tmux.py -- --mode cli
-```
-
-Alternative (single terminal):
-
-```bash
-python scripts/run_chappie.py --mode cli
 ```
 
 In CLI, type `start` for the Windows-style start menu.
@@ -129,37 +126,41 @@ In CLI, type `start` for the Windows-style start menu.
 
 ## Main modes
 
+All Chappie runtime modes use the same launcher:
+`python scripts/run_chappie_tmux.py -- --mode <mode>`.
+The standalone scripts listed below are setup, infrastructure, or internal
+helper processes; they are not alternative ways to start the Chappie runtime.
+
 - CLI (standard sidecar):
   ```bash
   python scripts/run_chappie_tmux.py -- --mode cli
   ```
-  Alternative (single terminal):
-  ```bash
-  python scripts/run_chappie.py --mode cli
-  ```
 - Workflows (YAML):
   ```bash
-  python scripts/run_chappie.py --mode workflow
+  python scripts/run_chappie_tmux.py -- --mode workflow
   ```
 - Pipeline Builder (TUI presets + auto-preflight):
   ```bash
-  python scripts/pipeline_builder.py
+  python scripts/run_chappie_tmux.py -- --mode cli
+  # then choose the pipeline builder from the start menu
   ```
 - Workflow Builder (TUI presets + auto-preflight):
   ```bash
-  python scripts/workflow_builder.py
+  python scripts/run_chappie_tmux.py -- --mode cli
+  # then choose the workflow builder from the start menu
   ```
 - Dataset Explorer (coverage/quality/lineage summary, TUI when TTY):
   ```bash
-  python scripts/run_chappie.py --mode dataset-explorer --dataset-explorer-run-id <run_id>
-  python scripts/run_chappie.py --mode dataset-explorer --dataset-explorer-latest 1
+  python scripts/run_chappie_tmux.py -- --mode dataset-explorer --dataset-explorer-run-id <run_id>
+  python scripts/run_chappie_tmux.py -- --mode dataset-explorer --dataset-explorer-latest 1
   ```
 - Connectors (filewatch/chatlog/webhook/web_search/torrent/email):
   ```bash
-  python scripts/connectors.py --list
-  python scripts/connectors.py --connector filewatch --execute
+  python scripts/run_chappie_tmux.py -- --mode cli
+  # then use the connector actions from the CLI/pipeline
   ```
-  Config: `storage/connectors.json`.
+  `scripts/connectors.py` is the internal connector implementation. Config:
+  `storage/connectors.json`.
 - Hub server:
   ```bash
   python scripts/chappie_hub.py
@@ -176,16 +177,16 @@ In CLI, type `start` for the Windows-style start menu.
   ```
 - LLM Pipeline:
   ```bash
-  python scripts/run_chappie.py --mode llm-pipeline --pipeline-source data/ --pipeline-auto-verify
+  python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-source data/ --pipeline-auto-verify
   ```
   Auto-batch (large sources):
   ```bash
-  python scripts/run_chappie.py --mode llm-pipeline --pipeline-source data/ \
+  python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-source data/ \
     --pipeline-auto-batch-threshold-gb 5 --pipeline-auto-batch-target-gb 2
   ```
 - LLM Interface (deterministic, no model):
   ```bash
-  python scripts/run_chappie.py --mode llm-interface --llm-prompt "Status?"
+  python scripts/run_chappie_tmux.py -- --mode llm-interface --llm-prompt "Status?"
   ```
   Optional knowledge base refresh (docs + code):
   ```bash
@@ -193,7 +194,8 @@ In CLI, type `start` for the Windows-style start menu.
   ```
 - Assistant Wizard:
   ```bash
-  python scripts/chappie_assistant.py
+  python scripts/run_chappie_tmux.py -- --mode cli
+  # then choose the Assistant action from the start menu
   ```
 - Harvest Wizard (internet search + download + pipeline):
   - In CLI: press `R` or type `harvest`.
@@ -243,7 +245,7 @@ Outputs land in `storage/pipelines/<run_id>/`.
 - Use `--performance-preset max-performance` for large media runs.
 - `--pipeline-progressive` keeps steps queued for throughput on long runs.
 - Presets can be validated/bundled with `scripts/template_packager.py` (see Developer Docs).
-- Template bundles now include per-template `preview.command` + `preview.steps` so you can preview the actual `scripts/run_chappie.py` invocation for each template and inspect the steps/flags that will run; the CLI builder already exposes that in `plans/phase_b.md` and the bundle output.
+- Template bundles now include per-template `preview.command` + `preview.steps` so you can preview the dispatcher invocation for each template and inspect the steps/flags that will run; the CLI builder already exposes that in `plans/phase_b.md` and the bundle output.
 - Refinement (offline): `scripts/run_refine_local.sh` (Mistral 7B 4bit default).
 - Refinement (API): `scripts/run_refine_codex_mini.sh` (requires API key).
 
@@ -251,7 +253,7 @@ Examples:
 
 ```bash
 # Local sources, no download
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "Edge AI Notes" \
   --pipeline-source data/ \
   --pipeline-auto-verify
@@ -259,7 +261,7 @@ python scripts/run_chappie.py --mode llm-pipeline \
 
 ```bash
 # Internet search (qBittorrent) + download
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "LLM Harvest" \
   --pipeline-search-term "LLM advanced" \
   --pipeline-search-provider qbittorrent \
@@ -268,14 +270,14 @@ python scripts/run_chappie.py --mode llm-pipeline \
   --pipeline-auto-verify
 
 # Internet search (DuckDuckGo) without credentials
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "LLM Harvest" \
   --pipeline-search-term "LLM advanced" \
   --pipeline-search-provider duckduckgo \
   --pipeline-auto-verify
 
 # Internet search (qBittorrent CLI) without WebUI
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "LLM Harvest" \
   --pipeline-search-term "LLM advanced" \
   --pipeline-search-provider qbittorrent-cli \
@@ -284,7 +286,7 @@ python scripts/run_chappie.py --mode llm-pipeline \
   --pipeline-auto-verify
 
 # Internet search (FTP directory crawl)
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "LLM Harvest" \
   --pipeline-search-term "LLM advanced" \
   --pipeline-search-provider ftp \
@@ -292,14 +294,14 @@ python scripts/run_chappie.py --mode llm-pipeline \
   --pipeline-auto-verify
 
 # Internet search (FTP auto-discovery)
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "LLM Harvest" \
   --pipeline-search-term "LLM advanced" \
   --pipeline-search-provider ftp-auto \
   --pipeline-auto-verify
 
 # Internet search (Archie index via HTTP)
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "LLM Harvest" \
   --pipeline-search-term "LLM advanced" \
   --pipeline-search-provider archie \
@@ -307,7 +309,7 @@ python scripts/run_chappie.py --mode llm-pipeline \
   --pipeline-auto-verify
 
 # Internet search (Gopher directory/search)
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "LLM Harvest" \
   --pipeline-search-term "LLM advanced" \
   --pipeline-search-provider gopher \
@@ -315,7 +317,7 @@ python scripts/run_chappie.py --mode llm-pipeline \
   --pipeline-auto-verify
 
 # Internet search (Veronica index over Gopher)
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "LLM Harvest" \
   --pipeline-search-term "LLM advanced" \
   --pipeline-search-provider veronica \
@@ -336,14 +338,14 @@ Archie fallback:
 
 ```bash
 # Progressive overlap (default on, disable if needed)
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "Video Notes" \
   --pipeline-source media/ \
   --pipeline-auto-verify \
   --pipeline-no-progressive
 
 # Transcribe + OCR + PDF image placeholders
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "PDF Notes" \
   --pipeline-source media/ \
   --pipeline-auto-verify \
@@ -422,7 +424,7 @@ instead of silently switching to CPU.
 Internet search and downloads require Access Guard. Set or pass a passphrase:
 
 ```bash
-python scripts/run_chappie.py --set-access-pass
+python scripts/run_chappie_tmux.py -- --set-access-pass
 # or via env
 export CHAPPIE_ACCESS_PASS="..."
 ```
@@ -505,20 +507,18 @@ Folder map (high level):
 - `custom-llm-lab/`: integrated curation and training-preparation layer used by full mode
 
 Key entrypoints:
-- `scripts/run_chappie.py` (main)
+- `scripts/run_chappie_tmux.py` (only user-facing runtime launcher; two-column tmux CLI)
+- `scripts/run_chappie.py` (internal dispatcher invoked by the launcher)
 - `workflows/data_curation_pipeline.py` (pipeline core)
 - `chappie_core/access_guard.py` (security gate)
 
 Safe first run (no network):
 - `python scripts/diagnostics.py`
 - `python scripts/run_chappie_tmux.py -- --mode cli` then `start` for menu (requires tmux)
-- `python scripts/run_chappie.py --mode llm-interface --llm-prompt "Status?"`
+- `python scripts/run_chappie_tmux.py -- --mode llm-interface --llm-prompt "Status?"`
   - Optional overrides: `--llm-kb-profile docs|code|custom` + `--llm-kb-path <file>`
-- Sidecar UI (second terminal):
-  - `python scripts/run_chappie.py --mode cli --ui-sidebar-mode sidecar`
-  - `python scripts/sidebar_viewer.py` (terminal) or `python scripts/sidebar_viewer.py --gui`
-  - tmux helper (standard mode): `python scripts/run_chappie_tmux.py -- --mode cli`
-  - Tip: use a split terminal (tmux/wezterm/kitty) for a glued side-by-side view.
+- Sidecar UI: it is created automatically by `python scripts/run_chappie_tmux.py -- --mode cli`.
+  `scripts/sidebar_viewer.py` is an internal pane process, not a separate application start.
 
 60-minute checklist:
 1) Inspect `storage/settings.json` (LLM front disabled, network policy, pipeline defaults).

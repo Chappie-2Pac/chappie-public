@@ -10,13 +10,15 @@ python scripts/bootstrap_chappie.py
 ```
 
 ## Schnellstart (Standard mit Sidecar)
+Der einzige Benutzer-Startpunkt fuer alle Chappie-Modi ist der Tmux-Launcher.
+Er startet die zweispaltige Oberflaeche mit CLI links und Sidebar rechts und
+reicht den gewaehlten Modus an den internen Dispatcher weiter.
+
 ```
 python scripts/run_chappie_tmux.py -- --mode cli
 ```
-Alternative (ein Terminal):
-```
-python scripts/run_chappie.py --mode cli
-```
+`scripts/run_chappie.py` und `scripts/sidebar_viewer.py` sind interne
+Prozesse dieses Startpfads, keine alternativen Benutzer-Entrypoints.
 
 ## Einsteiger-Karte (60 Minuten)
 
@@ -31,7 +33,7 @@ Ordnerkarte:
 Erste Schritte (ohne Internet):
 1) `python scripts/diagnostics.py`
 2) `python scripts/run_chappie_tmux.py -- --mode cli` und `start` tippen (tmux noetig)
-3) `python scripts/run_chappie.py --mode llm-interface --llm-prompt "Status?"`
+3) `python scripts/run_chappie_tmux.py -- --mode llm-interface --llm-prompt "Status?"`
 4) Optional: lokale Pipeline nur mit scan/manifest auf `example_input/`
 5) Ergebnisse in `storage/pipelines/<run_id>/` ansehen
 
@@ -62,7 +64,7 @@ Praxis-Kurs (6 Projekte):
 ## Beispiel für einen kompletten Funktionsaufruf: 
 .venv/chappie/
 ``` 
-scripts/run_chappie.py --mode llm-pipeline --pipeline-run-id 20251228_145225_batch01 --pipeline-resume --pipeline-step transcribe --pipeline-transcribe --pipeline-transcribe-ocr-pdf --no-run-settings
+scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-run-id 20251228_145225_batch01 --pipeline-resume --pipeline-step transcribe --pipeline-transcribe --pipeline-transcribe-ocr-pdf --no-run-settings
 ```
 um PDF Dokumente zu transkribieren.
 
@@ -75,7 +77,7 @@ um PDF Dokumente zu transkribieren.
 - Kurzbefehle: Buchstaben A/B/C/... plus `help`, `help.A`, `llm`, `boost`, `settings`, `preset`, `mistral`, `assistant`, `continue`, `exit`
 - Todo-Runner: `to-do` startet `scripts/chappie_todo.py` (parallel, GPU-aware).
 - GPU ist Standard; CPU-Fallback nur mit `--allow-cpu`.
-- Log-Report: `python scripts/run_chappie.py --mode log-report` (optional: `--log-run-id <id>`).
+- Log-Report: `python scripts/run_chappie_tmux.py -- --mode log-report` (optional: `--log-run-id <id>`).
 - Verhalten/Faehigkeiten/Features: im CLI `settings` auswaehlen (z.B. Auto-Boost, Reasoning, Internet-Suche).
 - Run/Workflow-Defaults: im `settings`-Menue; interaktive Runs zeigen die Settings vor Start
   (abschaltbar mit `--no-run-settings`).
@@ -85,11 +87,8 @@ um PDF Dokumente zu transkribieren.
   als die Schwelle ist, nutzt Chappie automatisch `scripts/batch_curation.py`.
   Flags: `--pipeline-auto-batch-threshold-gb`, `--pipeline-auto-batch-target-gb`,
   `--pipeline-no-auto-batch`.
-- Sidebar als Sidecar (zweites Terminal):
-  - `python scripts/run_chappie.py --mode cli --ui-sidebar-mode sidecar`
-  - `python scripts/sidebar_viewer.py` (Terminal) oder `python scripts/sidebar_viewer.py --gui`
-  - tmux Helfer: `python scripts/run_chappie_tmux.py -- --mode cli`
-  - Tipp: nutze einen Terminal-Split (tmux/wezterm/kitty), damit es "geklebt" wirkt.
+- Sidebar als Sidecar: wird automatisch durch `python scripts/run_chappie_tmux.py -- --mode cli`
+  gestartet. `scripts/sidebar_viewer.py` ist der interne Prozess im rechten Pane.
 - LLM-Front ist derzeit deaktiviert (Policy). Wenn reaktiviert, gelten:
   `orchestrate on/off` (Tool-Calls mit Bestaetigung) und `tools` (Tool-Liste).
   LLM-Front Tool-Calls max (Advanced Mode) steuert die maximale Tool-Loop.
@@ -123,7 +122,7 @@ um PDF Dokumente zu transkribieren.
 Der Boost-Modus ergaenzt Prompts mit Kontext, um LLM-Schwaechen zu reduzieren
 (z.B. Kontext-Limit, Halluzinationen, veraltete Infos).
 ```
-python scripts/run_chappie.py --mode boost --boost-prompt "Installiere Tool X"
+python scripts/run_chappie_tmux.py -- --mode boost --boost-prompt "Installiere Tool X"
 ```
 Optional fuer Web-Suche (SearxNG) in `settings` aktivieren.
 Im CLI:
@@ -144,42 +143,42 @@ Boost-Fallback (kleineres Modell, GPU-schonend):
 - settings.json: `boost_llm_model_id`, `boost_llm_quantization`, `boost_llm_max_gpu_memory_gb`
 Boost-Answer (CLI):
 ```
-python scripts/run_chappie.py --mode boost --boost-prompt "Installiere Tool X" --boost-answer --boost-use-tools
+python scripts/run_chappie_tmux.py -- --mode boost --boost-prompt "Installiere Tool X" --boost-answer --boost-use-tools
 ```
 GPU-Limit (falls OOM):
 ```
-python scripts/run_chappie.py --mode boost --boost-prompt "..." --boost-answer --boost-max-gpu-memory 5
+python scripts/run_chappie_tmux.py -- --mode boost --boost-prompt "..." --boost-answer --boost-max-gpu-memory 5
 ```
 Token-Limit (falls OOM):
 ```
-python scripts/run_chappie.py --mode boost --boost-prompt "..." --boost-answer --boost-answer-max-tokens 128
+python scripts/run_chappie_tmux.py -- --mode boost --boost-prompt "..." --boost-answer --boost-answer-max-tokens 128
 ```
 Prompt-Limit (falls OOM):
 ```
-python scripts/run_chappie.py --mode boost --boost-prompt "..." --boost-answer --boost-answer-max-chars 1200
+python scripts/run_chappie_tmux.py -- --mode boost --boost-prompt "..." --boost-answer --boost-answer-max-chars 1200
 ```
 
 ### RKC (Reflexive Knowledge Curriculum)
 Kuratiert Wissenseinheiten mit Policy-Checks.
 ```
-python scripts/run_chappie.py --mode rkc --rkc-input data/
-python scripts/run_chappie.py --mode rkc --rkc-unit "Short note"
+python scripts/run_chappie_tmux.py -- --mode rkc --rkc-input data/
+python scripts/run_chappie_tmux.py -- --mode rkc --rkc-unit "Short note"
 ```
 Artefakte anzeigen:
 ```
-python scripts/run_chappie.py --mode rkc-artifacts
+python scripts/run_chappie_tmux.py -- --mode rkc-artifacts
 ```
 
 ### Workflow (Example-Workflows)
 Fuehrt YAML-Workflows aus `workflows/examples/` aus (PyYAML erforderlich).
 ```
-python scripts/run_chappie.py --mode workflow
-python scripts/run_chappie.py --mode workflow --workflow-path workflows/examples/01_self_inspection.yaml
-python scripts/run_chappie.py --mode workflow --workflow-id module_documentation
-python scripts/run_chappie.py --mode workflow --workflow-path workflows/examples/04_llm_summary.yaml
-python scripts/run_chappie.py --mode workflow --workflow-path workflows/examples/05_compare_synthesize.yaml
-python scripts/run_chappie.py --mode workflow --workflow-output-root storage/artifacts/workflows
-python scripts/run_chappie.py --mode workflow --workflow-validate-only
+python scripts/run_chappie_tmux.py -- --mode workflow
+python scripts/run_chappie_tmux.py -- --mode workflow --workflow-path workflows/examples/01_self_inspection.yaml
+python scripts/run_chappie_tmux.py -- --mode workflow --workflow-id module_documentation
+python scripts/run_chappie_tmux.py -- --mode workflow --workflow-path workflows/examples/04_llm_summary.yaml
+python scripts/run_chappie_tmux.py -- --mode workflow --workflow-path workflows/examples/05_compare_synthesize.yaml
+python scripts/run_chappie_tmux.py -- --mode workflow --workflow-output-root storage/artifacts/workflows
+python scripts/run_chappie_tmux.py -- --mode workflow --workflow-validate-only
 ```
 Artefakte landen im Workflow-Zielverzeichnis und werden zusaetzlich in
 `storage/artifacts/` registriert (Versionen in `storage/artifacts/workflow_versions.json`).
@@ -207,12 +206,12 @@ python scripts/pipeline_builder.py --pipeline-preset accuracy-max,train-unsloth
 ### Dataset Explorer (TUI/CLI)
 Uebersicht ueber Coverage/Quality/Eval/Lineage eines Runs:
 ```
-python scripts/run_chappie.py --mode dataset-explorer --dataset-explorer-run-id <run_id>
-python scripts/run_chappie.py --mode dataset-explorer --dataset-explorer-latest 1
+python scripts/run_chappie_tmux.py -- --mode dataset-explorer --dataset-explorer-run-id <run_id>
+python scripts/run_chappie_tmux.py -- --mode dataset-explorer --dataset-explorer-latest 1
 ```
 JSON-Ausgabe (optional):
 ```
-python scripts/run_chappie.py --mode dataset-explorer --dataset-explorer-run-id <run_id> --dataset-explorer-json
+python scripts/run_chappie_tmux.py -- --mode dataset-explorer --dataset-explorer-run-id <run_id> --dataset-explorer-json
 ```
 
 ### Connectors (filewatch/chatlog/webhook/web_search/torrent/email)
@@ -226,7 +225,7 @@ brauchen Access Guard + Network Policy.
 
 ### LLM Download (optional)
 ```
-python scripts/run_chappie.py --mode llm-download \
+python scripts/run_chappie_tmux.py -- --mode llm-download \
   --llm-model-id org/model --llm-model-file model.gguf
 ```
 Transformers (Mistral lokal):
@@ -235,7 +234,7 @@ python scripts/mistral_download.py --model mistral-7b-instruct --set-config
 ```
 Jetson-Profil (Inference):
 ```
-python scripts/run_chappie.py --profile jetson-orin-nano --mode cli
+python scripts/run_chappie_tmux.py -- --profile jetson-orin-nano --mode cli
 ```
 
 Jetson Deploy (Sync):
@@ -253,12 +252,12 @@ python scripts/jetson_deploy.py --transport local --target-root /run/media/<user
 ### LLM Interface (deterministisch)
 Minimaler Template-Output ohne LLM-Backend.
 ```
-python scripts/run_chappie.py --mode llm-interface --llm-prompt "Status?"
+python scripts/run_chappie_tmux.py -- --mode llm-interface --llm-prompt "Status?"
 ```
 Optional (pro Run): KB Profil oder Pfad ueberschreiben.
 ```
-python scripts/run_chappie.py --mode llm-interface --llm-prompt "Status?" --llm-kb-profile code
-python scripts/run_chappie.py --mode llm-interface --llm-prompt "Status?" --llm-kb-path storage/llm/custom_kb.jsonl
+python scripts/run_chappie_tmux.py -- --mode llm-interface --llm-prompt "Status?" --llm-kb-profile code
+python scripts/run_chappie_tmux.py -- --mode llm-interface --llm-prompt "Status?" --llm-kb-path storage/llm/custom_kb.jsonl
 ```
 Optional: Knowledge-Base fuer bessere Antworten.
 ```
@@ -280,18 +279,18 @@ python scripts/chappie_todo.py --plan storage/todo/pipeline_todo.json --mode max
 ### Diagnose / Uebersicht
 Memory-Status:
 ```
-python scripts/run_chappie.py --mode memory-stats
+python scripts/run_chappie_tmux.py -- --mode memory-stats
 ```
 Memory-Query (persistierte Records):
 ```
-python scripts/run_chappie.py --mode memory-query --memory-level ltm --memory-text "Jetson"
-python scripts/run_chappie.py --mode memory-query --memory-tag design --memory-show-content
-python scripts/run_chappie.py --mode memory-query --memory-after 2025-01-01T00:00:00 --memory-sort importance
-python scripts/run_chappie.py --mode memory-query --memory-before 2025-12-31T23:59:59 --memory-order asc
+python scripts/run_chappie_tmux.py -- --mode memory-query --memory-level ltm --memory-text "Jetson"
+python scripts/run_chappie_tmux.py -- --mode memory-query --memory-tag design --memory-show-content
+python scripts/run_chappie_tmux.py -- --mode memory-query --memory-after 2025-01-01T00:00:00 --memory-sort importance
+python scripts/run_chappie_tmux.py -- --mode memory-query --memory-before 2025-12-31T23:59:59 --memory-order asc
 ```
 Artefakte listen:
 ```
-python scripts/run_chappie.py --mode artifacts --artifact-dir storage/artifacts
+python scripts/run_chappie_tmux.py -- --mode artifacts --artifact-dir storage/artifacts
 ```
 CLI-Assistent:
 ```
@@ -316,7 +315,7 @@ python scripts/assistant_builder.py --spec assistants/assistant_builder/assistan
 ```
 Optional ueber den Haupt-CLI:
 ```
-python scripts/run_chappie.py --mode assistant-builder --assistant-spec assistants/assistant_builder/assistant_spec.json --assistant-print-summary
+python scripts/run_chappie_tmux.py -- --mode assistant-builder --assistant-spec assistants/assistant_builder/assistant_spec.json --assistant-print-summary
 ```
 Wizard (Spec-Generator, optional mit Run):
 ```
@@ -328,12 +327,12 @@ Schema:
 ### LLM Datenpipeline (optional)
 Standard ist Lite-Mode (ohne `custom-llm-lab`). Fuer den vollen Ablauf:
 ```
-python scripts/run_chappie.py --mode llm-pipeline --pipeline-full
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-full
 ```
 Lite-Mode PDF-Extraktion nutzt `pdftotext` (Poppler) falls vorhanden.
 Assistant Factory (offline, nur lokale Quellen):
 ```
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "Chappie Trainer" \
   --pipeline-source assistants/chappie_trainer \
   --pipeline-allow "*.md" \
@@ -410,7 +409,7 @@ Der Vollstaendigkeits-Report enthaelt die jeweilige JSONL-Datei je Quelle.
 Optional orchestriert Chappie externe Curations-Skripte in
 `./custom-llm-lab/data_curator` (falls vorhanden). Alternativ via `--pipeline-curator-root`.
 ```
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "Edge AI Notes" \
   --pipeline-source data/ \
   --pipeline-auto-verify
@@ -435,7 +434,7 @@ python scripts/test_data_curator.py --root ./custom-llm-lab/data_curator
 ```
 Mit Transkription/OCR:
 ```
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "Video Notes" \
   --pipeline-source media/ \
   --pipeline-auto-verify \
@@ -443,7 +442,7 @@ python scripts/run_chappie.py --mode llm-pipeline \
 ```
 Performance-Preset (grosse Runs -> per-file Transcribe-Ausgabe):
 ```
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "Video Notes" \
   --pipeline-source media/ \
   --pipeline-auto-verify \
@@ -453,7 +452,7 @@ python scripts/run_chappie.py --mode llm-pipeline \
 ```
 Automatisches Tuning (GPU nutzt schnelle fast-whisper Settings, auch ohne max-performance):
 ```
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "Video Notes" \
   --pipeline-source media/ \
   --pipeline-auto-verify \
@@ -462,7 +461,7 @@ python scripts/run_chappie.py --mode llm-pipeline \
 ```
 Parallel Audio-Preextract (ffmpeg, fuer fast transcribe):
 ```
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "Video Notes" \
   --pipeline-source media/ \
   --pipeline-auto-verify \
@@ -473,7 +472,7 @@ python scripts/run_chappie.py --mode llm-pipeline \
 ```
 Progressive Overlap (lange Steps parallelisieren):
 ```
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "Video Notes" \
   --pipeline-source media/ \
   --pipeline-auto-verify \
@@ -482,7 +481,7 @@ python scripts/run_chappie.py --mode llm-pipeline \
 Automatische Denyliste (ffprobe validiert MP4s pro Run):
 ```
 python scripts/build_media_denylist.py --allowlist storage/tmp_video_allowlist_large3.txt --output storage/denylist_auto.txt
-python scripts/run_chappie.py --mode llm-pipeline --pipeline-auto-deny --pipeline-allow-file storage/tmp_video_allowlist_large3.txt
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-auto-deny --pipeline-allow-file storage/tmp_video_allowlist_large3.txt
 ```
 Mit `--pipeline-auto-deny` erzeugt die Pipeline jetzt die Allowlist aus `scan_index.jsonl` und schreibt jeden fehlerhaften MP4-Pfad in `transcribe_denylist.txt`, sodass ein separater `build_media_denylist.py`-Aufruf nur noch nötig ist, wenn du die Liste vorher vorbereiten willst. Deaktivieren kannst du das mit `--pipeline-no-auto-deny`.
 Fast Transcriber (neuer, GPU-first helper):
@@ -510,7 +509,7 @@ Das Skript baut eine ≥1 GiB Allowlist (default: `~/Downloads/test_daten_mix/
 
 PDF-Bilder mit Platzhaltern:
 ```
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "PDF Notes" \
   --pipeline-source media/ \
   --pipeline-auto-verify \
@@ -518,7 +517,7 @@ python scripts/run_chappie.py --mode llm-pipeline \
 ```
 Teach-LLM Quantization (GPU-freundlich):
 ```
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "Teach Units" \
   --pipeline-source data/ \
   --pipeline-auto-verify \
@@ -531,7 +530,7 @@ python scripts/run_chappie.py --mode llm-pipeline \
 ```
 Teach-LLM Boost (prompt-tuning ohne externe Quellen):
 ```
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "Teach Units" \
   --pipeline-source data/ \
   --pipeline-auto-verify \
@@ -541,7 +540,7 @@ python scripts/run_chappie.py --mode llm-pipeline \
 ```
 OCR ohne System-Sprachpakete:
 ```
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "Video Notes" \
   --pipeline-source media/ \
   --pipeline-auto-verify \
@@ -550,7 +549,7 @@ python scripts/run_chappie.py --mode llm-pipeline \
 ```
 Vosk (leichtgewichtig, sprachspezifisch):
 ```
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "Audio Notes" \
   --pipeline-source audio/ \
   --pipeline-auto-verify \
@@ -559,7 +558,7 @@ python scripts/run_chappie.py --mode llm-pipeline \
 ```
 Auto-Language + Modell-Routing:
 ```
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "Mixed Audio" \
   --pipeline-source media/ \
   --pipeline-auto-verify \
@@ -569,13 +568,13 @@ python scripts/run_chappie.py --mode llm-pipeline \
 Inbox (gezieltes Curating):
 ```
 python scripts/curation_inbox.py --source /home/christoph/Downloads --allow "*.pdf" --inbox storage/inbox
-python scripts/run_chappie.py --mode llm-pipeline --pipeline-inbox storage/inbox --pipeline-inbox-only
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-inbox storage/inbox --pipeline-inbox-only
 ```
 
 ### End-to-End Loop (Template)
 Minimaler lokaler Durchlauf (Beispielordner):
 ```
-python scripts/run_chappie.py --mode llm-pipeline \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "Example Loop" \
   --pipeline-source storage/example_run/input \
   --pipeline-allow "*.md" \
@@ -594,7 +593,7 @@ Jeder Run schreibt `pipeline_summary.json` im Workspace (auch bei Fehlern).
 Zusatz: `pipeline_status.json` zeigt den aktuellen Schritt/Status waehrend des Laufs.
 Optional auf STDOUT:
 ```
-python scripts/run_chappie.py --mode llm-pipeline --pipeline-print-summary ...
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-print-summary ...
 ```
 Cleanup nach Inbox-Run (explizit bestaetigen):
 ```
@@ -602,24 +601,24 @@ python scripts/cleanup_sources.py --manifest storage/inbox/inbox_manifest.json -
 ```
 Allow/Deny Filter beim Scannen:
 ```
-python scripts/run_chappie.py --mode llm-pipeline --pipeline-source /home/christoph/Downloads \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-source /home/christoph/Downloads \
   --pipeline-allow "*.pdf" --pipeline-deny "*_tmp*"
 ```
 Resume nach Abbruch:
 ```
-python scripts/run_chappie.py --mode llm-pipeline --pipeline-run-id <id> --pipeline-resume
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-run-id <id> --pipeline-resume
 ```
 Auto-Resume (wenn Manifest existiert, Standard bei gesetzter run-id):
 ```
-python scripts/run_chappie.py --mode llm-pipeline --pipeline-run-id <id>
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-run-id <id>
 ```
 Auto-Resume deaktivieren (wenn du bewusst neu starten willst):
 ```
-python scripts/run_chappie.py --mode llm-pipeline --pipeline-run-id <id> --pipeline-no-auto-resume
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-run-id <id> --pipeline-no-auto-resume
 ```
 Download-Cap deaktivieren:
 ```
-python scripts/run_chappie.py --mode llm-pipeline --pipeline-download-max-bytes 0
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-download-max-bytes 0
 ```
 Review-Tool:
 ```
@@ -627,45 +626,45 @@ python scripts/review_classification.py --workspace storage/pipelines/<id>
 ```
 Quality-Gate:
 ```
-python scripts/run_chappie.py --mode llm-pipeline --pipeline-quality
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-quality
 ```
 Quality-Gate mit Datensatz-Keywords:
 ```
 python scripts/add_dataset_keywords.py --input storage/pipelines/<id>/training_ready_units.jsonl --in-place
-python scripts/run_chappie.py --mode llm-pipeline --pipeline-quality \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-quality \
   --pipeline-quality-keywords-from-dataset \
   --pipeline-quality-keyword-field keywords \
   --pipeline-quality-keyword-min-hits 1
 ```
 Evaluation (Report):
 ```
-python scripts/run_chappie.py --mode llm-pipeline --pipeline-evaluate
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-evaluate
 ```
 Lite-Mode (ohne `custom-llm-lab`):
 ```
-python scripts/run_chappie.py --mode llm-pipeline --pipeline-lite
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-lite
 ```
 Hinweis: Lite-Mode nutzt automatisch `scripts/train_stub.py`, sofern kein
 Training-Script gesetzt ist.
 Stub-Training (ohne Trainings-Abhaengigkeiten):
 ```
-python scripts/run_chappie.py --mode llm-pipeline --pipeline-train-stub
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-train-stub
 ```
 Model-Registry anzeigen:
 ```
-python scripts/run_chappie.py --mode model-registry
+python scripts/run_chappie_tmux.py -- --mode model-registry
 ```
 Filter optional:
 ```
-python scripts/run_chappie.py --mode model-registry --registry-limit 5
-python scripts/run_chappie.py --mode model-registry --registry-run-id <id>
-python scripts/run_chappie.py --mode model-registry --registry-model-id <model>
-python scripts/run_chappie.py --mode model-registry --registry-nonzero
+python scripts/run_chappie_tmux.py -- --mode model-registry --registry-limit 5
+python scripts/run_chappie_tmux.py -- --mode model-registry --registry-run-id <id>
+python scripts/run_chappie_tmux.py -- --mode model-registry --registry-model-id <model>
+python scripts/run_chappie_tmux.py -- --mode model-registry --registry-nonzero
 ```
 Projekt-Overview:
 ```
-python scripts/run_chappie.py --mode overview
-python scripts/run_chappie.py --mode overview --overview-limit 5 --overview-save
+python scripts/run_chappie_tmux.py -- --mode overview
+python scripts/run_chappie_tmux.py -- --mode overview --overview-limit 5 --overview-save
 ```
 
 Chat Log Curation (Teaching Units):
@@ -692,7 +691,7 @@ Wichtige Bereiche:
 - `SystemConstraints`: harte Grenzen (kein Internet, keine Autonomie).
 Optional kann eine Config-Datei geladen werden:
 ```
-python scripts/run_chappie.py --config config.json
+python scripts/run_chappie_tmux.py -- --config config.json
 ```
 Default-Dateien:
 - `storage/config.json` (LLM-Defaults)

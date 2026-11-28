@@ -48,7 +48,9 @@ Workflow: `workflows/rkc_curation.py`.
 
 ## Workflow-Runner (Example-Workflows)
 Example-Workflows in `workflows/examples/` koennen per
-`python scripts/run_chappie.py --mode workflow` ausgefuehrt werden (PyYAML erforderlich).
+`python scripts/run_chappie_tmux.py -- --mode workflow` ausgefuehrt werden
+(PyYAML erforderlich; der Tmux-Launcher reicht den Modus an den internen
+Dispatcher weiter).
 Ausgaben werden als Markdown in das Workflow-Zielverzeichnis geschrieben und
 zusaetzlich als Artefakte in `storage/artifacts/` registriert
 (Versionen unter `storage/artifacts/workflow_versions.json`).
@@ -57,25 +59,25 @@ zusaetzlich als Artefakte in `storage/artifacts/` registriert
 Zwei Modi:
 - `transformers` (lokal, optional)
 - `llama_cpp` (GGUF, empfohlen fuer Jetson)
-Download via `scripts/run_chappie.py --mode llm-download`.
+Download via `scripts/run_chappie_tmux.py -- --mode llm-download`.
 Profile: `--profile jetson-orin-nano` setzt Jetson-Defaults.
 Einmalige Jetson-Abfrage: Beim ersten Start ohne Profil speichert Chappie die
 Antwort in `storage/settings.json`.
 
 ## Datenpipeline (Custom LLM Lab)
 Standard ist Lite-Mode (interne Schritte). Fuer den vollen Ablauf:
-`python scripts/run_chappie.py --mode llm-pipeline --pipeline-full`.
+`python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-full`.
 Optional integriert die Pipeline externe Curations-Skripte fuer:
 - Scanning, Klassifikation, Extraktion, Chunking, Dedup
 - Teaching-Unit-Extraktion und Export fuer Training
 - Optionales Unsloth-Training
-Modus: `scripts/run_chappie.py --mode llm-pipeline`.
+Modus: `scripts/run_chappie_tmux.py -- --mode llm-pipeline`.
 Projekt-Overview:
-`scripts/run_chappie.py --mode overview` (optional: `--overview-save`).
+`scripts/run_chappie_tmux.py -- --mode overview` (optional: `--overview-save`).
 Log-Report:
-`scripts/run_chappie.py --mode log-report` (liest pipeline_events.jsonl + fatal_errors.jsonl).
+`scripts/run_chappie_tmux.py -- --mode log-report` (liest pipeline_events.jsonl + fatal_errors.jsonl).
 Dataset Explorer:
-`scripts/run_chappie.py --mode dataset-explorer --dataset-explorer-run-id <run_id>`
+`scripts/run_chappie_tmux.py -- --mode dataset-explorer --dataset-explorer-run-id <run_id>`
 (TTY zeigt eine TUI-Ansicht; JSON mit `--dataset-explorer-json`).
 GPU:
 - Default: GPU erforderlich (ohne `--allow-cpu`).
@@ -95,7 +97,7 @@ Optionaler Schritt:
 Model-Registry:
 - `storage/models/registry.json` protokolliert Trainingsruns mit Report-Referenzen.
 Registry anzeigen:
-- `python scripts/run_chappie.py --mode model-registry`
+- `python scripts/run_chappie_tmux.py -- --mode model-registry`
 Filter optional:
 - `--registry-limit`, `--registry-run-id`, `--registry-model-id`, `--registry-nonzero`, `--registry-path`
 Lite-Mode:

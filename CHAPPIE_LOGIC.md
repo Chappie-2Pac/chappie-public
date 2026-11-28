@@ -19,10 +19,12 @@ without explicit user intent.
 
 ## Detailed explanation
 
-### 1) Startup flow (run_chappie)
-`scripts/run_chappie.py` is the main entrypoint.
-It loads settings, applies an optional hardware profile (e.g. Jetson),
-runs diagnostics, initializes security gates, then dispatches to a mode:
+### 1) Startup flow (single tmux launcher)
+`scripts/run_chappie_tmux.py` is the only user-facing runtime entrypoint.
+It creates the two-column tmux session and starts the internal dispatcher
+`scripts/run_chappie.py` in the main pane. The dispatcher loads settings,
+applies an optional hardware profile (e.g. Jetson), runs diagnostics,
+initializes security gates, then dispatches to a mode:
 CLI, workflow, pipeline, LLM interface, etc.
 Dataset explorer runs as a separate mode for coverage/quality summaries.
 
