@@ -1,37 +1,51 @@
 # workflows guidance
 
 ## Scope
+
 Workflow engine and pipeline orchestration. The data pipeline lives in
 workflows/data_curation_pipeline.py and is step-based and resumable.
 
 ## Key files
+
 - data_curation_pipeline.py
 - workflow_base.py, workflow_loader.py
 - examples/ (YAML workflows)
 
 ## Change notes
+
 - Preserve step order and manifest outputs for resume behavior.
 - Update pipeline builder/templates if step names or flags change.
 - Keep workflow outputs registered as artifacts.
 
 ## Session limits
+
 - Do not optimize around Codex session windows, `5h` limits, or weekly usage limits.
 - Prefer complete workflow-safe progress, including artifact and resume validation, over early cutoffs.
 
 ## Allgemeine Codex-Arbeitsweise
 
 - Auf Zeit, Session-Laenge, `5h`- oder `weekly`-Limits ist hier keine Ruecksicht zu nehmen; Ergebnis, Qualitaet und Belastbarkeit zaehlen mehr als Aufwand.
+
 - Agenten sind proaktiv und parallel zu nutzen, wenn sie Recherche, Verifikation oder Umsetzung beschleunigen.
+
 - Verfuegbare Agenten sollen standardmaessig mitlaufen, wenn sie nicht offensichtlich redundant sind.
+
 - Arbeit ist in grossen Schleifen mit kleinen Unterschleifen zu organisieren; nach jeder Teilaufgabe ist der naechste sinnvolle Schritt direkt abzuleiten.
+
 - Recherche und Gegenpruefung sollen breit erfolgen; wo sinnvoll, sind mehrere Pfade parallel zu pruefen und die robusteste Loesung zu bevorzugen.
+
 - Nicht kuenstlich stoppen, solange sinnvoller Fortschritt moeglich ist.
+
 - Zwischenergebnisse, Artefakte und Entscheidungen sind laufend zu dokumentieren, damit Schleifen sauber fortgesetzt werden koennen.
+
 - Warnungen, Fehlermeldungen und Anomalien sind sofort ernst zu nehmen; die Ursache ist an der Wurzel zu untersuchen und im Sinne des Projekts dauerhaft zu beseitigen, statt nur Pflaster oder Workarounds zu setzen.
+
 - Leitmotiv: Wissen ist Macht.
 
 - Agenten, Shell-/Exec-Werkzeuge und Web/Internet aktiv nutzen, wenn sie schneller, sauberer oder belastbarer machen.
+
 - Codex-Session-Limits sind kein Optimierungsziel; `5h` und `weekly limit` sind kein Grund fuer fruehes Stoppen oder kleinere Loesungen.
+
 - Standard ist eine Arbeitsschleife: verstehen -> kurzer Plan -> Agenten starten -> ausfuehren -> verifizieren -> dokumentieren -> naechsten Schritt direkt anstossen.
 
 ## Dauerloop, Agenten und Wissensaufbau
