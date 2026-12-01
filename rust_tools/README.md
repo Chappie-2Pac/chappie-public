@@ -1,6 +1,8 @@
-# Rust Tools
+# Rust Engine Tools
 
-Optional high-performance engines for chunking and deduplication.
+The Rust engines are the default implementations for chunking and
+deduplication in Chappie. The Python implementations remain available as an
+explicit compatibility override.
 
 Build (requires Rust + Cargo):
 ```
@@ -19,6 +21,12 @@ python scripts/run_chappie.py --mode llm-pipeline \
   --pipeline-dedup-engine rust \
   --pipeline-dedup-engine-bin rust_tools/chappie_dedup_engine/target/release/chappie_dedup_engine
 ```
+
+When the binaries are absent, Chappie attempts a local Cargo release build.
+If Cargo, a binary, or the required local tokenizer is unavailable, the
+pipeline records and reports a Python fallback. Select the Python engines
+explicitly with `--pipeline-chunk-engine python` and/or
+`--pipeline-dedup-engine python`.
 
 Notes:
 - Chunk engine needs a local tokenizer.json path (no network downloads).

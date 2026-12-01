@@ -2278,7 +2278,7 @@ class DataCurationPipeline:
             args.extend(["--code-max-lines", str(self.spec.code_max_lines)])
         if self.spec.code_overlap_lines is not None:
             args.extend(["--code-overlap-lines", str(self.spec.code_overlap_lines)])
-        engine = (self.spec.chunk_engine or "python").strip().lower()
+        engine = (self.spec.chunk_engine or "rust").strip().lower()
         bin_path = self.spec.chunk_engine_bin
         if engine == "rust" and not bin_path:
             crate_dir = ROOT / "rust_tools" / "chappie_chunk_engine"
@@ -2291,9 +2291,19 @@ class DataCurationPipeline:
             tokenizer_json = self.spec.chunk_tokenizer_json
             if not tokenizer_json or not Path(tokenizer_json).exists():
                 self.stats.setdefault("chunk_engine_fallback", []).append("tokenizer_missing")
+                print(
+                    "[Pipeline] Rust chunk engine unavailable (tokenizer missing); "
+                    "using Python fallback. Set --pipeline-chunk-engine python to choose it explicitly.",
+                    file=sys.stderr,
+                )
                 engine = "python"
             elif bin_path is None or not Path(bin_path).exists():
                 self.stats.setdefault("chunk_engine_fallback", []).append("binary_missing")
+                print(
+                    "[Pipeline] Rust chunk engine unavailable (binary missing); "
+                    "using Python fallback. Set --pipeline-chunk-engine python to choose it explicitly.",
+                    file=sys.stderr,
+                )
                 engine = "python"
         args.extend(["--engine", engine])
         if engine == "rust" and bin_path:
@@ -2327,7 +2337,7 @@ class DataCurationPipeline:
             self.outputs["train_chunks_dedup"] = str(output_dir)
         else:
             self.outputs["train_chunks_dedup"] = str(output_path)
-        engine = (self.spec.dedup_engine or "python").strip().lower()
+        engine = (self.spec.dedup_engine or "rust").strip().lower()
         bin_path = self.spec.dedup_engine_bin
         if engine == "rust" and not bin_path:
             crate_dir = ROOT / "rust_tools" / "chappie_dedup_engine"
@@ -2338,6 +2348,11 @@ class DataCurationPipeline:
             )
         if engine == "rust" and (bin_path is None or not Path(bin_path).exists()):
             self.stats.setdefault("dedup_engine_fallback", []).append("binary_missing")
+            print(
+                "[Pipeline] Rust dedup engine unavailable (binary missing); "
+                "using Python fallback. Set --pipeline-dedup-engine python to choose it explicitly.",
+                file=sys.stderr,
+            )
             engine = "python"
         args.extend(["--engine", engine])
         if engine == "rust" and bin_path:

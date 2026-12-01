@@ -123,8 +123,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--engine",
         choices=["python", "rust"],
-        default="python",
-        help="Dedup engine (default: python)",
+        default="rust",
+        help="Dedup engine (default: rust; python is an explicit override)",
     )
     parser.add_argument(
         "--engine-bin",

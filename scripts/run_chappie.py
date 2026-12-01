@@ -1747,8 +1747,8 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     pipeline.add_argument(
         "--pipeline-chunk-engine",
         choices=["python", "rust"],
-        default="python",
-        help="Chunking engine (default: settings; rust falls back to python if bin missing)",
+        default=None,
+        help="Chunking engine (default: rust from settings; python is an explicit override)",
     )
     pipeline.add_argument(
         "--pipeline-chunk-engine-bin",
@@ -1773,8 +1773,8 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     pipeline.add_argument(
         "--pipeline-dedup-engine",
         choices=["python", "rust"],
-        default="python",
-        help="Dedup engine (default: settings; rust falls back to python if bin missing)",
+        default=None,
+        help="Dedup engine (default: rust from settings; python is an explicit override)",
     )
     pipeline.add_argument(
         "--pipeline-dedup-engine-bin",
@@ -3169,8 +3169,8 @@ def _apply_pipeline_defaults(
         preextract_dir = str(defaults.get("fast_transcribe_preextract_dir", "") or "").strip()
         if force or preextract_dir:
             args.pipeline_fast_transcribe_preextract_dir = preextract_dir
-    if force or args.pipeline_chunk_engine == "python":
-        chunk_engine = str(defaults.get("chunk_engine", "") or "").strip().lower()
+    if force or not args.pipeline_chunk_engine:
+        chunk_engine = str(defaults.get("chunk_engine", "rust") or "rust").strip().lower()
         if chunk_engine in {"python", "rust"}:
             args.pipeline_chunk_engine = chunk_engine
     if force or not args.pipeline_chunk_engine_bin:
@@ -3189,8 +3189,8 @@ def _apply_pipeline_defaults(
         value = defaults.get("code_overlap_lines")
         if isinstance(value, int) and value >= 0:
             args.pipeline_code_overlap_lines = value
-    if force or args.pipeline_dedup_engine == "python":
-        dedup_engine = str(defaults.get("dedup_engine", "") or "").strip().lower()
+    if force or not args.pipeline_dedup_engine:
+        dedup_engine = str(defaults.get("dedup_engine", "rust") or "rust").strip().lower()
         if dedup_engine in {"python", "rust"}:
             args.pipeline_dedup_engine = dedup_engine
     if force or not args.pipeline_dedup_engine_bin:
