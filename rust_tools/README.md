@@ -28,6 +28,10 @@ pipeline records and reports a Python fallback. Select the Python engines
 explicitly with `--pipeline-chunk-engine python` and/or
 `--pipeline-dedup-engine python`.
 
+Cargo is separate from the Python `.venv`. The pipeline also searches
+`CARGO_HOME/bin/cargo`, `.venv/bin/cargo`, and the standard `~/.cargo/bin/cargo`
+location when Cargo is not on `PATH`.
+
 Both engines preserve source provenance and emit `chunk_index`/`chunk_total`
 metadata so full teaching extraction and resume can distinguish nested chunks.
 

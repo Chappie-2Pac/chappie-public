@@ -71,7 +71,13 @@ fn safe_output_name(value: &str) -> String {
         .unwrap_or(raw);
     let safe: String = stem
         .chars()
-        .map(|ch| if ch.is_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' })
+        .map(|ch| {
+            if ch.is_alphanumeric() || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '_'
+            }
+        })
         .collect();
     let safe = safe.trim_matches('_');
     let safe = if safe.is_empty() { "source" } else { safe };
@@ -112,9 +118,7 @@ fn main() -> anyhow::Result<()> {
     if args.shingle_size == 0 {
         anyhow::bail!("shingle-size must be greater than zero");
     }
-    if !args.jaccard_threshold.is_finite()
-        || !(0.0..=1.0).contains(&args.jaccard_threshold)
-    {
+    if !args.jaccard_threshold.is_finite() || !(0.0..=1.0).contains(&args.jaccard_threshold) {
         anyhow::bail!("jaccard-threshold must be a finite value between 0 and 1");
     }
     let input_path = PathBuf::from(&args.input);

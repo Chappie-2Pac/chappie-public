@@ -1218,7 +1218,7 @@ class DataCurationPipeline:
         target = crate_dir / "target" / "release" / binary_name
         if target.exists():
             return target
-        cargo = shutil.which("cargo")
+        cargo = self._find_cargo()
         if not cargo or not crate_dir.exists():
             return None
         print(
@@ -1236,6 +1236,29 @@ class DataCurationPipeline:
         except Exception:
             return None
         return target if target.exists() else None
+
+    @staticmethod
+    def _find_cargo() -> Optional[str]:
+        """Find Cargo even when the Python virtualenv hides rustup's PATH."""
+
+        discovered = shutil.which("cargo")
+        if discovered:
+            return discovered
+
+        candidates: List[Path] = []
+        configured_home = os.environ.get("CARGO_HOME", "").strip()
+        if configured_home:
+            candidates.append(Path(configured_home).expanduser() / "bin" / "cargo")
+        candidates.extend(
+            [
+                ROOT / ".venv" / "bin" / "cargo",
+                Path.home() / ".cargo" / "bin" / "cargo",
+            ]
+        )
+        for candidate in candidates:
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                return str(candidate)
+        return None
 
     def _acquire_locks(self) -> None:
         if not self.spec.locks_enabled:

@@ -91,6 +91,19 @@ def test_missing_rust_binary_builds_offline(monkeypatch, tmp_path):
     assert calls[0][0] == ["/usr/bin/cargo", "build", "--release", "--offline"]
 
 
+def test_find_cargo_uses_configured_cargo_home_when_path_is_missing(monkeypatch, tmp_path):
+    cargo_home = tmp_path / "cargo-home"
+    cargo = cargo_home / "bin" / "cargo"
+    cargo.parent.mkdir(parents=True)
+    cargo.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    cargo.chmod(0o755)
+
+    monkeypatch.setenv("CARGO_HOME", str(cargo_home))
+    monkeypatch.setattr(data_curation_pipeline.shutil, "which", lambda _name: None)
+
+    assert data_curation_pipeline.DataCurationPipeline._find_cargo() == str(cargo)
+
+
 def test_stale_tokenizer_path_reuses_local_model_tokenizer(tmp_path: Path):
     model_dir = tmp_path / "local-model"
     model_dir.mkdir()

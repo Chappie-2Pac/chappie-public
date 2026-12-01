@@ -37,7 +37,13 @@ fn safe_output_name(value: &str) -> String {
         .unwrap_or(raw);
     let safe: String = stem
         .chars()
-        .map(|ch| if ch.is_alphanumeric() || ch == '-' || ch == '_' { ch } else { '_' })
+        .map(|ch| {
+            if ch.is_alphanumeric() || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '_'
+            }
+        })
         .collect();
     let safe = safe.trim_matches('_');
     let safe = if safe.is_empty() { "source" } else { safe };
@@ -61,7 +67,12 @@ fn clean_text(text: &str) -> String {
     out.trim().to_string()
 }
 
-fn chunk_tokens(tokens: &[u32], chunk_size: usize, overlap: usize, min_tokens: usize) -> Vec<Vec<u32>> {
+fn chunk_tokens(
+    tokens: &[u32],
+    chunk_size: usize,
+    overlap: usize,
+    min_tokens: usize,
+) -> Vec<Vec<u32>> {
     let mut chunks = Vec::new();
     let mut start = 0usize;
     let n = tokens.len();
