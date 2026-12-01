@@ -1,0 +1,10 @@
+title = "Chappie public release scan"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "The generated release manifest contains public SHA-256 file digests, not credentials."
+paths = [
+  '''PUBLIC_RELEASE_MANIFEST''',
+]

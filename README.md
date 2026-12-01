@@ -1,10 +1,10 @@
-# Chappie (Alpha)
-Chappie_1.0-alpha
+# Chappie 1.0
+Chappie_1.0
 
 Chappie is a modular orchestration system for LLM work: harvest data, curate, transcribe, build teaching units,
-and keep everything traceable. It is GPU-first, layered, and non-autonomous by design. The project is in active
-alpha, so interfaces and pipelines can still evolve.
-Alpha phase completed: 11.01.26 20:00.
+and keep everything traceable. It is GPU-first, layered, and non-autonomous by design. This 1.0 release contains
+the complete source tree; interfaces and pipelines remain extensible.
+Release baseline: 1.0.0.
 
 ## What Chappie does
 
@@ -121,8 +121,7 @@ In CLI, type `start` for the Windows-style start menu.
 - final_plan.md: roadmap + phases
 - CHAPPIE_10_10_MANIFEST.md: full manifest (vision)
 - CHAPPIE_DOMINANCE_BLUEPRINT.md: strategy blueprint
-- Anmerkungen_des_Benutzers-erst-READ_ME.md-lesen.md: user priorities
-- CONTEXT_CAPSULE.md / STATUS_AUDIT.md: onboarding snapshot + audit status
+- PROJECT_GLOSSARY.md: public project glossary and terminology
 
 ## Main modes
 
@@ -486,7 +485,7 @@ python scripts/jetson_deploy.py --transport local --target-root /run/media/<user
 - `CHAPPIE_LOGIC.md` (architecture + module interaction)
 - `BENUTZER_DOKUMENTATION.md` (user guide)
 - `ENTWICKLER_DOKUMENTATION.md` (developer guide)
-- `LEARN_BOOK.md` (learning log + glossary)
+- `PROJECT_GLOSSARY.md` (public learning glossary + terminology)
 - `kurs_chappie/` (course part 1, 12 parts)
 - `kurs_chappie_advanced/` (course part 2, 12 parts)
 - `kurs_chappie_complete/` (complete 5-part reference course)
@@ -496,7 +495,7 @@ python scripts/jetson_deploy.py --transport local --target-root /run/media/<user
 ## New contributor map (first 60 minutes)
 
 Read order:
-- `README.md` -> `CHAPPIE_LOGIC.md` -> `final_plan.md` -> `LEARN_BOOK.md`
+- `README.md` -> `CHAPPIE_LOGIC.md` -> `final_plan.md` -> `PROJECT_GLOSSARY.md`
 
 Folder map (high level):
 - `chappie_core/`: core services (Access Guard, settings, pipeline builder, recovery)

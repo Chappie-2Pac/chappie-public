@@ -1612,7 +1612,7 @@ class ChappieCLI:
             Path("BENUTZER_DOKUMENTATION.md"),
             Path("ENTWICKLER_DOKUMENTATION.md"),
             Path("CHAPPIE_PROJEKT_DOKUMENTATION.md"),
-            Path("LEARN_BOOK.md"),
+            Path("PROJECT_GLOSSARY.md"),
             Path("help"),
         ]
         if self._ui_language() == "de":

@@ -77,7 +77,6 @@ PIPELINE_TEMPLATES: List[PipelineTemplate] = [
             "CHAPPIE_PROJEKT_DOKUMENTATION.md",
             "CHAPPIE_EXECUTION_CONTRACT.md",
             "CURATION_PLAYBOOK.md",
-            "MISTRAL_COPILOT_DRAFT.md",
             "help",
             "kurs_chappie",
             "kurs_chappie_advanced",

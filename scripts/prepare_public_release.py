@@ -1,0 +1,269 @@
+#!/usr/bin/env python3
+"""Build a complete, source-only public Chappie release staging tree.
+
+The source is read from a Git tree, never from the whole working directory.
+That keeps ignored runtime data, models, caches, credentials, and local state
+out of a release even when they exist beside the checkout.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import io
+import json
+import re
+import subprocess
+import tarfile
+from pathlib import Path, PurePosixPath
+from typing import Dict, Iterable, List, Tuple
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+EXCLUDED_PATHS = {
+    "Anmerkungen_des_Benutzers-erst-READ_ME.md-lesen.md",
+    "CODEX_NOTES.md",
+    "CONTEXT_CAPSULE.md",
+    "HANDOFF_CODEX.md",
+    "LEARN_BOOK.md",
+    "LEARN_NOTICES.md",
+    "MISTRAL_COPILOT_DRAFT.md",
+    "STATUS_AUDIT.md",
+    "plans/feature_training_material_intake.md",
+    "help/LEARN_BOOK.md",
+    "help/MISTRAL_COPILOT_DRAFT.md",
+}
+
+TEXT_SUFFIXES = {
+    ".py",
+    ".json",
+    ".md",
+    ".rst",
+    ".toml",
+    ".txt",
+    ".yaml",
+    ".yml",
+}
+
+
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Build a complete source-only public Chappie release tree."
+    )
+    parser.add_argument(
+        "--output",
+        required=True,
+        type=Path,
+        help="New output directory; it must not already exist.",
+    )
+    parser.add_argument(
+        "--source-ref",
+        default="HEAD",
+        help="Git tree to export (default: HEAD).",
+    )
+    parser.add_argument(
+        "--version",
+        default="1.0.0",
+        help="Release version to write into release metadata (default: 1.0.0).",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Report the export without creating the output directory.",
+    )
+    return parser.parse_args()
+
+
+def _git(*args: str) -> str:
+    result = subprocess.run(
+        ["git", *args],
+        cwd=ROOT,
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    return result.stdout.strip()
+
+
+def _archive_members(source_ref: str) -> Iterable[Tuple[str, bytes, int]]:
+    archive = subprocess.run(
+        ["git", "archive", "--format=tar", source_ref],
+        cwd=ROOT,
+        check=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    with tarfile.open(fileobj=io.BytesIO(archive.stdout), mode="r:") as tar:
+        for member in tar.getmembers():
+            path = PurePosixPath(member.name)
+            if path.is_absolute() or ".." in path.parts:
+                raise RuntimeError(f"unsafe archive path: {member.name}")
+            if member.isdir():
+                continue
+            if not member.isfile():
+                raise RuntimeError(f"unsupported non-file entry: {member.name}")
+            fileobj = tar.extractfile(member)
+            if fileobj is None:
+                raise RuntimeError(f"could not read archive entry: {member.name}")
+            yield member.name, fileobj.read(), member.mode
+
+
+def _is_excluded(path: str) -> bool:
+    name = PurePosixPath(path).name
+    return (
+        name == "AGENTS.md"
+        or name.endswith(".AGENTS.md")
+        or path in EXCLUDED_PATHS
+    )
+
+
+def _rewrite_text(path: str, text: str, version: str) -> str:
+    suffix = PurePosixPath(path).suffix.lower()
+
+    if suffix in {".md", ".rst", ".txt", ".yaml", ".yml"}:
+        text = text.replace("/home/christoph", "/home/<user>")
+        text = text.replace("/home/tuxedo", "/home/<user>")
+        text = text.replace("LEARN_BOOK.md", "PROJECT_GLOSSARY.md")
+        text = text.replace("LEARN_BOOK", "PROJECT_GLOSSARY")
+
+    if path == "scripts/pipeline_speed_benchmark.py":
+        text = text.replace(
+            'DEFAULT_SOURCE = Path("/home/<user>/Downloads/test_daten_mix")',
+            'DEFAULT_SOURCE = Path.home() / "Downloads" / "test_daten_mix"',
+        )
+        text = text.replace(
+            'DEFAULT_SOURCE = Path("/home/christoph/Downloads/test_daten_mix")',
+            'DEFAULT_SOURCE = Path.home() / "Downloads" / "test_daten_mix"',
+        )
+
+    if path == "pyproject.toml":
+        text = re.sub(
+            r'(?m)^version\s*=\s*"[^"]+"$',
+            f'version = "{version}"',
+            text,
+            count=1,
+        )
+
+    if path == "README.md":
+        text = text.replace("Chappie_1.0-alpha", f"Chappie_{version.rsplit('.', 1)[0]}")
+
+    if path in {"chappie_core/config.py", "chappie_core/self_description.py"}:
+        text = text.replace('"1.0-alpha"', f'"{version}"')
+
+    if path == "CHAPPIE_PROJEKT_DOKUMENTATION.md":
+        text = text.replace("Status: `1.0-alpha`", f"Status: `{version}`")
+
+    return text
+
+
+def _rewrite(path: str, payload: bytes, version: str) -> bytes:
+    suffix = PurePosixPath(path).suffix.lower()
+    if suffix not in TEXT_SUFFIXES and path != "scripts/pipeline_speed_benchmark.py":
+        return payload
+    try:
+        text = payload.decode("utf-8")
+    except UnicodeDecodeError:
+        return payload
+    return _rewrite_text(path, text, version).encode("utf-8")
+
+
+def _write_file(output: Path, path: str, payload: bytes) -> str:
+    target = output / Path(*PurePosixPath(path).parts)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(payload)
+    mode = 0o755 if payload.startswith(b"#!") else 0o644
+    target.chmod(mode)
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _write_manifests(
+    output: Path,
+    *,
+    source_ref: str,
+    source_commit: str,
+    version: str,
+    included: Dict[str, str],
+    excluded: List[str],
+) -> None:
+    payload = {
+        "release_version": version,
+        "source_ref": source_ref,
+        "source_commit": source_commit,
+        "source_only": True,
+        "included_file_count": len(included),
+        "excluded_file_count": len(excluded),
+        "excluded_files": excluded,
+        "sha256": dict(sorted(included.items())),
+    }
+    (output / "PUBLIC_RELEASE_MANIFEST.json").write_text(
+        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    (output / "PUBLIC_RELEASE_MANIFEST.json").chmod(0o644)
+    lines = [
+        "# Chappie Public Release Manifest",
+        "",
+        f"- Release version: `{version}`",
+        f"- Source commit: `{source_commit}`",
+        f"- Included source files: `{len(included)}`",
+        f"- Excluded private/internal files: `{len(excluded)}`",
+        "- Runtime data, models, caches, credentials, and local state are not read from the working tree.",
+        "",
+        "The JSON manifest contains the complete SHA-256 inventory of the included source files; the generated manifests are not part of that inventory.",
+        "",
+    ]
+    (output / "PUBLIC_RELEASE_MANIFEST.md").write_text("\n".join(lines), encoding="utf-8")
+    (output / "PUBLIC_RELEASE_MANIFEST.md").chmod(0o644)
+
+
+def build_release(output: Path, source_ref: str, version: str) -> Dict[str, object]:
+    if output.exists():
+        raise FileExistsError(f"output already exists: {output}")
+    source_commit = _git("rev-parse", source_ref)
+    included: Dict[str, str] = {}
+    excluded: List[str] = []
+    output.mkdir(parents=True)
+    for path, payload, _mode in _archive_members(source_ref):
+        if _is_excluded(path):
+            excluded.append(path)
+            continue
+        included[path] = _write_file(output, path, _rewrite(path, payload, version))
+    _write_manifests(
+        output,
+        source_ref=source_ref,
+        source_commit=source_commit,
+        version=version,
+        included=included,
+        excluded=sorted(excluded),
+    )
+    return {
+        "source_commit": source_commit,
+        "included_file_count": len(included),
+        "excluded_file_count": len(excluded),
+        "excluded_files": sorted(excluded),
+    }
+
+
+def main() -> int:
+    args = _parse_args()
+    if args.dry_run:
+        source_commit = _git("rev-parse", args.source_ref)
+        paths = [path for path, _payload, _mode in _archive_members(args.source_ref)]
+        excluded = sorted(path for path in paths if _is_excluded(path))
+        included = [path for path in paths if path not in excluded]
+        print(json.dumps({
+            "source_commit": source_commit,
+            "included_file_count": len(included),
+            "excluded_file_count": len(excluded),
+            "excluded_files": excluded,
+        }, indent=2))
+        return 0
+    result = build_release(args.output, args.source_ref, args.version)
+    print(json.dumps({"output": str(args.output), **result}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

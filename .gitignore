@@ -31,6 +31,12 @@ rust_tools/**/target/
 # ===============================
 .env
 .env.local
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*.secret
 
 # ===============================
 # Logs & Diagnostics
@@ -95,6 +101,22 @@ models/
 *.bin
 *.gguf
 *.safetensors
+*.pt
+*.pth
+*.ckpt
+*.onnx
+
+# Local databases and serialized runtime state
+*.db
+*.sqlite
+*.sqlite3
+
+# Local tooling, agent state, and user material
+.agents/
+.aws/
+.codex/
+Papierkorb/
+Projektideen/
 
 # ===============================
 # Example Inputs (keep markdown placeholders)

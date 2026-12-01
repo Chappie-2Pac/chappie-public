@@ -130,7 +130,7 @@ Playbook: `CURATION_PLAYBOOK.md`.
 - Profile-CLI: `scripts/tts_profiles.py` (create/list/show/speak)
 
 ## Projektstatus
-Status: `1.0-alpha`
+Status: `1.0.0`
 Fokus: stabiler Core, saubere Memory-Architektur, klare Constraints.
 Frontend-LLM ist aktuell deaktiviert (Policy), deterministisches LLM-Interface bleibt aktiv.
 
