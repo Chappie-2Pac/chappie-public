@@ -79,7 +79,8 @@ dem normalen Geheimnisscan.
 - `.venv/` wird nicht gelesen und nicht veröffentlicht; er bleibt lokale
   Testumgebung für optionale Erweiterungen und Abhängigkeiten.
 - `133 passed` in der Pytest-Suite.
-- `292` Python-Dateien per AST geprüft, ohne Parse-Fehler.
+- `291` Python-Dateien im öffentlichen Staging per AST geprüft, ohne Parse-Fehler
+  (`292` Python-Dateien sind im privaten Release-Prep-Commit getrackt).
 - Paketbau erfolgreich als `chappie-core 1.0.0`.
 - `gitleaks` ohne Befund; die Hashwerte im generierten Manifest sind über die
   eng begrenzte Konfiguration als öffentliche Dateidigests dokumentiert.
