@@ -1,9 +1,15 @@
+import hashlib
+import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 
+from export_training_ready_units import main as export_main
 from export_training_ready_units import repair_export_record, route_record
+import ingest_teaching_units_jsonl as ingest_units
+import teaching_unit_extractor
+from teaching_unit_extractor import _provenance_from_extracted_item, _source_key
 
 
 def test_export_routes_only_traceable_records_to_accepted():
@@ -82,3 +88,216 @@ def test_export_classifies_noisy_transcripts_separately(tmp_path):
     assert status == "review"
     assert "review_source_transcription_noise" in flags
     assert "review_unsubstantiated" not in flags
+
+
+def test_teaching_unit_extractor_carries_extraction_provenance(tmp_path):
+    source = tmp_path / "lesson.txt"
+    source.write_text("A local source.", encoding="utf-8")
+    source_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+
+    provenance = _provenance_from_extracted_item(
+        {
+            "name": source.name,
+            "source_file": source.name,
+            "source_sha256": source_hash,
+            "extraction_method": "speech_transcription",
+        },
+        str(source),
+    )
+
+    assert provenance == {
+        "source_file": source.name,
+        "source_path": str(source),
+        "source_sha256": source_hash,
+        "extraction_method": "speech_transcription",
+    }
+
+
+def test_teaching_resume_key_distinguishes_legacy_chunks_without_indices():
+    first = _source_key("lesson.md", None, text="first chunk")
+    second = _source_key("lesson.md", None, text="second chunk")
+
+    assert first != second
+
+
+def test_source_key_tolerates_malformed_chunk_indices():
+    first = _source_key(
+        "lesson.md",
+        "legacy-a",
+        source_chunk_index="legacy-source-a",
+        text="same content",
+    )
+    second = _source_key(
+        "lesson.md",
+        "legacy-b",
+        source_chunk_index="legacy-source-b",
+        text="same content",
+    )
+
+    assert first != second
+    assert "legacy-a" not in first
+    assert "legacy-source-a" not in first
+
+
+def test_teaching_unit_extractor_main_writes_provenance(tmp_path, monkeypatch):
+    source = tmp_path / "lesson.txt"
+    source.write_text("source text " * 60, encoding="utf-8")
+    source_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+    input_path = tmp_path / "extracted_text.jsonl"
+    output_path = tmp_path / "teaching_units.jsonl"
+    input_path.write_text(
+        json.dumps(
+            {
+                "path": str(source),
+                "name": source.name,
+                "text": "source text " * 60,
+                "source_sha256": source_hash,
+                "extraction_method": "text_local",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(teaching_unit_extractor, "INPUT_FILE", input_path)
+    monkeypatch.setattr(teaching_unit_extractor, "OUTPUT_FILE", output_path)
+    monkeypatch.setattr(teaching_unit_extractor, "guard_url", lambda url, **_: url)
+    monkeypatch.setattr(
+        teaching_unit_extractor,
+        "call_ollama",
+        lambda _prompt: json.dumps([{"type": "Concept", "core_idea": "Preserve provenance."}]),
+    )
+    monkeypatch.setattr(teaching_unit_extractor.time, "sleep", lambda _seconds: None)
+
+    teaching_unit_extractor.main([])
+    record = json.loads(output_path.read_text(encoding="utf-8").splitlines()[0])
+    assert record["source_sha256"] == source_hash
+    assert record["extraction_method"] == "text_local"
+
+
+def test_teaching_unit_extractor_derives_provenance_from_chunk_directory(tmp_path, monkeypatch):
+    source = tmp_path / "lesson.txt"
+    source.write_text("source text " * 60, encoding="utf-8")
+    input_dir = tmp_path / "dedup_chunks"
+    input_dir.mkdir()
+    (input_dir / "chunk.jsonl").write_text(
+        json.dumps(
+            {
+                "source_path": str(source),
+                "text": "source text " * 60,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "teaching_units.jsonl"
+    monkeypatch.setattr(teaching_unit_extractor, "guard_url", lambda url, **_: url)
+    monkeypatch.setattr(
+        teaching_unit_extractor,
+        "call_ollama",
+        lambda _prompt: json.dumps([{"type": "Concept", "core_idea": "Derive provenance."}]),
+    )
+    monkeypatch.setattr(teaching_unit_extractor.time, "sleep", lambda _seconds: None)
+
+    teaching_unit_extractor.main(
+        ["--input", str(input_dir), "--output", str(output_path)]
+    )
+    record = json.loads(output_path.read_text(encoding="utf-8").splitlines()[0])
+
+    assert record["source_file"] == source.name
+    assert record["source_sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
+    assert record["extraction_method"] == "jsonl_chunk"
+
+
+def test_full_export_recomputes_missing_source_hash(tmp_path, monkeypatch):
+    import duckdb
+
+    source = tmp_path / "lesson.txt"
+    source.write_text(
+        "A local source explains deterministic pipeline export and provenance fields.",
+        encoding="utf-8",
+    )
+    db_path = tmp_path / "data_curator.db"
+    con = duckdb.connect(str(db_path))
+    con.execute(
+        "CREATE TABLE teaching_units (unit_id VARCHAR, source_file VARCHAR, unit_type VARCHAR, topic VARCHAR, content JSON)"
+    )
+    con.execute(
+        "CREATE TABLE teaching_unit_reviews (unit_id VARCHAR, decision VARCHAR, quality DOUBLE, engineering_value DOUBLE, notes VARCHAR)"
+    )
+    con.execute("CREATE TABLE files (file_id VARCHAR, path VARCHAR, filename VARCHAR, sha256 VARCHAR)")
+    content = {
+        "text": "A local source explains deterministic pipeline export and provenance fields.",
+        "source_path": str(source),
+        "source_file": source.name,
+        "extraction_method": "text_local",
+    }
+    con.execute(
+        "INSERT INTO teaching_units VALUES (?, ?, ?, ?, ?)",
+        ["unit-1", None, "curated", "Pipeline", json.dumps(content)],
+    )
+    con.close()
+
+    prefix = tmp_path / "training_ready_units"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "export_training_ready_units.py",
+            "--db",
+            str(db_path),
+            "--output-prefix",
+            str(prefix),
+        ],
+    )
+    export_main()
+
+    rows = [
+        json.loads(line)
+        for line in (tmp_path / "training_ready_units.accepted.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    ]
+    assert len(rows) == 1
+    assert rows[0]["source_sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
+    assert rows[0]["extraction_method"] == "text_local"
+
+
+def test_ingest_preserves_provenance_in_db_content(tmp_path, monkeypatch):
+    import duckdb
+
+    source = tmp_path / "lesson.txt"
+    source.write_text("A source for the ingestion provenance test.", encoding="utf-8")
+    source_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+    input_path = tmp_path / "teaching_units.jsonl"
+    input_path.write_text(
+        json.dumps(
+            {
+                "topic": "Ingestion",
+                "core_idea": "Provenance survives database ingest.",
+                "source_file": source.name,
+                "source_path": str(source),
+                "source_sha256": source_hash,
+                "extraction_method": "speech_transcription",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    db_path = tmp_path / "data_curator.db"
+    con = duckdb.connect(str(db_path))
+    con.execute(
+        "CREATE TABLE teaching_units (unit_id VARCHAR, source_file VARCHAR, unit_type VARCHAR, topic VARCHAR, content JSON, created_at TIMESTAMP)"
+    )
+    con.close()
+
+    monkeypatch.setattr(ingest_units, "DB_PATH", db_path)
+    monkeypatch.setattr(ingest_units, "JSONL_PATH", input_path)
+    ingest_units.ingest()
+
+    con = duckdb.connect(str(db_path), read_only=True)
+    stored = con.execute("SELECT content FROM teaching_units").fetchone()[0]
+    con.close()
+    content = json.loads(stored)
+    assert content["source_sha256"] == source_hash
+    assert content["extraction_method"] == "speech_transcription"
+    assert content["raw"]["source_sha256"] == source_hash

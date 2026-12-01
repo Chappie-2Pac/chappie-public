@@ -2,14 +2,38 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import os
 from pathlib import Path
+import shutil
+import tempfile
 from typing import Any, Dict, List, Optional
+import warnings
 
 
 DEFAULT_SETTINGS_PATH = Path("storage") / "settings.json"
 _SETTINGS_ENV = os.environ.get("CHAPPIE_SETTINGS_PATH", "").strip()
 SETTINGS_PATH = Path(_SETTINGS_ENV) if _SETTINGS_ENV else DEFAULT_SETTINGS_PATH
+_LOGGER = logging.getLogger(__name__)
+
+
+class SettingsLoadWarning(UserWarning):
+    """A settings file was recovered or normalized with a visible warning."""
+
+
+class SettingsLoadError(ValueError):
+    """Raised when strict settings loading rejects a damaged settings file."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        path: Path,
+        recovery_path: Optional[Path] = None,
+    ) -> None:
+        super().__init__(message)
+        self.path = path
+        self.recovery_path = recovery_path
 
 WORKFLOW_DEFAULTS: Dict[str, Any] = {
     "auto_boost": False,
@@ -354,7 +378,10 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "llm_front_history_limit": 12,
     "llm_front_tool_max_calls": 2,
     "llm_front_prompt": "llm>",
-    "llm_doctor_on_start": True,
+    # Startup must stay local and non-autonomous.  Enable the doctor
+    # explicitly after a model has been downloaded by the user.
+    "llm_doctor_on_start": False,
+    "llm_doctor_allow_download": False,
     "llm_interface_mode": "deterministic",
     "llm_interface_use_kb": False,
     "llm_interface_kb_profile": "docs",
@@ -542,8 +569,11 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "jetson_sync_excludes": [],
     "jetson_sync_extra_args": [],
     "pipeline_workspace_root": "",
-    "workflow_defaults": WORKFLOW_DEFAULTS.copy(),
-    "pipeline_defaults": PIPELINE_DEFAULTS.copy(),
+    # These are deliberately deep copies.  Both defaults contain mutable
+    # lists, and a caller must never be able to mutate the module constants by
+    # changing a value returned from load_settings().
+    "workflow_defaults": copy.deepcopy(WORKFLOW_DEFAULTS),
+    "pipeline_defaults": copy.deepcopy(PIPELINE_DEFAULTS),
     "reasoning_mode": "auto",
     "reasoning_max_tokens_fast": None,
     "reasoning_max_tokens_deep": None,
@@ -578,21 +608,270 @@ def resolve_reasoning_max_tokens(settings: Dict[str, Any], mode: str) -> Optiona
     return max(1, tokens)
 
 
+_TRUE_BOOL_STRINGS = frozenset({"1", "on", "true", "yes", "y", "enabled"})
+_FALSE_BOOL_STRINGS = frozenset({"0", "off", "false", "no", "n", "disabled"})
+
+
+def _settings_path(path: Any) -> Path:
+    """Return a Path while keeping the public loader tolerant of path-like input."""
+
+    return path if isinstance(path, Path) else Path(path)
+
+
+def _settings_issue(issues: List[str], path: str, message: str) -> None:
+    label = path or "<root>"
+    issues.append(f"{label}: {message}")
+
+
+def _safe_bool_default(path: str, default: bool) -> bool:
+    """Choose a fail-closed fallback for malformed security switches."""
+
+    key = path.rsplit(".", 1)[-1]
+    if path.startswith("search_modules.") and key == "enabled":
+        return False
+    if key.startswith("allow_") or key in {
+        "hub_allow_remote",
+        "booster_enable_web",
+        "access_guard_allow_rekey",
+        "llm_doctor_allow_download",
+        "train_allow_download",
+    }:
+        return False
+    if key in {
+        "access_guard_enabled",
+        "integrity_enabled",
+        "integrity_autobaseline",
+        "integrity_fail_on_mismatch",
+        "hub_require_token",
+        "hub_require_access_guard",
+    }:
+        return True
+    return default
+
+
+def _safe_invalid_value(default: Any, path: str) -> Any:
+    """Return a safe copy when a known container in settings is malformed."""
+
+    value = copy.deepcopy(default)
+    if path == "network_policy" and isinstance(value, dict):
+        for key in tuple(value):
+            if key.startswith("allow_"):
+                value[key] = False
+    elif path == "search_modules" and isinstance(value, dict):
+        for module in value.values():
+            if isinstance(module, dict) and "enabled" in module:
+                module["enabled"] = False
+    elif path.startswith("search_modules.") and isinstance(value, dict):
+        if "enabled" in value:
+            value["enabled"] = False
+    return value
+
+
+def _coerce_bool(
+    value: Any,
+    *,
+    default: bool,
+    path: str,
+    issues: List[str],
+) -> bool:
+    """Coerce JSON bool spellings without treating non-empty strings as true."""
+
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        normalized = value.strip().casefold()
+        if normalized in _TRUE_BOOL_STRINGS:
+            return True
+        if normalized in _FALSE_BOOL_STRINGS:
+            return False
+    elif isinstance(value, (int, float)) and not isinstance(value, bool):
+        if value == 1:
+            return True
+        if value == 0:
+            return False
+
+    safe_default = _safe_bool_default(path, default)
+    _settings_issue(
+        issues,
+        path,
+        f"invalid boolean value {value!r}; using the safe default {safe_default!r}",
+    )
+    return safe_default
+
+
+def _normalize_known_types(
+    defaults: Dict[str, Any],
+    values: Dict[str, Any],
+    *,
+    issues: List[str],
+    prefix: str = "",
+) -> Dict[str, Any]:
+    """Normalize known JSON shapes while preserving unknown compatibility keys."""
+
+    normalized = copy.deepcopy(values)
+    for key, default in defaults.items():
+        if key not in values:
+            continue
+        path = f"{prefix}.{key}" if prefix else key
+        value = values[key]
+        if isinstance(default, bool):
+            normalized[key] = _coerce_bool(
+                value,
+                default=default,
+                path=path,
+                issues=issues,
+            )
+        elif isinstance(default, dict):
+            if isinstance(value, dict):
+                normalized[key] = _normalize_known_types(
+                    default,
+                    value,
+                    issues=issues,
+                    prefix=path,
+                )
+            else:
+                _settings_issue(
+                    issues,
+                    path,
+                    f"expected an object, got {type(value).__name__}; using a safe default",
+                )
+                normalized[key] = _safe_invalid_value(default, path)
+        elif isinstance(default, list):
+            if isinstance(value, list):
+                normalized[key] = copy.deepcopy(value)
+            else:
+                _settings_issue(
+                    issues,
+                    path,
+                    f"expected a list, got {type(value).__name__}; using a safe default",
+                )
+                normalized[key] = copy.deepcopy(default)
+    return normalized
+
+
+def _normalize_pipeline_presets(
+    value: Any,
+    *,
+    issues: List[str],
+) -> Dict[str, Any]:
+    """Apply the same bool/container checks to user-defined pipeline presets."""
+
+    if not isinstance(value, dict):
+        _settings_issue(
+            issues,
+            "pipeline_presets",
+            f"expected an object, got {type(value).__name__}; using an empty preset map",
+        )
+        return {}
+
+    normalized: Dict[str, Any] = {}
+    for name, payload in value.items():
+        preset_name = str(name)
+        path = f"pipeline_presets.{preset_name}"
+        if not isinstance(payload, dict):
+            _settings_issue(
+                issues,
+                path,
+                f"expected an object, got {type(payload).__name__}; ignoring preset",
+            )
+            continue
+        preset_defaults = PIPELINE_PRESETS.get(preset_name, {})
+        if not isinstance(preset_defaults, dict):
+            preset_defaults = {}
+        normalized[preset_name] = _normalize_known_types(
+            preset_defaults,
+            payload,
+            issues=issues,
+            prefix=path,
+        )
+    return normalized
+
+
+def _safe_recovery_defaults() -> Dict[str, Any]:
+    """Return local-only defaults for an unreadable or structurally broken file."""
+
+    safe = copy.deepcopy(DEFAULT_SETTINGS)
+    safe["search_provider"] = "none"
+    safe["booster_enable_web"] = False
+    safe["hub_allow_remote"] = False
+    safe["access_guard_enabled"] = True
+    safe["access_guard_allow_rekey"] = False
+    safe["integrity_enabled"] = True
+    safe["integrity_autobaseline"] = True
+    safe["integrity_fail_on_mismatch"] = True
+    safe["hub_require_token"] = True
+    safe["hub_require_access_guard"] = True
+    network_policy = safe.get("network_policy")
+    if isinstance(network_policy, dict):
+        for key in tuple(network_policy):
+            if key.startswith("allow_"):
+                network_policy[key] = False
+    modules = safe.get("search_modules")
+    if isinstance(modules, dict):
+        for module in modules.values():
+            if isinstance(module, dict) and "enabled" in module:
+                module["enabled"] = False
+    return safe
+
+
+def _backup_settings_file(path: Path, *, suffix: str) -> Optional[Path]:
+    """Preserve a damaged file without overwriting an earlier recovery copy."""
+
+    if not path.is_file():
+        return None
+    try:
+        source_bytes = path.read_bytes()
+    except OSError:
+        source_bytes = None
+    candidate = path.with_name(f"{path.name}{suffix}")
+    counter = 1
+    while candidate.exists():
+        if source_bytes is not None:
+            try:
+                if candidate.read_bytes() == source_bytes:
+                    return candidate
+            except OSError:
+                pass
+        candidate = path.with_name(f"{path.name}{suffix}.{counter}")
+        counter += 1
+    try:
+        shutil.copy2(path, candidate)
+    except OSError as exc:
+        _LOGGER.warning("Could not preserve damaged settings file %s: %s", path, exc)
+        return None
+    return candidate
+
+
+def _report_settings_issues(
+    path: Path,
+    issues: List[str],
+    *,
+    recovery_path: Optional[Path] = None,
+) -> None:
+    details = "; ".join(issues)
+    message = f"Settings file {path} needs recovery: {details}"
+    if recovery_path is not None:
+        message += f" (preserved as {recovery_path})"
+    _LOGGER.warning(message)
+    warnings.warn(message, SettingsLoadWarning, stacklevel=3)
+
+
 def _merge_defaults(defaults: Dict[str, Any], overrides: Any) -> Dict[str, Any]:
-    merged = defaults.copy()
+    merged = copy.deepcopy(defaults)
     if isinstance(overrides, dict):
         for key, value in overrides.items():
             if isinstance(value, dict) and isinstance(merged.get(key), dict):
-                nested = merged.get(key, {}).copy()
-                nested.update(value)
+                nested = copy.deepcopy(merged.get(key, {}))
+                nested.update(copy.deepcopy(value))
                 merged[key] = nested
             else:
-                merged[key] = value
+                merged[key] = copy.deepcopy(value)
     return merged
 
 
 def get_workflow_defaults(settings: Dict[str, Any]) -> Dict[str, Any]:
-    return _merge_defaults(WORKFLOW_DEFAULTS, settings.get("workflow_defaults"))
+    merged = _merge_defaults(WORKFLOW_DEFAULTS, settings.get("workflow_defaults"))
+    return _normalize_known_types(WORKFLOW_DEFAULTS, merged, issues=[])
 
 
 def get_pipeline_presets(settings: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
@@ -602,9 +881,14 @@ def get_pipeline_presets(settings: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
         for name, payload in overrides.items():
             if not isinstance(payload, dict):
                 continue
-            merged = presets.get(str(name), {}).copy()
-            merged.update(payload)
-            presets[str(name)] = merged
+            merged = copy.deepcopy(presets.get(str(name), {}))
+            merged.update(copy.deepcopy(payload))
+            schema = PIPELINE_PRESETS.get(str(name), {})
+            presets[str(name)] = _normalize_known_types(
+                schema if isinstance(schema, dict) else {},
+                merged,
+                issues=[],
+            )
     return presets
 
 
@@ -630,13 +914,13 @@ def get_pipeline_defaults(
     defaults = _merge_defaults(PIPELINE_DEFAULTS, settings.get("pipeline_defaults"))
     preset_names = _parse_preset_list(preset or settings.get("pipeline_preset_default"))
     if not preset_names:
-        return defaults
+        return _normalize_known_types(PIPELINE_DEFAULTS, defaults, issues=[])
     presets = get_pipeline_presets(settings)
     for name in preset_names:
         payload = presets.get(name)
         if isinstance(payload, dict):
             defaults = _merge_defaults(defaults, payload)
-    return defaults
+    return _normalize_known_types(PIPELINE_DEFAULTS, defaults, issues=[])
 
 
 def normalize_search_module_key(provider: str) -> Optional[str]:
@@ -658,13 +942,21 @@ def normalize_search_modules(raw: Any) -> Dict[str, Dict[str, Any]]:
         return modules
     for key, value in raw.items():
         if not isinstance(value, dict):
+            normalized = normalize_search_module_key(key)
+            if normalized and normalized in modules:
+                modules[normalized]["enabled"] = False
             continue
         normalized = normalize_search_module_key(key)
         if not normalized or normalized not in modules:
             continue
-        merged = modules[normalized].copy()
-        merged.update(value)
-        modules[normalized] = merged
+        merged = copy.deepcopy(modules[normalized])
+        merged.update(copy.deepcopy(value))
+        modules[normalized] = _normalize_known_types(
+            SEARCH_MODULE_DEFAULTS[normalized],
+            merged,
+            issues=[],
+            prefix=f"search_modules.{normalized}",
+        )
     return modules
 
 
@@ -676,10 +968,23 @@ def get_search_module(settings: Dict[str, Any], provider: str) -> tuple[Dict[str
     if not normalized:
         return {}, True
     module = modules.get(normalized)
-    if not isinstance(module, dict):
+    if module is None:
         return {}, True
-    enabled = bool(module.get("enabled", True))
-    return dict(module), enabled
+    if not isinstance(module, dict):
+        return {}, False
+    normalized_module = _normalize_known_types(
+        SEARCH_MODULE_DEFAULTS[normalized],
+        module,
+        issues=[],
+        prefix=f"search_modules.{normalized}",
+    )
+    enabled = _coerce_bool(
+        normalized_module.get("enabled", True),
+        default=True,
+        path=f"search_modules.{normalized}.enabled",
+        issues=[],
+    )
+    return copy.deepcopy(normalized_module), enabled
 
 
 def _is_blank(value: Any) -> bool:
@@ -794,17 +1099,59 @@ def _apply_search_module_overrides(
             settings["veronica_seed_hosts"] = list(veronica.get("seed_hosts"))
 
 
-def load_settings(path: Path = SETTINGS_PATH) -> Dict[str, Any]:
+def load_settings(
+    path: Path = SETTINGS_PATH,
+    *,
+    strict: bool = False,
+) -> Dict[str, Any]:
+    path = _settings_path(path)
     if not path.exists():
-        return DEFAULT_SETTINGS.copy()
+        return copy.deepcopy(DEFAULT_SETTINGS)
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return DEFAULT_SETTINGS.copy()
+    except Exception as exc:
+        reason = f"could not parse JSON ({exc})"
+        recovery_path = _backup_settings_file(path, suffix=".corrupt")
+        message = f"Settings file {path} needs recovery: {reason}"
+        if recovery_path is not None:
+            message += f" (preserved as {recovery_path})"
+        _LOGGER.warning(message)
+        if strict:
+            raise SettingsLoadError(
+                message,
+                path=path,
+                recovery_path=recovery_path,
+            ) from exc
+        warnings.warn(message, SettingsLoadWarning, stacklevel=2)
+        return _safe_recovery_defaults()
     if not isinstance(payload, dict):
-        return DEFAULT_SETTINGS.copy()
-    merged = DEFAULT_SETTINGS.copy()
-    merged.update(payload)
+        reason = f"expected a JSON object, got {type(payload).__name__}"
+        recovery_path = _backup_settings_file(path, suffix=".corrupt")
+        message = f"Settings file {path} needs recovery: {reason}"
+        if recovery_path is not None:
+            message += f" (preserved as {recovery_path})"
+        _LOGGER.warning(message)
+        if strict:
+            raise SettingsLoadError(
+                message,
+                path=path,
+                recovery_path=recovery_path,
+            )
+        warnings.warn(message, SettingsLoadWarning, stacklevel=2)
+        return _safe_recovery_defaults()
+
+    issues: List[str] = []
+    merged = copy.deepcopy(DEFAULT_SETTINGS)
+    merged.update(copy.deepcopy(payload))
+    merged = _normalize_known_types(
+        DEFAULT_SETTINGS,
+        merged,
+        issues=issues,
+    )
+    merged["pipeline_presets"] = _normalize_pipeline_presets(
+        merged.get("pipeline_presets"),
+        issues=issues,
+    )
     module_payload_keys: set[str] = set()
     raw_modules = payload.get("search_modules")
     if isinstance(raw_modules, dict):
@@ -817,12 +1164,43 @@ def load_settings(path: Path = SETTINGS_PATH) -> Dict[str, Any]:
         _apply_search_module_overrides(merged, module_payload_keys)
     merged["workflow_defaults"] = get_workflow_defaults(merged)
     merged["pipeline_defaults"] = get_pipeline_defaults(merged)
+    if issues:
+        recovery_path = _backup_settings_file(path, suffix=".invalid")
+        _report_settings_issues(path, issues, recovery_path=recovery_path)
+        if strict:
+            message = f"Settings file {path} contains invalid values: {'; '.join(issues)}"
+            raise SettingsLoadError(
+                message,
+                path=path,
+                recovery_path=recovery_path,
+            )
     return merged
 
 
 def save_settings(payload: Dict[str, Any], path: Path = SETTINGS_PATH) -> None:
+    path = _settings_path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
+    serialized = json.dumps(payload, ensure_ascii=True, indent=2)
+    temporary_path: Optional[Path] = None
+    try:
+        file_descriptor, temporary_name = tempfile.mkstemp(
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            dir=path.parent,
+        )
+        temporary_path = Path(temporary_name)
+        with os.fdopen(file_descriptor, "w", encoding="utf-8") as handle:
+            handle.write(serialized)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_path, path)
+        temporary_path = None
+    finally:
+        if temporary_path is not None:
+            try:
+                temporary_path.unlink()
+            except FileNotFoundError:
+                pass
 
 
 def update_settings(updates: Dict[str, Any], path: Path = SETTINGS_PATH) -> Dict[str, Any]:

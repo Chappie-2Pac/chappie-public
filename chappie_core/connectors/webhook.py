@@ -99,6 +99,12 @@ class WebhookConnector(ConnectorBase):
                 status="error",
                 message="Remote host blocked; set allow_remote=true to bind non-localhost.",
             )
+        if not dry_run and self.network_policy is None:
+            return ConnectorResult(
+                connector=self.name,
+                status="error",
+                message="Network policy is required for webhook bind.",
+            )
         if self.network_policy:
             safe_url, reason = self.network_policy.check_url(
                 f"http://{host}:{port}",

@@ -10,6 +10,8 @@
   "ui_sidebar_refresh_seconds": 2.0,
   "advanced_mode": false,
   "llm_front_enabled": false,
+  "llm_doctor_on_start": false,
+  "llm_doctor_allow_download": false,
   "llm_front_prompt": "llm>",
   "cli_prompt": "chappie>",
   "llm_interface_mode": "deterministic",

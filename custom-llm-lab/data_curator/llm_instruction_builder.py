@@ -95,6 +95,7 @@ def call_ollama(prompt: str) -> str:
                 OLLAMA_URL,
                 json=payload,
                 timeout=REQUEST_TIMEOUT,
+                allow_redirects=False,
             )
             r.raise_for_status()
             data = r.json()

@@ -10,10 +10,11 @@ import argparse
 import json
 import re
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -97,6 +98,14 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=0,
         help="Limit output to N lines (0 = no limit)",
+    )
+    parser.add_argument(
+        "--watch-pane",
+        help="Internal tmux pane target to watch; exit when it disappears",
+    )
+    parser.add_argument(
+        "--cleanup-session",
+        help="Internal tmux session target to terminate when --watch-pane exits",
     )
     parser.add_argument(
         "--gui",
@@ -204,6 +213,52 @@ def _render_lines(lines: List[str], width: int, *, border: bool) -> List[str]:
     return [top] + body + [bottom]
 
 
+def _watched_pane_alive(target: Optional[str]) -> bool:
+    """Return whether an optional tmux pane target is still running.
+
+    The sidecar is also a standalone utility, so the watch is opt-in.  A
+    failed tmux query is treated as a terminated target: keeping a sidecar
+    alive after its Chappie process has gone away leaves an orphaned tmux
+    session that breaks the next launch.
+    """
+
+    if not target:
+        return True
+    if shutil.which("tmux") is None:
+        return False
+    result = subprocess.run(
+        [
+            "tmux",
+            "display-message",
+            "-p",
+            "-t",
+            target,
+            "#{pane_id}|#{pane_dead}",
+        ],
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    if result.returncode != 0:
+        return False
+    pane_id, separator, pane_dead = result.stdout.strip().partition("|")
+    if not separator or not pane_id:
+        return False
+    return pane_dead.strip().lower() not in {"1", "true", "yes"}
+
+
+def _cleanup_tmux_session(target: Optional[str]) -> None:
+    if not target or shutil.which("tmux") is None:
+        return
+    subprocess.run(
+        ["tmux", "kill-session", "-t", target],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
 def _run_terminal(
     *,
     state_path: Path,
@@ -214,9 +269,14 @@ def _run_terminal(
     no_header: bool,
     title: str | None,
     max_lines: int,
+    watch_pane: Optional[str],
+    cleanup_session: Optional[str],
 ) -> int:
     frame_index = 0
     while True:
+        if not _watched_pane_alive(watch_pane):
+            _cleanup_tmux_session(cleanup_session)
+            return 0
         lines, timestamp = _read_state(state_path)
         if not no_lava:
             lines = _apply_lava(lines, frame_index)
@@ -246,6 +306,8 @@ def _run_gui(
     no_header: bool,
     title: str | None,
     max_lines: int,
+    watch_pane: Optional[str],
+    cleanup_session: Optional[str],
 ) -> int:
     try:
         import tkinter as tk
@@ -296,6 +358,10 @@ def _run_gui(
 
     def refresh() -> None:
         nonlocal frame_index
+        if not _watched_pane_alive(watch_pane):
+            _cleanup_tmux_session(cleanup_session)
+            root.destroy()
+            return
         lines, timestamp = _read_state(state_path)
         if not no_lava:
             lines = _apply_lava(lines, frame_index)
@@ -343,6 +409,8 @@ def main() -> int:
             no_header=args.no_header,
             title=args.title,
             max_lines=args.max_lines,
+            watch_pane=args.watch_pane,
+            cleanup_session=args.cleanup_session,
         )
     return _run_terminal(
         state_path=state_path,
@@ -353,6 +421,8 @@ def main() -> int:
         no_header=args.no_header,
         title=args.title,
         max_lines=args.max_lines,
+        watch_pane=args.watch_pane,
+        cleanup_session=args.cleanup_session,
     )
 
 

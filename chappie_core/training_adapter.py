@@ -85,7 +85,7 @@ def _default_engines(root: Path) -> Dict[str, TrainingEngine]:
             name="transformers",
             script_path=root / "scripts" / "train_transformers.py",
             requires_gpu=True,
-            description="Transformers trainer (not wired yet).",
+            description="Transformers trainer (GPU-first; dependencies required).",
         ),
         "nemo": TrainingEngine(
             name="nemo",
@@ -111,7 +111,10 @@ def resolve_engine(name: Optional[str], root: Optional[Path] = None) -> Training
         return registry["stub"]
     engine = registry.get(key)
     if not engine:
-        return registry["stub"]
+        raise ValueError(
+            f"Unknown training engine '{name}'. "
+            f"Choose one of: {', '.join(sorted(registry))}."
+        )
     return engine
 
 
@@ -177,6 +180,10 @@ def collect_training_status(
         )
 
     engine = engine_name or _infer_engine_from_output(output_dir)
+    engine_report = _load_engine_report(output_dir)
+    is_stub = any(path.name.endswith("_stub.json") for path in files)
+    if isinstance(engine_report, dict) and str(engine_report.get("status") or "").lower() == "stub":
+        is_stub = True
     known = set(COMMON_ARTIFACTS)
     for markers in ENGINE_MARKERS.values():
         known.update(markers)
@@ -190,10 +197,11 @@ def collect_training_status(
     return TrainingStatus(
         engine=engine,
         output_dir=output_dir,
-        status="ready",
+        status="stub" if is_stub else "ready",
         artifacts=artifacts,
         file_count=len(files),
         total_bytes=total_bytes,
+        note=("Metadata-only stub output; no model weights were produced." if is_stub else None),
     )
 
 

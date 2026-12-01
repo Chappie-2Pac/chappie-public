@@ -5,6 +5,7 @@ Resume the last pending Chappie run from session_state.json.
 
 from __future__ import annotations
 
+import argparse
 import sys
 import shutil
 import subprocess
@@ -119,7 +120,16 @@ def _deserialize_pipeline_spec(raw: Dict[str, Any]) -> PipelineSpec:
     return spec
 
 
-def main() -> int:
+def main(argv: Optional[list[str]] = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Resume the last pending Chappie pipeline run"
+    )
+    parser.add_argument(
+        "--allow-cpu",
+        action="store_true",
+        help="Allow resuming CPU-bound steps when no GPU is available",
+    )
+    args = parser.parse_args(argv)
     entry = get_resume_entry()
     if not entry or not entry.get("pending"):
         print("[Continue] No pending run found.")
@@ -138,7 +148,7 @@ def main() -> int:
     spec = _deserialize_pipeline_spec(spec_data)
     workspace = entry.get("workspace")
     run_id = entry.get("run_id")
-    allow_cpu = "--allow-cpu" in (entry.get("args") or [])
+    allow_cpu = args.allow_cpu or "--allow-cpu" in (entry.get("args") or [])
     if workspace:
         workspace_path = Path(str(workspace)).expanduser()
         if not spec.run_id:

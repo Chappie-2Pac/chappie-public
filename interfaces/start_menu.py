@@ -269,7 +269,7 @@ def build_start_menu() -> StartMenuItem:
                         action="browser",
                     ),
                     StartMenuItem(
-                        key="U",
+                        key="V",
                         title={"de": "Chappie Hub Server", "en": "Chappie Hub Server"},
                         description={
                             "de": "Optionaler Webserver fuer Integrationen.",
@@ -278,7 +278,7 @@ def build_start_menu() -> StartMenuItem:
                         action="hub",
                     ),
                     StartMenuItem(
-                        key="V",
+                        key="",
                         title={"de": "Chappie Hub Client", "en": "Chappie Hub Client"},
                         description={
                             "de": "Status/Jobs vom Hub abrufen.",

@@ -55,6 +55,7 @@ Teaching unit text:
             "stream": False,
         },
         timeout=120,
+        allow_redirects=False,
     )
 
     resp.raise_for_status()

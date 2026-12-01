@@ -108,6 +108,8 @@ def ingest():
                 "confidence": obj.get("confidence"),
                 "source_file": obj.get("source_file"),
                 "source_path": obj.get("source_path"),
+                "source_sha256": obj.get("source_sha256"),
+                "extraction_method": obj.get("extraction_method") or "jsonl_import",
                 "raw": obj,
             }
 

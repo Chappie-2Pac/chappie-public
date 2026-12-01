@@ -81,6 +81,13 @@ class EmailConnector(ConnectorBase):
                 data={"host": host, "user": user},
             )
 
+        if self.network_policy is None:
+            return ConnectorResult(
+                connector=self.name,
+                status="error",
+                message="Network policy is required for email connector access.",
+            )
+
         port = int(self.config.get("port", 993) or 993)
         mailbox = str(self.config.get("mailbox") or "INBOX")
         limit = int(self.config.get("limit", 10) or 10)
@@ -95,19 +102,18 @@ class EmailConnector(ConnectorBase):
         seen = _load_state(state_path)
 
         use_ssl = bool(self.config.get("ssl", True))
-        if self.network_policy:
-            scheme = "https" if use_ssl else "http"
-            safe_url, reason = self.network_policy.check_url(
-                f"{scheme}://{host}:{port}",
-                context="email_imap",
-                action="network.email",
+        scheme = "https" if use_ssl else "http"
+        safe_url, reason = self.network_policy.check_url(
+            f"{scheme}://{host}:{port}",
+            context="email_imap",
+            action="network.email",
+        )
+        if not safe_url:
+            return ConnectorResult(
+                connector=self.name,
+                status="error",
+                message=f"Network policy blocked email connector: {reason}",
             )
-            if not safe_url:
-                return ConnectorResult(
-                    connector=self.name,
-                    status="error",
-                    message=f"Network policy blocked email connector: {reason}",
-                )
 
         if use_ssl:
             client = imaplib.IMAP4_SSL(host, port)

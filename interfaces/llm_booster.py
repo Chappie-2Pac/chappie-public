@@ -9,12 +9,12 @@ import subprocess
 import sys
 import time
 import urllib.parse
-import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from chappie_core.access_guard import ensure_access_guard
-from chappie_core.network_policy import load_network_policy
+from chappie_core.access_guard_ca import build_usage_callback
+from chappie_core.network_policy import load_network_policy, open_network_url
 from chappie_core.settings_store import (
     normalize_language,
     resolve_reasoning_max_tokens,
@@ -320,7 +320,9 @@ def collect_boost_context(
             except Exception as exc:
                 warnings.append(f"Access Guard blocked web search: {exc}")
                 return context, warnings
-            policy = load_network_policy(settings)
+            cert_id = os.environ.get("CHAPPIE_ACCESS_CERT")
+            usage_callback = build_usage_callback(settings, cert_id)
+            policy = load_network_policy(settings, usage_callback=usage_callback)
             base_url = str(settings.get("searx_url"))
             sanitized, reason = policy.check_url(
                 base_url,
@@ -335,6 +337,7 @@ def collect_boost_context(
                         sanitized,
                         queries or [prompt],
                         limit=int(settings.get("search_max_results", 5)),
+                        policy=policy,
                     )
                     context.append(
                         {"kind": "web_search", "provider": "searxng", "results": results}
@@ -795,20 +798,44 @@ def _read_memory_gb() -> Optional[float]:
             return None
     return None
 
-def _search_searxng(base_url: str, terms: List[str], *, limit: int = 5) -> List[Dict[str, Any]]:
+def _search_searxng(
+    base_url: str,
+    terms: List[str],
+    *,
+    limit: int = 5,
+    policy=None,
+) -> List[Dict[str, Any]]:
+    if policy is None:
+        raise ValueError("Network policy is required for booster web search.")
     results: List[Dict[str, Any]] = []
     base = base_url.rstrip("/")
     for term in terms:
         query = urllib.parse.urlencode({"q": term, "format": "json"})
         url = f"{base}/search?{query}"
-        with urllib.request.urlopen(url, timeout=15) as response:
+        safe_url, reason = policy.check_url(
+            url,
+            context="llm_booster",
+            action="network.search",
+        )
+        if not safe_url:
+            raise RuntimeError(f"Network policy blocked booster web search: {reason}")
+        with open_network_url(safe_url, timeout=15) as response:
             payload = json.loads(response.read().decode("utf-8"))
         for item in payload.get("results", [])[: max(1, limit)]:
+            result_url = item.get("url")
+            if result_url:
+                result_url, _ = policy.check_url(
+                    str(result_url),
+                    context="llm_booster_result",
+                    action="network.search",
+                )
+            if not result_url:
+                continue
             results.append(
                 {
                     "query": term,
                     "title": item.get("title"),
-                    "url": item.get("url"),
+                    "url": result_url,
                     "content": item.get("content"),
                     "engine": item.get("engine"),
                     "score": item.get("score"),

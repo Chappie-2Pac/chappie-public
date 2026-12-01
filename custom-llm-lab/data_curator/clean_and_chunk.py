@@ -34,7 +34,7 @@ def _json_dumps(payload: dict) -> str:
 INPUT_FILE = Path("extracted_text.jsonl")
 OUTPUT_FILE = Path("train_chunks.jsonl")
 
-TOKENIZER_NAME = "mistralai/Mistral-7B-v0.1"
+TOKENIZER_NAME = "mistralai/Mistral-7B-Instruct-v0.3"
 
 CHUNK_SIZE = 1024
 OVERLAP = 128
@@ -215,6 +215,57 @@ def _safe_output_name(value: str) -> str:
     return f"{safe}_{digest}.jsonl"
 
 
+def _chunk_payload(
+    item: dict,
+    *,
+    text: str,
+    source_key: str,
+    language: str,
+    chunk_index: int,
+    chunk_total: int,
+) -> dict:
+    """Build a chunk without dropping source provenance.
+
+    ``extract_content.py`` already emits provenance and, for larger sources,
+    an upstream chunk index.  Keep that information under explicit names while
+    assigning a fresh index for the tokenizer chunk produced here.  The
+    teaching extractor can then distinguish nested chunks during resume.
+    """
+
+    payload = {
+        key: item[key]
+        for key in (
+            "name",
+            "path",
+            "source_file",
+            "source_sha256",
+            "extraction_method",
+            "type",
+            "raw_extracted_sha256",
+            "normalization_report",
+        )
+        if key in item and item[key] is not None
+    }
+    original_chunk_index = item.get("chunk_index")
+    original_chunk_total = item.get("chunk_total") or item.get("chunk_count")
+    if original_chunk_index is not None:
+        payload["source_chunk_index"] = original_chunk_index
+    if original_chunk_total is not None:
+        payload["source_chunk_total"] = original_chunk_total
+    payload.update(
+        {
+            "text": text,
+            "source_path": source_key,
+            "source_file": item.get("source_file") or Path(source_key).name,
+            "chunk_index": int(chunk_index),
+            "chunk_total": int(chunk_total),
+        }
+    )
+    if language:
+        payload["language"] = language
+    return payload
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Clean and chunk extracted text")
     parser.add_argument("--input", default=str(INPUT_FILE), help="Input JSONL or directory")
@@ -240,6 +291,11 @@ def parse_args() -> argparse.Namespace:
         "--engine-bin",
         default="",
         help="Path to external chunk engine binary",
+    )
+    parser.add_argument(
+        "--allow-download",
+        action="store_true",
+        help="Allow the Python fallback to download the tokenizer explicitly",
     )
     parser.add_argument(
         "--code-max-lines",
@@ -344,11 +400,34 @@ def main():
                 print("Done (rust engine).")
                 return
 
-    tokenizer = AutoTokenizer.from_pretrained(
-        TOKENIZER_NAME,
-        use_fast=True,
+    env_tokenizer = os.environ.get("CHAPPIE_TOKENIZER_JSON") or os.environ.get(
+        "CHAPPIE_TOKENIZER_PATH"
     )
-    print(f"Tokenizer: {TOKENIZER_NAME}")
+    tokenizer_source = TOKENIZER_NAME
+    if env_tokenizer:
+        tokenizer_path = Path(env_tokenizer).expanduser()
+        if not tokenizer_path.is_file():
+            raise FileNotFoundError(
+                "Python chunk fallback requires a local tokenizer.json; "
+                f"configured path does not exist: {tokenizer_path}"
+            )
+        # Transformers loads the tokenizer configuration from the containing
+        # directory; the Rust engine consumes tokenizer.json directly.
+        tokenizer_source = str(tokenizer_path.parent.resolve())
+    try:
+        tokenizer = AutoTokenizer.from_pretrained(
+            tokenizer_source,
+            use_fast=True,
+            local_files_only=not args.allow_download,
+        )
+    except Exception as exc:
+        download_hint = " or pass --allow-download explicitly"
+        raise RuntimeError(
+            "Python chunk fallback could not load a local tokenizer. "
+            "Provide --pipeline-chunk-tokenizer-json/CHAPPIE_TOKENIZER_JSON"
+            f"{download_hint}."
+        ) from exc
+    print(f"Tokenizer: {tokenizer_source}")
     print(f"Chunk size: {CHUNK_SIZE}")
     print(f"Overlap: {OVERLAP}")
     print("-" * 80)
@@ -394,13 +473,14 @@ def main():
                     )
                 chunk_total = len(chunks)
                 for idx, chunk_text in enumerate(chunks, start=1):
-                    payload = {
-                        "text": chunk_text,
-                        "source_path": source_key,
-                        "language": language or "unknown",
-                        "chunk_index": idx,
-                        "chunk_total": chunk_total,
-                    }
+                    payload = _chunk_payload(
+                        item,
+                        text=chunk_text,
+                        source_key=source_key,
+                        language=language or "unknown",
+                        chunk_index=idx,
+                        chunk_total=chunk_total,
+                    )
                     if output_mode == "single" and out_handle:
                         out_handle.write(_json_dumps(payload) + "\n")
                     elif output_mode == "per-file" and output_dir:
@@ -426,15 +506,20 @@ def main():
 
                 chunks = chunk_tokens(tokens)
 
-                for chunk_ids in chunks:
+                chunk_total = len(chunks)
+                for idx, chunk_ids in enumerate(chunks, start=1):
                     chunk_text = tokenizer.decode(
                         chunk_ids, skip_special_tokens=True
                     )
 
-                    payload = {
-                        "text": chunk_text,
-                        "source_path": source_key,
-                    }
+                    payload = _chunk_payload(
+                        item,
+                        text=chunk_text,
+                        source_key=source_key,
+                        language=language,
+                        chunk_index=idx,
+                        chunk_total=chunk_total,
+                    )
                     if output_mode == "single" and out_handle:
                         out_handle.write(_json_dumps(payload) + "\n")
                     elif output_mode == "per-file" and output_dir:

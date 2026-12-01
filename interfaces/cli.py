@@ -122,6 +122,12 @@ class ChappieCLI:
                 return "completed"
             print("\nInterrupted. Exiting.")
             return "user_interrupt"
+        except EOFError:
+            # A nested prompt may be the first consumer to observe Ctrl-D.
+            # Treat it like the top-level input reader and never surface it as
+            # a fatal application error.
+            self._report_input_closed()
+            return "completed"
         except Exception as exc:
             print(f"\nFatal error: {exc}", file=sys.stderr)
             self.last_error = str(exc)
@@ -140,6 +146,13 @@ class ChappieCLI:
             return input(prompt)
         except EOFError:
             return None
+
+    def _report_input_closed(self) -> None:
+        """Report an interactive EOF without treating it as an application error."""
+        if self._ui_language() == "de":
+            print("\nEingabe beendet; Untermenue geschlossen.")
+        else:
+            print("\nInput closed; submenu ended.")
 
     def _print_output(self, text: Any) -> None:
         """
@@ -233,6 +246,20 @@ class ChappieCLI:
         print(render_status_bar(context, self._ui_language(), self._status_bar_payload()))
 
     def _handle_command(self, user_input: str) -> str | bool:
+        """Handle one command and turn EOF from nested prompts into a no-op.
+
+        Most menu actions are intentionally implemented as small interactive
+        functions.  Keeping the EOF boundary here means a future submenu
+        cannot accidentally turn Ctrl-D into the global ``Fatal error`` path.
+        The public method keeps its historical return contract.
+        """
+        try:
+            return self._handle_command_impl(user_input)
+        except EOFError:
+            self._report_input_closed()
+            return True
+
+    def _handle_command_impl(self, user_input: str) -> str | bool:
         normalized = (user_input or "").strip()
         lowered = normalized.lower()
         if self.interface_manager and self.interface_manager.handle_input(normalized):
@@ -354,7 +381,9 @@ class ChappieCLI:
             self._show_main_menu()
             return True
         if lowered in {"start", "startmenu", "start-menue"}:
-            self._run_start_menu()
+            result = self._run_start_menu()
+            if result == "shutdown":
+                return "shutdown"
             return True
         if lowered in {"harvest", "harvest-wizard", "harvest_wizard", "ernte"}:
             self._run_harvest_wizard()
@@ -377,6 +406,17 @@ class ChappieCLI:
         request = parse_short_command(normalized)
         if not request:
             return False
+        if request.errors:
+            prefix = "Kurzbefehlsfehler" if self._ui_language() == "de" else "Short-command error"
+            for error in request.errors:
+                print(f"[{prefix}] {error}")
+            return True
+        if request.unknown_options:
+            unknown = ", ".join(f"--{name}" for name in request.unknown_options)
+            if self._ui_language() == "de":
+                print(f"[Kurzbefehle] Unbekannte Option(en) werden ignoriert: {unknown}")
+            else:
+                print(f"[Short commands] Unknown option(s) ignored: {unknown}")
         name = request.name
         if name == "status":
             return self._dispatch_short_status(request.args)
@@ -713,40 +753,50 @@ class ChappieCLI:
         self._print_banner()
         self._print_status_bar("main")
 
-    def _run_start_menu(self) -> None:
+    def _run_start_menu(self) -> str | None:
         if not sys.stdin.isatty():
             print("Start menu requires interactive input.")
             return
         node = None
         stack = []
-        while True:
-            text, mapping = render_start_menu(
-                self._ui_language(), node=node, show_navigation=True
-            )
-            print(text)
-            choice = input("> ").strip().lower()
-            if not choice:
-                continue
-            if choice in {"q", "quit", "exit"}:
-                break
-            if choice in {"back", ".."}:
-                if stack:
-                    node = stack.pop()
+        try:
+            while True:
+                text, mapping = render_start_menu(
+                    self._ui_language(), node=node, show_navigation=True
+                )
+                print(text)
+                try:
+                    choice = input("> ").strip().lower()
+                except EOFError:
+                    self._report_input_closed()
+                    return None
+                if not choice:
                     continue
-                break
-            selected = mapping.get(choice)
-            if not selected:
-                continue
-            if selected.children:
-                stack.append(node)
-                node = selected
-                continue
-            if selected.action:
-                result = self._dispatch_menu_action(selected.action)
-                if result == "shutdown":
-                    return
-                if selected.action == "exit":
-                    return
+                if choice in {"q", "quit", "exit"}:
+                    break
+                if choice in {"back", ".."}:
+                    if stack:
+                        node = stack.pop()
+                        continue
+                    break
+                selected = mapping.get(choice)
+                if not selected:
+                    continue
+                if selected.children:
+                    stack.append(node)
+                    node = selected
+                    continue
+                if selected.action:
+                    result = self._dispatch_menu_action(selected.action)
+                    if result == "shutdown":
+                        return "shutdown"
+                    if selected.action == "exit":
+                        return None
+        except EOFError:
+            # Covers EOF raised by an action-owned submenu (settings, browser,
+            # builders, ...), not just the start-menu prompt itself.
+            self._report_input_closed()
+            return None
 
     def _dispatch_menu_action(self, action: str) -> str | None:
         actions = {
@@ -786,7 +836,11 @@ class ChappieCLI:
         handler = actions.get(action)
         if not handler:
             return None
-        result = handler()
+        try:
+            result = handler()
+        except EOFError:
+            self._report_input_closed()
+            return None
         if result == "shutdown" or self._shutdown_requested:
             return "shutdown"
         return None
@@ -879,14 +933,21 @@ class ChappieCLI:
             "O": self._run_connectors,
             "R": self._run_harvest_wizard,
             "T": self._run_todo,
+            "V": self._run_hub_server,
             "U": self._run_training_eval,
+            "W": self._run_workflow_builder,
+            "Y": self._run_pipeline_builder,
         }
         if letter not in list_help_keys():
             return False
         action = actions.get(letter)
         if not action:
             return False
-        result = action()
+        try:
+            result = action()
+        except EOFError:
+            self._report_input_closed()
+            return True
         if result == "shutdown" or self._shutdown_requested:
             return "shutdown"
         return True

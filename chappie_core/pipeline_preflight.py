@@ -8,13 +8,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from chappie_core.config_loader import load_config
 from chappie_core.download_backends import available_backends
 from chappie_core.pipeline_builder import PipelinePlan
 from chappie_core.settings_store import get_pipeline_defaults, get_search_module
-from chappie_core.network_policy import NetworkPolicy, load_network_policy
+from chappie_core.network_policy import NetworkPolicy, load_network_policy, open_network_url
 from chappie_core.training_adapter import resolve_engine
 
 
@@ -593,7 +593,7 @@ class PipelinePreflight:
             if parsed.scheme not in {"http", "https"}:
                 return False
             req = Request(url, method="GET")
-            with urlopen(req, timeout=3) as resp:
+            with open_network_url(req, timeout=3) as resp:
                 return 200 <= getattr(resp, "status", 200) < 500
         except Exception:
             return False

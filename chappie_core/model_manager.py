@@ -5,7 +5,7 @@ import os
 import urllib.request
 
 from chappie_core.config import ChappieConfig
-from chappie_core.network_policy import NetworkPolicy
+from chappie_core.network_policy import NetworkPolicy, open_network_url
 
 
 DEFAULT_MODEL_DIR = Path("storage") / "models"
@@ -72,12 +72,20 @@ def download_from_url(
     *,
     policy: Optional[NetworkPolicy] = None,
 ) -> Path:
+    _require_policy(policy)
+    safe_url = _check_policy(policy, url, context="model_download_url")
     dest_dir = ensure_model_dir(destination)
-    filename = url.split("/")[-1] or "model.bin"
+    filename = safe_url.split("/")[-1] or "model.bin"
     target = dest_dir / filename
 
-    safe_url = _check_policy(policy, url, context="model_download_url")
-    urllib.request.urlretrieve(safe_url, target)
+    request = urllib.request.Request(safe_url, headers={"User-Agent": "ChappieModel/1.0"})
+    with open_network_url(request, timeout=600) as response:
+        with target.open("wb") as handle:
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                handle.write(chunk)
     return target
 
 
@@ -96,9 +104,13 @@ def _check_policy(
     *,
     context: str,
 ) -> str:
-    if not policy:
-        return url
+    _require_policy(policy)
     safe_url, reason = policy.check_url(url, context=context, action="network.download")
     if not safe_url:
         raise ValueError(f"Blocked by network policy: {reason}")
     return safe_url
+
+
+def _require_policy(policy: Optional[NetworkPolicy]) -> None:
+    if policy is None:
+        raise ValueError("Network policy is required for model downloads.")

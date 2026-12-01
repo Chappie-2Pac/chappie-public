@@ -336,7 +336,12 @@ def _build_llm(args: argparse.Namespace):
             }
             if temperature is not None:
                 payload["temperature"] = temperature
-            response = requests.post(f"{self._url}/api/generate", json=payload, timeout=600)
+            response = requests.post(
+                f"{self._url}/api/generate",
+                json=payload,
+                timeout=600,
+                allow_redirects=False,
+            )
             response.raise_for_status()
             return response.json().get("response", "") or ""
 
@@ -377,6 +382,7 @@ def _build_llm(args: argparse.Namespace):
                         headers=self._headers(),
                         json=payload,
                         timeout=self._timeout,
+                        allow_redirects=False,
                     )
                 except requests.RequestException as exc:
                     last_error = f"OpenAI request failed: {exc}"

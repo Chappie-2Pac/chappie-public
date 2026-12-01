@@ -93,7 +93,12 @@ def _shell_join(parts: List[str]) -> str:
     return " ".join(shlex.quote(part) for part in parts)
 
 
-def _build_viewer_cmd(args: argparse.Namespace) -> List[str]:
+def _build_viewer_cmd(
+    args: argparse.Namespace,
+    *,
+    watch_pane: str | None = None,
+    cleanup_session: str | None = None,
+) -> List[str]:
     cmd = [sys.executable, str(ROOT / "scripts" / "sidebar_viewer.py")]
     if args.state:
         cmd += ["--state", args.state]
@@ -106,10 +111,19 @@ def _build_viewer_cmd(args: argparse.Namespace) -> List[str]:
     if args.width:
         viewer_width = max(20, int(args.width) - 1)
         cmd += ["--width", str(viewer_width)]
+    if watch_pane:
+        cmd += ["--watch-pane", watch_pane]
+    if cleanup_session:
+        cmd += ["--cleanup-session", cleanup_session]
     return cmd
 
 
-def _build_status_cmd(args: argparse.Namespace) -> List[str]:
+def _build_status_cmd(
+    args: argparse.Namespace,
+    *,
+    watch_pane: str | None = None,
+    cleanup_session: str | None = None,
+) -> List[str]:
     cmd = [sys.executable, str(ROOT / "scripts" / "sidebar_viewer.py")]
     if args.state:
         cmd += ["--state", args.state]
@@ -121,6 +135,10 @@ def _build_status_cmd(args: argparse.Namespace) -> List[str]:
     cmd.append("--no-header")
     if args.status_height:
         cmd += ["--max-lines", str(max(3, int(args.status_height)))]
+    if watch_pane:
+        cmd += ["--watch-pane", watch_pane]
+    if cleanup_session:
+        cmd += ["--cleanup-session", cleanup_session]
     return cmd
 
 
@@ -215,25 +233,42 @@ def _split_flags(args: argparse.Namespace) -> List[str]:
 
 
 def _run_inside_tmux(args: argparse.Namespace) -> int:
-    if args.layout == "sidebar":
-        split_cmd = ["tmux", "split-window", "-c", str(ROOT)]
-        split_cmd += _split_flags(args)
-        split_cmd.append(_shell_join(_build_viewer_cmd(args)))
-        subprocess.run(split_cmd, check=False)
-        os.chdir(ROOT)
-        chappie_cmd = _build_chappie_cmd(args)
-        os.execvp(chappie_cmd[0], chappie_cmd)
-    pane_id = (
+    main_pane = (
         subprocess.run(
             ["tmux", "display-message", "-p", "#{pane_id}"],
             check=False,
             stdout=subprocess.PIPE,
+            text=True,
         )
-        .stdout.decode()
-        .strip()
+        .stdout.strip()
     )
+    session = _current_session_name()
+    if args.layout == "sidebar":
+        split_cmd = ["tmux", "split-window", "-c", str(ROOT)]
+        split_cmd += _split_flags(args)
+        split_cmd += ["-P", "-F", "#{pane_id}"]
+        split_cmd.append(
+            _shell_join(
+                _build_viewer_cmd(
+                    args,
+                    watch_pane=main_pane or None,
+                    cleanup_session=session or None,
+                )
+            )
+        )
+        subprocess.run(split_cmd, check=False)
+        os.chdir(ROOT)
+        chappie_cmd = _build_chappie_cmd(args)
+        os.execvp(chappie_cmd[0], chappie_cmd)
+    pane_id = main_pane
     if pane_id:
-        status_cmd = _shell_join(_build_status_cmd(args))
+        status_cmd = _shell_join(
+            _build_status_cmd(
+                args,
+                watch_pane=pane_id,
+                cleanup_session=session or None,
+            )
+        )
         status_pane = (
             subprocess.run(
                 [
@@ -302,11 +337,34 @@ def _run_new_session(args: argparse.Namespace) -> int:
     if session != args.session:
         sys.stderr.write(f"Session '{args.session}' exists, using '{session}'.\n")
     if args.layout == "sidebar":
-        viewer_cmd = _shell_join(_build_viewer_cmd(args))
         chappie_cmd = _shell_join(_build_chappie_cmd(args))
-        subprocess.run(
-            ["tmux", "new-session", "-d", "-s", session, "-c", str(ROOT), chappie_cmd],
-            check=True,
+        main_pane = (
+            subprocess.run(
+                [
+                    "tmux",
+                    "new-session",
+                    "-d",
+                    "-s",
+                    session,
+                    "-c",
+                    str(ROOT),
+                    "-P",
+                    "-F",
+                    "#{pane_id}",
+                    chappie_cmd,
+                ],
+                check=True,
+                stdout=subprocess.PIPE,
+            )
+            .stdout.decode()
+            .strip()
+        )
+        viewer_cmd = _shell_join(
+            _build_viewer_cmd(
+                args,
+                watch_pane=main_pane or None,
+                cleanup_session=session,
+            )
         )
         split_cmd = ["tmux", "split-window", "-t", session, "-c", str(ROOT)]
         split_cmd += _split_flags(args)
@@ -316,11 +374,34 @@ def _run_new_session(args: argparse.Namespace) -> int:
         subprocess.run(["tmux", "attach", "-t", session], check=True)
         return 0
     chappie_cmd = _shell_join(_build_chappie_cmd(args))
-    subprocess.run(
-        ["tmux", "new-session", "-d", "-s", session, "-c", str(ROOT), chappie_cmd],
-        check=True,
+    main_pane = (
+        subprocess.run(
+            [
+                "tmux",
+                "new-session",
+                "-d",
+                "-s",
+                session,
+                "-c",
+                str(ROOT),
+                "-P",
+                "-F",
+                "#{pane_id}",
+                chappie_cmd,
+            ],
+            check=True,
+            stdout=subprocess.PIPE,
+        )
+        .stdout.decode()
+        .strip()
     )
-    status_cmd = _shell_join(_build_status_cmd(args))
+    status_cmd = _shell_join(
+        _build_status_cmd(
+            args,
+            watch_pane=main_pane,
+            cleanup_session=session,
+        )
+    )
     status_pane = subprocess.run(
         [
             "tmux",
@@ -332,7 +413,7 @@ def _run_new_session(args: argparse.Namespace) -> int:
             "-c",
             str(ROOT),
             "-t",
-            f"{session}.0",
+            main_pane,
             "-P",
             "-F",
             "#{pane_id}",
@@ -365,11 +446,11 @@ def _run_new_session(args: argparse.Namespace) -> int:
     if status_pane and llm_pane:
         _set_pane_titles(
             session,
-            main_pane=f"{session}.0",
+            main_pane=main_pane,
             status_pane=status_pane,
             llm_pane=llm_pane,
         )
-    subprocess.run(["tmux", "select-pane", "-t", f"{session}.0"], check=False)
+    subprocess.run(["tmux", "select-pane", "-t", main_pane], check=False)
     subprocess.run(["tmux", "attach", "-t", session], check=True)
     return 0
 

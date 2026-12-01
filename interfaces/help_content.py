@@ -474,10 +474,10 @@ HELP_TOPICS: List[HelpTopic] = [
                 ]
             ),
         },
-        aliases=["connector", "connectors"],
+        aliases=["connector"],
     ),
     HelpTopic(
-        letter="U",
+        letter="V",
         command="hub",
         title={
             "de": "Hub (Multi-Device)",
@@ -490,7 +490,7 @@ HELP_TOPICS: List[HelpTopic] = [
         detail={
             "de": "\n".join(
                 [
-                    "U) HUB",
+                    "V) HUB",
                     "",
                     "Zweck:",
                     "- Multi-Device Hub mit Access Guard Zertifikaten.",
@@ -515,7 +515,7 @@ HELP_TOPICS: List[HelpTopic] = [
             ),
             "en": "\n".join(
                 [
-                    "U) HUB",
+                    "V) HUB",
                     "",
                     "Purpose:",
                     "- Multi-device hub with Access Guard certificates.",
@@ -901,7 +901,7 @@ HELP_TOPICS: List[HelpTopic] = [
     ),
     HelpTopic(
         letter="I",
-        command="mistral",
+        command="mistral-copilot",
         title={
             "de": "Mistral Copilot (optional)",
             "en": "Mistral Copilot (optional)",
@@ -954,7 +954,7 @@ HELP_TOPICS: List[HelpTopic] = [
                 ]
             ),
         },
-        aliases=["copilot", "llm"],
+        aliases=["copilot"],
     ),
     HelpTopic(
         letter="J",
@@ -1228,7 +1228,7 @@ HELP_TOPICS: List[HelpTopic] = [
                 ]
             ),
         },
-        aliases=["copilot", "assist"],
+        aliases=["assist"],
     ),
     HelpTopic(
         letter="N",
@@ -1476,8 +1476,8 @@ def render_status_bar(
     }
     shortcuts = {
         "main": {
-            "de": "Kurzbefehle: A Analyse  B Workflow  C Pipeline  F Assistant  R Harvest  H Settings  start  ? Hilfe  quit",
-            "en": "Shortcuts: A Analyze  B Workflow  C Pipeline  F Assistant  R Harvest  H Settings  start  ? Help  quit",
+            "de": "Kurzbefehle: A Analyse  B Workflow  C Pipeline  Y Pipeline-Builder  W Workflow-Builder  U Training Eval  V Hub  start  ? Hilfe  quit",
+            "en": "Shortcuts: A Analyze  B Workflow  C Pipeline  Y Pipeline Builder  W Workflow Builder  U Training Eval  V Hub  start  ? Help  quit",
         },
         "settings": {
             "de": "Kurzbefehle: 1-4 Bereiche  5 Advanced  6/7 Speichern/Abbruch  q Zurueck",
@@ -1619,4 +1619,14 @@ def render_help_detail(key: str, language: str) -> Optional[str]:
 
 
 def list_help_keys() -> List[str]:
-    return [topic.letter for topic in HELP_TOPICS]
+    # Keep the dispatch contract deterministic even if a future help entry is
+    # accidentally assigned an already-used letter.
+    keys: List[str] = []
+    seen: set[str] = set()
+    for topic in HELP_TOPICS:
+        letter = str(topic.letter).strip().upper()
+        if not letter or letter in seen:
+            continue
+        seen.add(letter)
+        keys.append(letter)
+    return keys

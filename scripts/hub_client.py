@@ -13,6 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from chappie_core.access_guard import ensure_access_guard
+from chappie_core.access_guard_ca import build_usage_callback
 from chappie_core.hub_client import HubClient, HubClientConfig
 from chappie_core.hub_server import _filter_pipeline_args
 from chappie_core.log_router import LogRouter
@@ -131,7 +132,13 @@ def main() -> int:
         passphrase=args.access_pass,
         mode=args.access_guard_mode,
     )
-    policy = load_network_policy(settings, security_logger=log_router.log_security)
+    cert_id = os.environ.get("CHAPPIE_ACCESS_CERT")
+    usage_callback = build_usage_callback(settings, cert_id)
+    policy = load_network_policy(
+        settings,
+        security_logger=log_router.log_security,
+        usage_callback=usage_callback,
+    )
 
     client = HubClient(
         HubClientConfig(

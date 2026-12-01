@@ -32,8 +32,8 @@ class ConnectorBase(ABC):
         self.network_policy = network_policy
 
     def guard_url(self, url: str, *, context: str, action: str = "network.request") -> str:
-        if not self.network_policy:
-            return url
+        if self.network_policy is None:
+            raise RuntimeError("Network policy is required for connector network access.")
         safe_url, reason = self.network_policy.check_url(url, context=context, action=action)
         if not safe_url:
             raise RuntimeError(f"Network policy blocked {context}: {reason}")

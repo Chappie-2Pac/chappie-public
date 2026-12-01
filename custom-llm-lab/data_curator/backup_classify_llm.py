@@ -158,6 +158,7 @@ def call_llm(name: str) -> str:
             "stream": False,
         },
         timeout=LLM_TIMEOUT,
+        allow_redirects=False,
     )
 
     text = r.json().get("response", "").upper()

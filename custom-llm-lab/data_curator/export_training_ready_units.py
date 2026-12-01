@@ -233,7 +233,19 @@ def main():
             text = text.strip()
             chunks = [chunk for chunk in semantic_chunks(text, args.max_chars) if chunk["text"].strip()]
             source_obj = content_obj.get("source") if isinstance(content_obj.get("source"), dict) else {}
-            source_file = content_obj.get("source_file") or source_obj.get("file") or db_source_file
+            raw_content = content_obj.get("raw")
+            raw_source_obj = (
+                raw_content.get("source")
+                if isinstance(raw_content, dict) and isinstance(raw_content.get("source"), dict)
+                else {}
+            )
+            source_file = (
+                content_obj.get("source_file")
+                or source_obj.get("file")
+                or (raw_content.get("source_file") if isinstance(raw_content, dict) else None)
+                or raw_source_obj.get("file")
+                or db_source_file
+            )
             local_source = None
             if source_file:
                 extracted_root = args.db.parent / "extracted_outputs"
@@ -244,7 +256,12 @@ def main():
                     extracted_root / f"{source_name.stem}.md",
                 ]
                 local_source = next((candidate for candidate in candidates if candidate.is_file()), None)
-            source_path = content_obj.get("source_path") or source_obj.get("path")
+            source_path = (
+                content_obj.get("source_path")
+                or source_obj.get("path")
+                or (raw_content.get("source_path") if isinstance(raw_content, dict) else None)
+                or raw_source_obj.get("path")
+            )
             # The DB may contain an obsolete path from another machine. Use a
             # verified project-local extracted source instead of exposing or
             # reading paths outside the project context.
@@ -253,10 +270,25 @@ def main():
                 source_file = local_source.name
             elif not source_path or not Path(str(source_path)).is_file():
                 source_path = None
-            source_sha256 = content_obj.get("source_sha256") or db_source_sha256
+            source_sha256 = (
+                content_obj.get("source_sha256")
+                or (raw_content.get("source_sha256") if isinstance(raw_content, dict) else None)
+                or db_source_sha256
+            )
             if local_source and local_source.is_file():
                 source_sha256 = hashlib.sha256(local_source.read_bytes()).hexdigest()
-            extraction_method = content_obj.get("extraction_method") or "jsonl_import"
+            if source_path and Path(str(source_path)).is_file() and not source_sha256:
+                source_sha256 = hashlib.sha256(Path(str(source_path)).read_bytes()).hexdigest()
+            raw_extraction_method = (
+                raw_content.get("extraction_method")
+                if isinstance(raw_content, dict)
+                else None
+            )
+            extraction_method = (
+                content_obj.get("extraction_method")
+                or raw_extraction_method
+                or "jsonl_import"
+            )
             for index, chunk in enumerate(chunks, start=1):
                 part = chunk["text"].strip()
                 record = {

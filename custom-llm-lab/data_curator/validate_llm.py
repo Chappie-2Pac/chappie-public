@@ -100,6 +100,7 @@ def call_llm(name: str, decision: str) -> str:
             "stream": False,
         },
         timeout=TIMEOUT,
+        allow_redirects=False,
     )
 
     text = r.json().get("response", "").strip().upper()

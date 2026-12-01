@@ -105,13 +105,24 @@ fn iter_inputs(input_path: &Path) -> Vec<PathBuf> {
 
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
+    let output_mode = args.output_mode.to_lowercase();
+    if output_mode != "single" && output_mode != "per-file" {
+        anyhow::bail!("Unsupported output mode: {}", args.output_mode);
+    }
+    if args.shingle_size == 0 {
+        anyhow::bail!("shingle-size must be greater than zero");
+    }
+    if !args.jaccard_threshold.is_finite()
+        || !(0.0..=1.0).contains(&args.jaccard_threshold)
+    {
+        anyhow::bail!("jaccard-threshold must be a finite value between 0 and 1");
+    }
     let input_path = PathBuf::from(&args.input);
     let output_path = PathBuf::from(&args.output);
     if !input_path.exists() {
         anyhow::bail!("Missing input: {}", input_path.display());
     }
 
-    let output_mode = args.output_mode.to_lowercase();
     let mut output_dir: Option<PathBuf> = None;
     if output_mode == "per-file" {
         if !args.output_dir.is_empty() {
@@ -143,6 +154,9 @@ fn main() -> anyhow::Result<()> {
 
     let mut seen_hashes: HashSet<String> = HashSet::new();
     let mut shingle_sets: Vec<HashSet<String>> = Vec::new();
+    let mut invalid_json = 0usize;
+    let mut missing_text = 0usize;
+    let mut short_text = 0usize;
 
     for input_file in iter_inputs(&input_path) {
         let reader = BufReader::new(File::open(&input_file)?);
@@ -153,13 +167,20 @@ fn main() -> anyhow::Result<()> {
             }
             let mut value: Value = match serde_json::from_str(&line) {
                 Ok(v) => v,
-                Err(_) => continue,
+                Err(_) => {
+                    invalid_json += 1;
+                    continue;
+                }
             };
             let text = match value.get("text").and_then(|v| v.as_str()) {
                 Some(t) => t.trim().to_string(),
-                None => continue,
+                None => {
+                    missing_text += 1;
+                    continue;
+                }
             };
             if text.len() < args.min_chars {
+                short_text += 1;
                 continue;
             }
             let norm = normalize(&text);
@@ -219,5 +240,15 @@ fn main() -> anyhow::Result<()> {
     if let Some(mut handle) = out_handle {
         handle.flush()?;
     }
+    if invalid_json > 0 {
+        anyhow::bail!(
+            "Input contains {} invalid JSON line(s); refusing to report a successful dedup run",
+            invalid_json
+        );
+    }
+    eprintln!(
+        "Dedup input summary: missing_text={}, below_min_chars={}",
+        missing_text, short_text
+    );
     Ok(())
 }

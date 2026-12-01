@@ -59,7 +59,12 @@ def call_ollama(prompt):
         "system": SYSTEM_PROMPT,
         "stream": False,
     }
-    r = requests.post(OLLAMA_URL, json=payload, timeout=600)
+    r = requests.post(
+        OLLAMA_URL,
+        json=payload,
+        timeout=600,
+        allow_redirects=False,
+    )
     r.raise_for_status()
     return r.json()["response"]
 

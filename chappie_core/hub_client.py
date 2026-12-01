@@ -6,7 +6,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
-from chappie_core.network_policy import NetworkPolicy
+from chappie_core.network_policy import NetworkPolicy, open_network_url
 
 
 @dataclass
@@ -37,8 +37,8 @@ class HubClient:
 
     def _prepare_url(self, path: str) -> str:
         url = self._build_url(path)
-        if not self.policy:
-            return url
+        if self.policy is None:
+            raise RuntimeError("Network policy is required for hub requests.")
         sanitized, reason = self.policy.check_url(url, context="hub_client", action="hub.request")
         if not sanitized:
             raise RuntimeError(f"Hub request blocked by network policy: {reason}")
@@ -65,7 +65,7 @@ class HubClient:
             data = json.dumps(payload, ensure_ascii=True).encode("utf-8")
         request = urllib.request.Request(url, data=data, headers=self._headers(), method=method.upper())
         try:
-            with urllib.request.urlopen(request, timeout=self.config.timeout) as response:
+            with open_network_url(request, timeout=self.config.timeout) as response:
                 body = response.read().decode("utf-8", errors="ignore").strip()
                 parsed = json.loads(body) if body else {}
                 if not isinstance(parsed, dict):

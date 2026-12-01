@@ -116,6 +116,19 @@ fn iter_inputs(input_path: &Path) -> Vec<PathBuf> {
 
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
+    let output_mode = args.output_mode.to_lowercase();
+    if output_mode != "single" && output_mode != "per-file" {
+        anyhow::bail!("Unsupported output mode: {}", args.output_mode);
+    }
+    if args.chunk_size == 0 {
+        anyhow::bail!("chunk-size must be greater than zero");
+    }
+    if args.overlap >= args.chunk_size {
+        anyhow::bail!("overlap must be smaller than chunk-size");
+    }
+    if args.min_tokens == 0 || args.min_tokens > args.chunk_size {
+        anyhow::bail!("min-tokens must be between 1 and chunk-size");
+    }
     let input_path = PathBuf::from(&args.input);
     let output_path = PathBuf::from(&args.output);
     if !input_path.exists() {
@@ -129,7 +142,6 @@ fn main() -> anyhow::Result<()> {
     let tokenizer = Tokenizer::from_file(&tokenizer_path)
         .map_err(|e| anyhow::anyhow!("Tokenizer load failed: {e}"))?;
 
-    let output_mode = args.output_mode.to_lowercase();
     let mut output_dir: Option<PathBuf> = None;
     if output_mode == "per-file" {
         if !args.output_dir.is_empty() {
@@ -158,6 +170,9 @@ fn main() -> anyhow::Result<()> {
 
     let mut handles: HashMap<String, BufWriter<File>> = HashMap::new();
     let mut opened: HashSet<String> = HashSet::new();
+    let mut invalid_json = 0usize;
+    let mut missing_text = 0usize;
+    let mut short_text = 0usize;
 
     for input_file in iter_inputs(&input_path) {
         let reader = BufReader::new(File::open(&input_file)?);
@@ -168,14 +183,21 @@ fn main() -> anyhow::Result<()> {
             }
             let value: Value = match serde_json::from_str(&line) {
                 Ok(v) => v,
-                Err(_) => continue,
+                Err(_) => {
+                    invalid_json += 1;
+                    continue;
+                }
             };
             let raw_text = match extract_text(&value) {
                 Some(t) => t,
-                None => continue,
+                None => {
+                    missing_text += 1;
+                    continue;
+                }
             };
             let text = clean_text(&raw_text);
             if text.is_empty() {
+                missing_text += 1;
                 continue;
             }
             let encoding = tokenizer
@@ -183,19 +205,45 @@ fn main() -> anyhow::Result<()> {
                 .map_err(|e| anyhow::anyhow!("tokenize failed: {e}"))?;
             let tokens = encoding.get_ids().to_vec();
             if tokens.len() < args.min_tokens {
+                short_text += 1;
                 continue;
             }
             let chunks = chunk_tokens(&tokens, args.chunk_size, args.overlap, args.min_tokens);
             let source_key = extract_source(&value, input_file.to_string_lossy().as_ref());
+            let chunk_total = chunks.len();
 
-            for chunk_ids in chunks {
+            for (chunk_position, chunk_ids) in chunks.into_iter().enumerate() {
                 let chunk_text = tokenizer
                     .decode(&chunk_ids, true)
                     .map_err(|e| anyhow::anyhow!("decode failed: {e}"))?;
-                let payload = json!({
-                    "text": chunk_text,
-                    "source_path": source_key,
-                });
+                // Preserve the input record's provenance and attach a fresh
+                // index for the tokenizer chunks.  Older versions emitted
+                // only text/source_path, which made full teaching resume
+                // treat every chunk from one source as the same record.
+                let mut payload = value.clone();
+                if let Some(map) = payload.as_object_mut() {
+                    if let Some(original) = map.get("chunk_index").cloned() {
+                        map.insert("source_chunk_index".to_string(), original);
+                    }
+                    if let Some(original) = map
+                        .get("chunk_total")
+                        .cloned()
+                        .or_else(|| map.get("chunk_count").cloned())
+                    {
+                        map.insert("source_chunk_total".to_string(), original);
+                    }
+                    if !map.contains_key("source_file") {
+                        let source_file = Path::new(&source_key)
+                            .file_name()
+                            .and_then(|name| name.to_str())
+                            .unwrap_or("source");
+                        map.insert("source_file".to_string(), json!(source_file));
+                    }
+                    map.insert("text".to_string(), json!(chunk_text));
+                    map.insert("source_path".to_string(), json!(source_key.clone()));
+                    map.insert("chunk_index".to_string(), json!(chunk_position + 1));
+                    map.insert("chunk_total".to_string(), json!(chunk_total));
+                }
 
                 if output_mode == "single" {
                     if let Some(handle) = out_handle.as_mut() {
@@ -230,6 +278,17 @@ fn main() -> anyhow::Result<()> {
     if let Some(mut handle) = out_handle {
         handle.flush()?;
     }
+
+    if invalid_json > 0 {
+        anyhow::bail!(
+            "Input contains {} invalid JSON line(s); refusing to report a successful chunk run",
+            invalid_json
+        );
+    }
+    eprintln!(
+        "Chunk input summary: missing_text={}, below_min_tokens={}",
+        missing_text, short_text
+    );
 
     Ok(())
 }

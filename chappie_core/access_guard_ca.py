@@ -387,7 +387,11 @@ def build_usage_callback(settings: Optional[Dict[str, Any]], cert_id: Optional[s
         return None
     ca = AccessGuardCA(settings=settings or {})
 
-    def _callback(context: Dict[str, Any]) -> None:
-        ca.record_usage(cert_id, context)
+    def _callback(context: Dict[str, Any]) -> PolicyDecision:
+        # Return the CA decision to NetworkPolicy.  The caller must be able to
+        # stop the actual request when a certificate is revoked, expired, or
+        # outside its scope; recording the decision as a side effect is not
+        # sufficient for a non-autonomous network gate.
+        return ca.record_usage(cert_id, context)
 
     return _callback

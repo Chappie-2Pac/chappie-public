@@ -3,6 +3,7 @@ Chappie Diagnostics & Health Check
 """
 
 import importlib
+import argparse
 import json
 import re
 import shutil
@@ -263,5 +264,21 @@ def run_diagnostics() -> bool:
     return render_diagnostics(report)
 
 
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run Chappie health diagnostics")
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the collected diagnostic report as JSON",
+    )
+    args = parser.parse_args(argv)
+    report = collect_diagnostics()
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        core_error = (report.get("core") or {}).get("error")
+        return 0 if not (report.get("error") or core_error) else 1
+    return 0 if render_diagnostics(report) else 1
+
+
 if __name__ == "__main__":
-    run_diagnostics()
+    raise SystemExit(main())

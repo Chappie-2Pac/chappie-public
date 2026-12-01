@@ -148,6 +148,44 @@ def _validate_training_model_id(model_id: Optional[str]) -> None:
         )
 
 
+def _resolve_local_tokenizer_for_config(
+    config: ChappieConfig,
+    configured_path: Optional[str],
+    *,
+    explicit: bool,
+) -> Optional[Path]:
+    """Resolve a local tokenizer without turning a pipeline run into a download.
+
+    Settings created by older Chappie versions may point at a tokenizer
+    directory that no longer exists.  If the configured LLM already points at
+    a local model directory, its tokenizer is the only safe automatic repair.
+    Explicit CLI paths are never replaced silently.
+    """
+
+    raw = str(configured_path or "").strip()
+    if raw:
+        candidate = Path(raw).expanduser()
+        if candidate.is_file():
+            return candidate.resolve()
+    if explicit or not raw:
+        return None
+
+    model_ref = Path(str(config.llm.model_id or "")).expanduser()
+    if model_ref.is_dir():
+        tokenizer = model_ref / "tokenizer.json"
+        if tokenizer.is_file():
+            return tokenizer.resolve()
+
+    if not model_ref.is_absolute():
+        model_ref = ROOT / model_ref
+    if model_ref.is_dir():
+        tokenizer = model_ref / "tokenizer.json"
+        if tokenizer.is_file():
+            return tokenizer.resolve()
+
+    return None
+
+
 def _maybe_apply_jetson_profile(args: argparse.Namespace, config: ChappieConfig) -> ChappieConfig:
     if args.profile:
         return config
@@ -538,7 +576,12 @@ def _should_run_llm_doctor(
     return False
 
 
-def _run_llm_doctor(config: ChappieConfig, state: Dict[str, Any]) -> None:
+def _run_llm_doctor(
+    config: ChappieConfig,
+    state: Dict[str, Any],
+    *,
+    allow_remote_model: bool = False,
+) -> None:
     started_at = datetime.now(timezone.utc)
     stamp = started_at.strftime("%Y%m%dT%H%M%SZ")
     log_path = LLM_DOCTOR_LOG_DIR / f"llm_doctor_{stamp}.log"
@@ -565,7 +608,7 @@ def _run_llm_doctor(config: ChappieConfig, state: Dict[str, Any]) -> None:
         report["gpu"]["cuda_available"] = False
 
     if config.llm.provider == "transformers":
-        model_path = Path(config.llm.model_id)
+        model_path = Path(config.llm.model_id).expanduser()
         if model_path.is_absolute() and not model_path.exists():
             report["status"] = "fail"
             report["error"] = f"model_id path not found: {model_path}"
@@ -574,6 +617,21 @@ def _run_llm_doctor(config: ChappieConfig, state: Dict[str, Any]) -> None:
             state["last_llm_doctor"] = report
             state["needs_llm_doctor"] = True
             _save_llm_doctor_state(state)
+            return
+        if not model_path.exists() and not allow_remote_model:
+            report["status"] = "skipped"
+            report["error"] = (
+                "Startup LLM doctor will not download a remote model. "
+                "Run the explicit llm-download mode first or enable "
+                "llm_doctor_allow_download deliberately."
+            )
+            report_path.write_text(json.dumps(report, ensure_ascii=True, indent=2), encoding="utf-8")
+            log_path.write_text(f"[LLM-Doctor] {report['error']}\n", encoding="utf-8")
+            state["last_llm_doctor"] = report
+            state["needs_llm_doctor"] = False
+            _save_llm_doctor_state(state)
+            print(f"[LLM-Doctor] Status: {report['status']}")
+            print(f"[LLM-Doctor] Log: {log_path}")
             return
     if config.llm.provider == "llama_cpp":
         if not config.llm.model_path:
@@ -617,7 +675,14 @@ def _run_llm_doctor(config: ChappieConfig, state: Dict[str, Any]) -> None:
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
-    normalized_argv = list(argv or sys.argv)
+    if argv is None:
+        normalized_argv = list(sys.argv[1:])
+    else:
+        normalized_argv = list(argv)
+        # Accept both the normal ``parse_args(["--mode", ...])`` form and
+        # the historical caller form that includes a program name.
+        if normalized_argv and not normalized_argv[0].startswith("-"):
+            normalized_argv = normalized_argv[1:]
     normalized_argv = _normalize_append_option(normalized_argv, "--pipeline-train-arg")
     parser = argparse.ArgumentParser(description="Run Chappie Core")
 
@@ -2370,7 +2435,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         help="Limit number of log events (0 = all)",
     )
 
-    return parser.parse_args(normalized_argv[1:])
+    return parser.parse_args(normalized_argv)
 
 
 def _parse_extensions(raw: Optional[str]) -> Optional[Set[str]]:
@@ -4412,6 +4477,7 @@ def _run_llm_pipeline(
             print(f"[Pipeline] Unknown preset(s) skipped: {', '.join(unknown)}")
         preset_names = [name for name in preset_names if name in presets]
     pipeline_defaults = get_pipeline_defaults(settings, preset=preset_names)
+    tokenizer_path_was_explicit = bool(args.pipeline_chunk_tokenizer_json)
     _apply_pipeline_defaults(args, pipeline_defaults)
     if args.pipeline_resume and not args.pipeline_run_id:
         raise RuntimeError("--pipeline-resume requires --pipeline-run-id.")
@@ -4424,6 +4490,19 @@ def _run_llm_pipeline(
         if save_defaults:
             settings["pipeline_defaults"] = pipeline_defaults
             save_settings(settings, SETTINGS_PATH)
+
+    # Older settings can retain a tokenizer path from a previous machine or
+    # model layout.  Repair that one narrow case from the already configured
+    # local model, without resolving or downloading anything from the network.
+    configured_tokenizer = str(args.pipeline_chunk_tokenizer_json or "").strip()
+    resolved_tokenizer = _resolve_local_tokenizer_for_config(
+        config,
+        configured_tokenizer,
+        explicit=tokenizer_path_was_explicit,
+    )
+    if resolved_tokenizer and str(resolved_tokenizer) != configured_tokenizer:
+        args.pipeline_chunk_tokenizer_json = str(resolved_tokenizer)
+        print(f"[Pipeline] Using local tokenizer: {resolved_tokenizer}")
 
     auto_batch_sources = _resolve_auto_batch_sources(args)
     if _should_auto_batch(args) and auto_batch_sources:
@@ -7256,7 +7335,11 @@ def main() -> int:
     if not args.workflow_validate_only and _should_run_llm_doctor(
         llm_doctor_state, config, settings
     ):
-        _run_llm_doctor(config, llm_doctor_state)
+        _run_llm_doctor(
+            config,
+            llm_doctor_state,
+            allow_remote_model=bool(settings.get("llm_doctor_allow_download", False)),
+        )
     constraints = ConstraintKernel()
     chappie = None
 

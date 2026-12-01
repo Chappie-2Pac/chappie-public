@@ -201,7 +201,7 @@ helper processes; they are not alternative ways to start the Chappie runtime.
 
 ## Pipeline defaults and training arguments
 
-- New runs default to the `accuracy-max,train-unsloth,train-curriculum` preset so transcription, evaluation, teaching-LLMs, curriculum ordering, and Unsloth training all flip on with max-accuracy settings.
+- New runs use the safe local `lite` settings default. Opt into the heavier `accuracy-max`, `train-unsloth`, or `train-curriculum` presets explicitly via `--pipeline-preset` or `pipeline_preset_default`; this keeps model downloads and training user-directed.
 - Chunking and deduplication use the Rust engines from `rust_tools/` by default. Choose `--pipeline-chunk-engine python` and/or `--pipeline-dedup-engine python` only when explicitly required; if a Rust binary or local tokenizer is unavailable, the run records and reports the Python fallback.
 - Supply training script options with `--pipeline-train-arg`. Chappie now rewrites pairs like `--pipeline-train-arg --seed=42` into `--pipeline-train-arg=--seed=42` before parsing, so you can type values that start with `--` without `argparse` complaining; template builders and the CLI/API do the same normalization.
 - Use `--pipeline-train-allow-download` when the engine is allowed to pull remote weights, and override the defaults via `pipeline_builder`, `--pipeline-preset`, or  `storage/settings.json` (see `final_plan.md` and `ENTWICKLER_DOKUMENTATION.md` for the plan roadmap).

@@ -99,9 +99,12 @@ um PDF Dokumente zu transkribieren.
   - Status: `storage/diagnostics_state.json`
 - Assistant-Wizard nutzt Selfdiagnostics fuer Empfehlungen und zeigt Help-Texte
   (beide in Settings/Advanced abschaltbar).
-- LLM-Doctor prueft das LLM-Setup und laeuft einmalig bei aktiver LLM-Config:
+- LLM-Doctor prueft das LLM-Setup und kann in den Features aktiviert werden:
   - Logs: `storage/llm_doctor/`
   - Status: `storage/llm_doctor_state.json`
+  - Der Start-Doctor laedt standardmaessig keine entfernten Modelle. Nutze zuerst
+    den expliziten `llm-download`-Modus oder aktiviere `llm_doctor_allow_download`
+    bewusst, wenn ein Download beim Doctor gewuenscht ist.
 - Access Guard kann im derived Modus laufen (Fingerprint + device_id), siehe `storage/settings.json`.
 - Rekey nach Code-Aenderungen: `CHAPPIE_ACCESS_REKEY=1` oder `access_guard_allow_rekey=true`.
 - Wenn Access Guard auf Localhost-only faellt: Rekey erlauben und Chappie neu starten.

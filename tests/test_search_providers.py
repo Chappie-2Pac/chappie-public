@@ -31,8 +31,9 @@ def test_searxng_provider_builds_records_and_limits():
         user_agent="TestUA/1.0",
         fetcher=fetcher,
     )
+    policy = NetworkPolicy(allow_https=True, allow_localhost=True)
 
-    results = provider.search(["test"], limit=1)
+    results = provider.search(["test"], limit=1, policy=policy)
 
     assert [record.title for record in results] == ["A title"]
     parsed = urlsplit(called["url"])
@@ -63,6 +64,25 @@ def test_searxng_provider_respects_policy_on_query_url():
     results = provider.search(["test"], limit=5, policy=policy)
 
     assert results == []
+    assert called["count"] == 0
+
+
+def test_searxng_provider_requires_policy_before_network_call():
+    called = {"count": 0}
+
+    def fetcher(url: str, timeout: int, user_agent: str):
+        called["count"] += 1
+        return {"results": []}
+
+    provider = SearxNGProvider("https://searx.example", fetcher=fetcher)
+
+    try:
+        provider.search(["test"], limit=5)
+    except ValueError as exc:
+        assert "Network policy" in str(exc)
+    else:
+        raise AssertionError("SearxNG must fail closed without a network policy")
+
     assert called["count"] == 0
 
 

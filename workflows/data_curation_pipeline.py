@@ -32,7 +32,12 @@ from artifacts.persistence import save_artifact
 from chappie_core.benchmark import BenchmarkRunner
 from chappie_core.download_backends import enqueue_magnet, resolve_backend
 from chappie_core.error_reporting import ErrorContext, ErrorReporter
-from chappie_core.network_policy import NetworkPolicy, load_network_policy
+from chappie_core.network_policy import (
+    NetworkPolicy,
+    build_network_opener,
+    load_network_policy,
+    open_network_url,
+)
 from chappie_core.lock_registry import LockHandle, LockRegistry, LockTimeout
 from chappie_core.recovery import RecoveryManager, is_gpu_overload_error
 from chappie_core.search_providers import SearxNGProvider
@@ -372,6 +377,10 @@ class SkipStep(Exception):
 class DataCurationPipeline:
     def __init__(self, spec: PipelineSpec) -> None:
         self.spec = spec
+        # Child curator processes run with the per-run workspace as cwd.  Keep
+        # the configured project path absolute so a documented relative
+        # --pipeline-curator-root remains valid in those subprocesses.
+        self.spec.curator_root = self.spec.curator_root.expanduser().resolve()
         self.run_id = spec.run_id or _make_run_id()
         self.workspace = spec.workspace_root.expanduser().resolve() / self.run_id
         self.downloads_dir = self.workspace / "downloads"
@@ -1056,11 +1065,21 @@ class DataCurationPipeline:
 
         if self.spec.start_at:
             if self.spec.start_at not in steps:
+                if self.spec.lite_mode and self.spec.start_at in EXTERNAL_STEPS:
+                    raise ValueError(
+                        f"Step '{self.spec.start_at}' is disabled in lite mode; "
+                        "use --pipeline-full to run external curation steps."
+                    )
                 raise ValueError(f"Unknown start_at step: {self.spec.start_at}")
             steps = steps[steps.index(self.spec.start_at) :]
 
         if self.spec.stop_after:
             if self.spec.stop_after not in steps:
+                if self.spec.lite_mode and self.spec.stop_after in EXTERNAL_STEPS:
+                    raise ValueError(
+                        f"Step '{self.spec.stop_after}' is disabled in lite mode; "
+                        "use --pipeline-full to run external curation steps."
+                    )
                 raise ValueError(f"Unknown stop_after step: {self.spec.stop_after}")
             steps = steps[: steps.index(self.spec.stop_after) + 1]
 
@@ -1203,12 +1222,12 @@ class DataCurationPipeline:
         if not cargo or not crate_dir.exists():
             return None
         print(
-            f"[Pipeline] Rust engine '{name}' binary missing; building with cargo, please wait...",
+            f"[Pipeline] Rust engine '{name}' binary missing; building with cargo --offline, please wait...",
             file=sys.stderr,
         )
         try:
             subprocess.run(
-                [cargo, "build", "--release"],
+                [cargo, "build", "--release", "--offline"],
                 cwd=str(crate_dir),
                 check=True,
                 stdout=subprocess.DEVNULL,
@@ -2376,7 +2395,34 @@ class DataCurationPipeline:
         output_path = self.workspace / "teaching_units.jsonl"
         external_script = self.spec.curator_root / "teaching_unit_extractor.py"
         if external_script.exists() and not self.spec.lite_mode:
-            self._run_script(external_script, step_name="teach")
+            # Full curation must consume the result of the configured chunk /
+            # dedup engines.  The historical extractor used hard-coded
+            # extracted_text.jsonl and silently bypassed Rust deduplication.
+            teaching_input = self.outputs.get("train_chunks_dedup")
+            if teaching_input:
+                teaching_input_path = Path(teaching_input)
+            else:
+                teaching_input_path = self._train_chunks_dedup_output_file()
+            if not teaching_input_path.exists():
+                teaching_input = self.outputs.get("extracted_text")
+                teaching_input_path = (
+                    Path(teaching_input) if teaching_input else self._extracted_output_file()
+                )
+            if not teaching_input_path.exists():
+                raise FileNotFoundError(
+                    "Missing teaching input: expected deduplicated chunks or extracted text."
+                )
+            self._run_script(
+                external_script,
+                extra_args=[
+                    "--input",
+                    str(teaching_input_path),
+                    "--output",
+                    str(output_path),
+                ],
+                step_name="teach",
+            )
+            self.outputs["teaching_input"] = str(teaching_input_path)
             self.outputs["teaching_units"] = str(output_path)
         else:
             builder = ROOT / "scripts" / "build_teaching_units.py"
@@ -2510,10 +2556,35 @@ class DataCurationPipeline:
         output_path = self.workspace / "training_ready_units.jsonl"
         external_script = self.spec.curator_root / "export_training_ready_units.py"
         if external_script.exists() and not self.spec.lite_mode:
-            self._run_script(external_script, step_name="export_ready")
+            # The full curator deliberately writes separate accepted/review/
+            # rejected files.  The pipeline contract, however, exposes the
+            # accepted dataset under the canonical training_ready_units.jsonl
+            # name.  Pass an absolute prefix because child scripts run with
+            # the per-run workspace as cwd, then materialize that contract.
+            output_prefix = output_path.with_suffix("")
+            self._run_script(
+                external_script,
+                extra_args=["--output-prefix", str(output_prefix)],
+                step_name="export_ready",
+            )
+            accepted_path = output_prefix.with_name(f"{output_prefix.name}.accepted.jsonl")
+            if not accepted_path.exists():
+                raise FileNotFoundError(
+                    f"Full curator export did not create accepted output: {accepted_path}"
+                )
+            shutil.copyfile(accepted_path, output_path)
             self.outputs["training_ready_units"] = str(output_path)
-            if output_path.exists():
-                self.stats["export_ready"] = {"records": self._count_jsonl(output_path)}
+            self.outputs["training_ready_units_accepted"] = str(accepted_path)
+            for suffix in ("review", "rejected", "quality-report"):
+                candidate = output_prefix.with_name(f"{output_prefix.name}.{suffix}.jsonl")
+                if suffix == "quality-report":
+                    candidate = output_prefix.with_name(f"{output_prefix.name}.{suffix}.json")
+                if candidate.exists():
+                    self.outputs[f"training_ready_units_{suffix.replace('-', '_')}"] = str(candidate)
+            self.stats["export_ready"] = {
+                "records": self._count_jsonl(output_path),
+                "accepted_path": str(accepted_path),
+            }
             return
 
         source_path = self.workspace / "teaching_units_refined.jsonl"
@@ -4170,7 +4241,7 @@ class DataCurationPipeline:
                     "Accept-Language": "en-US,en;q=0.9",
                 },
             )
-            with urllib.request.urlopen(request, timeout=15) as response:
+            with open_network_url(request, timeout=15) as response:
                 payload = response.read().decode("utf-8", errors="ignore")
             results.extend(self._parse_duckduckgo_results(payload, term, OPENWEB_RESULT_LIMIT))
         return results
@@ -4208,7 +4279,7 @@ class DataCurationPipeline:
                     "Accept-Language": "en-US,en;q=0.9",
                 },
             )
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with open_network_url(request, timeout=timeout) as response:
                 payload = response.read().decode("utf-8", errors="ignore")
             for raw_url in re.findall(r"ftp://[^\s\"'<>]+", payload):
                 if raw_url in seen_urls:
@@ -4947,7 +5018,7 @@ class DataCurationPipeline:
             raise ValueError("qBittorrent credentials missing (qb_url/qb_username/qb_password).")
 
         jar = http.cookiejar.CookieJar()
-        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+        opener = build_network_opener(urllib.request.HTTPCookieProcessor(jar))
         payload = urllib.parse.urlencode(
             {"username": self.spec.qb_username, "password": self.spec.qb_password}
         ).encode()
@@ -5016,7 +5087,7 @@ class DataCurationPipeline:
                     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                 },
             )
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with open_network_url(request, timeout=30) as response:
                 final_url = response.geturl()
                 safe_final, reason = self.network_policy.check_url(
                     final_url, context="download_redirect", action="network.download"
@@ -6471,37 +6542,76 @@ class DataCurationPipeline:
                 target_path = extracted_target / transcribed_path.name
                 with target_path.open("a", encoding="utf-8") as out:
                     with transcribed_path.open("r", encoding="utf-8", errors="ignore") as inp:
-                        for line in inp:
-                            line = line.strip()
-                            if not line:
-                                continue
+                        for line in self._iter_transcription_lines(inp):
                             out.write(line + "\n")
             self._merge_jsonl_dir(extracted_target, "extracted_text.jsonl")
             self._update_extract_stats(extracted_target)
             return merged
 
         if not extracted_target.exists():
+            extracted_target.parent.mkdir(parents=True, exist_ok=True)
             with extracted_target.open("w", encoding="utf-8") as out:
                 for transcribed_path in transcribed_inputs:
                     with transcribed_path.open("r", encoding="utf-8", errors="ignore") as inp:
-                        for line in inp:
-                            line = line.strip()
-                        if not line:
-                            continue
-                        out.write(line + "\n")
+                        for line in self._iter_transcription_lines(inp):
+                            out.write(line + "\n")
             self._update_extract_stats(extracted_target)
             return merged
 
         with extracted_target.open("a", encoding="utf-8") as out:
             for transcribed_path in transcribed_inputs:
                 with transcribed_path.open("r", encoding="utf-8", errors="ignore") as inp:
-                    for line in inp:
-                        line = line.strip()
-                        if not line:
-                            continue
+                    for line in self._iter_transcription_lines(inp):
                         out.write(line + "\n")
         self._update_extract_stats(extracted_target)
         return merged
+
+    def _iter_transcription_lines(self, handle: Iterable[str]) -> Iterable[str]:
+        """Yield all transcript records while completing their provenance.
+
+        ``transcribe_media.py`` intentionally emits a compact media record.
+        The transcript becomes part of the extraction stream at this point,
+        so this is the boundary where the original media hash and extraction
+        method must be attached before teaching-unit generation/export.
+        Invalid non-empty lines are retained verbatim for debuggability.
+        """
+        for raw_line in handle:
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                yield line
+                continue
+            if not isinstance(record, dict):
+                yield line
+                continue
+
+            source_path = str(record.get("source_path") or record.get("path") or "").strip()
+            if source_path:
+                record["source_path"] = source_path
+                if not record.get("source_file"):
+                    record["source_file"] = Path(source_path).name
+                if not record.get("source_sha256"):
+                    source = Path(source_path).expanduser()
+                    if not source.is_absolute() and not source.is_file():
+                        workspace_source = (self.workspace / source).resolve()
+                        if workspace_source.is_file():
+                            source = workspace_source
+                    if source.is_file():
+                        try:
+                            record["source_sha256"] = DataCurationPipeline._hash_file(source)
+                        except OSError:
+                            pass
+            extraction_method = str(record.get("extraction_method") or "").strip()
+            if not extraction_method:
+                if str(record.get("engine") or "").strip().lower() == "subtitle":
+                    extraction_method = "subtitle_transcription"
+                else:
+                    extraction_method = "speech_transcription"
+                record["extraction_method"] = extraction_method
+            yield json.dumps(record, ensure_ascii=False)
 
     def _update_extract_marker_merge(
         self,

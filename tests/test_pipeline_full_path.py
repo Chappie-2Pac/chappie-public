@@ -1,0 +1,182 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+from workflows.data_curation_pipeline import DataCurationPipeline, PipelineSpec
+
+
+def _pipeline(tmp_path: Path, *, curator_root: Path | None = None) -> DataCurationPipeline:
+    root = curator_root or (tmp_path / "curator")
+    root.mkdir(parents=True, exist_ok=True)
+    return DataCurationPipeline(
+        PipelineSpec(
+            task="full-pipeline-regression",
+            workspace_root=tmp_path / "runs",
+            curator_root=root,
+            run_id="regression",
+            locks_enabled=False,
+            steps=[],
+        )
+    )
+
+
+def test_transcript_merge_keeps_all_records_and_adds_provenance(tmp_path: Path) -> None:
+    pipeline = _pipeline(tmp_path)
+    pipeline.workspace.mkdir(parents=True, exist_ok=True)
+
+    source = tmp_path / "lesson.wav"
+    source.write_bytes(b"not a real audio file; provenance fixture")
+    transcript = pipeline.workspace / "transcribed_text.jsonl"
+    transcript.write_text(
+        "\n".join(
+            [
+                json.dumps({"path": str(source), "text": "first line"}),
+                json.dumps({"path": str(source), "text": "second line"}),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    extracted = pipeline.workspace / "extracted_text.jsonl"
+    pipeline.outputs["transcribed_text"] = str(transcript)
+    pipeline.outputs["extracted_text"] = str(extracted)
+
+    assert pipeline._merge_transcriptions() is True
+
+    rows = [json.loads(line) for line in extracted.read_text(encoding="utf-8").splitlines()]
+    assert [row["text"] for row in rows] == ["first line", "second line"]
+    expected_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+    assert all(row["source_sha256"] == expected_hash for row in rows)
+    assert all(row["extraction_method"] == "speech_transcription" for row in rows)
+
+
+def test_transcript_merge_handles_empty_input_without_unbound_local(tmp_path: Path) -> None:
+    pipeline = _pipeline(tmp_path)
+    pipeline.workspace.mkdir(parents=True, exist_ok=True)
+    transcript = pipeline.workspace / "transcribed_text.jsonl"
+    transcript.write_text("\n  \n", encoding="utf-8")
+    extracted = pipeline.workspace / "extracted_text.jsonl"
+    pipeline.outputs["transcribed_text"] = str(transcript)
+    pipeline.outputs["extracted_text"] = str(extracted)
+
+    assert pipeline._merge_transcriptions() is True
+    assert extracted.read_text(encoding="utf-8") == ""
+
+
+def test_full_export_materializes_canonical_training_ready_units(tmp_path: Path) -> None:
+    curator_root = tmp_path / "curator"
+    curator_root.mkdir()
+    export_script = curator_root / "export_training_ready_units.py"
+    export_script.write_text("# exercised through the pipeline stub\n", encoding="utf-8")
+    pipeline = _pipeline(tmp_path, curator_root=curator_root)
+    accepted = {"id": "accepted-1", "text": "accepted"}
+
+    def fake_run_script(script: Path, *, extra_args=None, **_kwargs) -> None:
+        assert script == export_script
+        assert extra_args is not None
+        prefix = Path(extra_args[extra_args.index("--output-prefix") + 1])
+        prefix.parent.mkdir(parents=True, exist_ok=True)
+        prefix.with_name(f"{prefix.name}.accepted.jsonl").write_text(
+            json.dumps(accepted) + "\n", encoding="utf-8"
+        )
+        prefix.with_name(f"{prefix.name}.review.jsonl").write_text("", encoding="utf-8")
+        prefix.with_name(f"{prefix.name}.rejected.jsonl").write_text("", encoding="utf-8")
+        prefix.with_name(f"{prefix.name}.quality-report.json").write_text(
+            "{}\n", encoding="utf-8"
+        )
+
+    pipeline._run_script = fake_run_script  # type: ignore[method-assign]
+    pipeline.step_export_ready()
+
+    canonical = pipeline.workspace / "training_ready_units.jsonl"
+    accepted_path = pipeline.workspace / "training_ready_units.accepted.jsonl"
+    assert canonical.read_text(encoding="utf-8") == accepted_path.read_text(encoding="utf-8")
+    assert pipeline.outputs["training_ready_units"] == str(canonical)
+    assert pipeline.outputs["training_ready_units_accepted"] == str(accepted_path)
+    assert pipeline.stats["export_ready"]["records"] == 1
+
+
+def test_full_teaching_consumes_deduplicated_chunk_output(tmp_path: Path) -> None:
+    curator_root = tmp_path / "curator"
+    curator_root.mkdir()
+    teaching_script = curator_root / "teaching_unit_extractor.py"
+    teaching_script.write_text("# exercised through the pipeline stub\n", encoding="utf-8")
+    pipeline = _pipeline(tmp_path, curator_root=curator_root)
+    pipeline.workspace.mkdir(parents=True, exist_ok=True)
+    deduped = pipeline.workspace / "train_chunks_dedup.jsonl"
+    deduped.write_text(
+        json.dumps(
+            {
+                "text": "A sufficiently long chunk for the teaching extractor.",
+                "source_path": str(tmp_path / "lesson.md"),
+                "chunk_index": 1,
+                "chunk_total": 1,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    pipeline.outputs["train_chunks_dedup"] = str(deduped)
+    calls: list[list[str]] = []
+
+    def fake_run_script(script: Path, *, extra_args=None, **_kwargs) -> None:
+        assert script == teaching_script
+        assert extra_args is not None
+        calls.append(list(extra_args))
+        output = Path(extra_args[extra_args.index("--output") + 1])
+        output.write_text(json.dumps({"id": "unit-1"}) + "\n", encoding="utf-8")
+
+    pipeline._run_script = fake_run_script  # type: ignore[method-assign]
+    pipeline._split_teaching_units = lambda *_args, **_kwargs: None  # type: ignore[method-assign]
+    pipeline.step_teach()
+
+    assert calls == [
+        ["--input", str(deduped), "--output", str(pipeline.workspace / "teaching_units.jsonl")]
+    ]
+    assert pipeline.outputs["teaching_input"] == str(deduped)
+
+
+def test_full_teach_consumes_deduplicated_chunk_output(tmp_path: Path) -> None:
+    curator_root = tmp_path / "curator"
+    curator_root.mkdir()
+    extractor = curator_root / "teaching_unit_extractor.py"
+    extractor.write_text("# exercised through the pipeline stub\n", encoding="utf-8")
+    pipeline = _pipeline(tmp_path, curator_root=curator_root)
+    pipeline.workspace.mkdir(parents=True, exist_ok=True)
+    dedup_path = pipeline.workspace / "train_chunks_dedup.jsonl"
+    dedup_path.write_text(
+        json.dumps({"source_path": "lesson.txt", "text": "deduplicated content"}) + "\n",
+        encoding="utf-8",
+    )
+    extracted_path = pipeline.workspace / "extracted_text.jsonl"
+    extracted_path.write_text(
+        json.dumps({"source_path": "lesson.txt", "text": "raw content"}) + "\n",
+        encoding="utf-8",
+    )
+    pipeline.outputs["train_chunks_dedup"] = str(dedup_path)
+    pipeline.outputs["extracted_text"] = str(extracted_path)
+    calls = []
+
+    def fake_run_script(script: Path, *, extra_args=None, **_kwargs) -> None:
+        calls.append((script, list(extra_args or [])))
+        output = Path(extra_args[extra_args.index("--output") + 1])
+        output.write_text(json.dumps({"id": "unit-1"}) + "\n", encoding="utf-8")
+
+    pipeline._run_script = fake_run_script  # type: ignore[method-assign]
+    pipeline._split_teaching_units = lambda *_args, **_kwargs: None  # type: ignore[method-assign]
+    pipeline.step_teach()
+
+    assert calls == [
+        (
+            extractor,
+            [
+                "--input",
+                str(dedup_path),
+                "--output",
+                str(pipeline.workspace / "teaching_units.jsonl"),
+            ],
+        )
+    ]
+    assert pipeline.outputs["teaching_input"] == str(dedup_path)
