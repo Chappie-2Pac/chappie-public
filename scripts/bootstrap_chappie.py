@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -76,6 +77,126 @@ def _venv_python(path: Path) -> Path:
     return path / "bin" / "python"
 
 
+def _venv_needs_repair(path: Path) -> bool:
+    """Detect a virtualenv copied from another absolute filesystem path."""
+
+    expected = str(path.expanduser().resolve())
+    if os.name == "nt":
+        markers = [path / "Scripts" / "activate.bat", path / "Scripts" / "activate.ps1"]
+    else:
+        markers = [
+            path / "bin" / "activate",
+            path / "bin" / "activate.csh",
+            path / "bin" / "activate.fish",
+            path / "bin" / "pip",
+            path / "bin" / "pip3",
+        ]
+    for marker in markers:
+        if not marker.is_file():
+            continue
+        try:
+            content = marker.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        if expected not in content:
+            return True
+    return False
+
+
+def _extract_venv_roots(content: bytes) -> set[str]:
+    """Find absolute virtualenv roots embedded in generated scripts."""
+
+    patterns = (
+        rb'(?m)^VIRTUAL_ENV="([^"\r\n]+)"',
+        rb'(?m)^VIRTUAL_ENV=([^ \t\r\n]+)',
+        rb'(?m)^@?set\s+"VIRTUAL_ENV=([^"\r\n]+)"',
+        rb'(?m)^setenv VIRTUAL_ENV "([^"\r\n]+)"',
+        rb'(?m)^set -gx VIRTUAL_ENV "([^"\r\n]+)"',
+        rb'(?m)^\$env:VIRTUAL_ENV\s*=\s*"([^"\r\n]+)"',
+        rb'(?m)^#!([^ \t\r\n]+?)/(?:bin|Scripts)/python[0-9.]*\s*$',
+    )
+    roots: set[str] = set()
+    for pattern in patterns:
+        for match in re.finditer(pattern, content):
+            raw_root = match.group(1).decode("utf-8", errors="ignore")
+            if raw_root.startswith(("/", "\\\\")) or re.match(r"^[A-Za-z]:[\\/]", raw_root):
+                roots.add(raw_root)
+    return roots
+
+
+def _repair_venv_scripts(path: Path) -> int:
+    """Rewrite generated scripts after a virtualenv was moved on disk."""
+
+    expected = str(path.expanduser().resolve())
+    script_dir = path / ("Scripts" if os.name == "nt" else "bin")
+    if not script_dir.is_dir():
+        return 0
+
+    activation_names = {
+        "activate",
+        "activate.bat",
+        "activate.csh",
+        "activate.fish",
+        "activate.ps1",
+    }
+    files = [entry for entry in script_dir.iterdir() if entry.is_file() and not entry.is_symlink()]
+    stale_roots: set[str] = set()
+    contents: dict[Path, bytes] = {}
+    read_failures: list[str] = []
+    for entry in files:
+        try:
+            content = entry.read_bytes()
+        except OSError as exc:
+            read_failures.append(f"{entry}: {exc}")
+            continue
+        if b"\x00" in content[:4096]:
+            continue
+        contents[entry] = content
+        if entry.name.lower() in activation_names:
+            scan_content = content
+        else:
+            scan_content = b"".join(content.splitlines(keepends=True)[:1])
+        stale_roots.update(_extract_venv_roots(scan_content))
+
+    if read_failures:
+        sys.stderr.write("Unable to inspect virtualenv scripts:\n")
+        for failure in read_failures:
+            sys.stderr.write(f"  {failure}\n")
+        return -1
+
+    stale_roots.discard(expected)
+    if not stale_roots:
+        return 0
+
+    repaired = 0
+    for entry, content in contents.items():
+        if entry.name.lower() in activation_names:
+            updated = content
+            for stale_root in stale_roots:
+                updated = updated.replace(stale_root.encode("utf-8"), expected.encode("utf-8"))
+        else:
+            lines = content.splitlines(keepends=True)
+            if not lines or not lines[0].startswith(b"#!"):
+                continue
+            first_line = lines[0]
+            for stale_root in stale_roots:
+                first_line = first_line.replace(
+                    stale_root.encode("utf-8"), expected.encode("utf-8")
+                )
+            updated = first_line + b"".join(lines[1:])
+        if updated == content:
+            continue
+        try:
+            entry.write_bytes(updated)
+        except OSError as exc:
+            sys.stderr.write(f"Unable to repair virtualenv script {entry}: {exc}\n")
+            return -1
+        repaired += 1
+    if repaired:
+        print(f"Repaired {repaired} relocated virtualenv scripts in {script_dir}")
+    return repaired
+
+
 def main() -> int:
     args = parse_args()
     if not args.skip_system:
@@ -89,14 +210,29 @@ def main() -> int:
             return rc
 
     venv_path = Path(args.venv).expanduser()
+    if not venv_path.is_absolute():
+        venv_path = (Path.cwd() / venv_path).resolve()
+    else:
+        venv_path = venv_path.resolve()
     if not venv_path.exists():
         rc = _run([sys.executable, "-m", "venv", str(venv_path)], cwd=ROOT)
+        if rc != 0:
+            return rc
+    elif _venv_needs_repair(venv_path):
+        print(f"Repairing relocated virtual environment: {venv_path}")
+        rc = _run(
+            [sys.executable, "-m", "venv", "--upgrade", str(venv_path)],
+            cwd=ROOT,
+        )
         if rc != 0:
             return rc
 
     venv_python = _venv_python(venv_path)
     if not venv_python.exists():
         sys.stderr.write(f"Venv python not found: {venv_python}\n")
+        return 1
+
+    if _repair_venv_scripts(venv_path) < 0:
         return 1
 
     if args.skip_pip:
