@@ -7253,7 +7253,9 @@ def main() -> int:
         ):
             raise RuntimeError("GPU not available. Use --allow-cpu to continue.")
     llm_doctor_state = _load_llm_doctor_state()
-    if _should_run_llm_doctor(llm_doctor_state, config, settings):
+    if not args.workflow_validate_only and _should_run_llm_doctor(
+        llm_doctor_state, config, settings
+    ):
         _run_llm_doctor(config, llm_doctor_state)
     constraints = ConstraintKernel()
     chappie = None
