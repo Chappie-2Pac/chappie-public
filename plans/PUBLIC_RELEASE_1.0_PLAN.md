@@ -72,6 +72,25 @@ Datei-Hashes. Die präzise Gitleaks-Ausnahme für diese Metadatei ist in
 `.gitleaks.toml` dokumentiert; alle Quell- und Laufzeitdateien bleiben unter
 dem normalen Geheimnisscan.
 
+## Abnahmeprotokoll
+
+- Finales Produkt-Staging: `534` Quell-Dateien plus zwei Manifestdateien;
+  `27` interne/private Vorlagen und Vorbereitungsdateien ausgeschlossen.
+- `.venv/` wird nicht gelesen und nicht veröffentlicht; er bleibt lokale
+  Testumgebung für optionale Erweiterungen und Abhängigkeiten.
+- `130 passed` in der Pytest-Suite.
+- `290` Python-Dateien per AST geprüft, ohne Parse-Fehler.
+- Paketbau erfolgreich als `chappie-core 1.0.0`.
+- `gitleaks` ohne Befund; die Hashwerte im generierten Manifest sind über die
+  eng begrenzte Konfiguration als öffentliche Dateidigests dokumentiert.
+- Alle fünf Beispiel-Workflows mit `--workflow-validate-only` validiert, ohne
+  Modellabruf nach dem Launcher-Fix.
+- Rust-Syntax-/Buildprüfung bleibt umgebungsbedingt offen: im aktuellen
+  System sind `cargo` und `rustc` nicht installiert. Die Rust-Quellen,
+  `Cargo.toml`- und Lock-Dateien sind vollständig im Staging enthalten.
+- Das vollständige Staging-Archiv liegt lokal unter `/tmp` und ist noch nicht
+  veröffentlicht.
+
 ## Nicht-Ziel
 
 Der Release muss ohne lokale Modelle, GPU-Treiber, Systemwerkzeuge und externe
