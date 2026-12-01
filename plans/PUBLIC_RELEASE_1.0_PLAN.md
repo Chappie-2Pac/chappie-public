@@ -14,7 +14,7 @@ Dokumentation.
 ## Aktueller Bestand
 
 - Arbeitsstand: `main` bei `ff31a6e`.
-- 561 getrackte Dateien, davon 291 Python-, 240 Markdown- und 2 Rust-Dateien.
+- 562 getrackte Dateien, davon 292 Python-, 240 Markdown- und 2 Rust-Dateien.
 - Vollständige Pipeline: `workflows/data_curation_pipeline.py`.
 - Der frühere Public-Tag `v1.1.0` enthielt nur 198 Dateien und war deshalb kein
   vollständiger Chappie-Release.
@@ -74,12 +74,12 @@ dem normalen Geheimnisscan.
 
 ## Abnahmeprotokoll
 
-- Finales Produkt-Staging: `534` Quell-Dateien plus zwei Manifestdateien;
+- Finales Produkt-Staging: `535` Quell-Dateien plus zwei Manifestdateien;
   `27` interne/private Vorlagen und Vorbereitungsdateien ausgeschlossen.
 - `.venv/` wird nicht gelesen und nicht veröffentlicht; er bleibt lokale
   Testumgebung für optionale Erweiterungen und Abhängigkeiten.
-- `130 passed` in der Pytest-Suite.
-- `290` Python-Dateien per AST geprüft, ohne Parse-Fehler.
+- `133 passed` in der Pytest-Suite.
+- `292` Python-Dateien per AST geprüft, ohne Parse-Fehler.
 - Paketbau erfolgreich als `chappie-core 1.0.0`.
 - `gitleaks` ohne Befund; die Hashwerte im generierten Manifest sind über die
   eng begrenzte Konfiguration als öffentliche Dateidigests dokumentiert.
@@ -90,6 +90,21 @@ dem normalen Geheimnisscan.
   `Cargo.toml`- und Lock-Dateien sind vollständig im Staging enthalten.
 - Das vollständige Staging-Archiv liegt lokal unter `/tmp` und ist noch nicht
   veröffentlicht.
+
+## Rust-Engine-Abnahme
+
+Die Rust-Engines unter `rust_tools/` sind jetzt der Standard für Chunking und
+Deduplizierung. Python bleibt ein expliziter Override und wird bei fehlenden
+Rust-Voraussetzungen sichtbar als Fallback protokolliert.
+
+Lokaler Vergleich mit den vorhandenen Release-Binaries und einem identischen
+Tokenizer:
+
+- Chunking: 1.200 Dokumente / 6,9 MB, Rust median `2,1338 s`, Python median
+  `2,9441 s` — Rust etwa `1,38x` schneller; 2.400 Ausgabesätze jeweils.
+- Deduplizierung: 1.200 Datensätze / 0,6 MB, Rust median `0,0421 s`, Python
+  median `0,1274 s` — Rust etwa `3,0x` schneller; jeweils 302 semantisch
+  identische Ausgabedatensätze.
 
 ## Nicht-Ziel
 
