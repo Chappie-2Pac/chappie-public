@@ -105,13 +105,18 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Der breite deterministische Builder-Lauf verwendet jetzt standardmaessig
   4.000-Zeichen-Quellenfenster und 6.000 Zeichen Ausgabebudget. Er erzeugte
   5.085 provenance-vollstaendige Units aus 2.598 von 2.627 Quellen. Das
-  Quality-Gate akzeptierte 3.603 und routete 1.482 wegen verbleibender
-  Boundary/Noise/Duplikat-/Kursmetadaten-Signale zur Review; 560
+  Quality-Gate pruefte bei allen 5.085 Builder-Units die Extractive-Fidelity,
+  akzeptierte 3.297 und routete 1.788 wegen verbleibender
+  Quellenabdeckungs-/Boundary-/Noise-/Duplikat-/Kursmetadaten-Signale zur
+  Review. 507 Units unterschritten die 75%-Quellenabdeckung, 4 enthielten
+  mindestens eine nicht quellgleiche Bulletzeile; 560
   Near-Duplicate-Paare wurden erkannt, davon 159 als Unit-Review markiert.
   Nur 7 Units blieben wegen echter Ausgabebegrenzung als `review_boundary`
   markiert. Der Audit-Bericht markiert den Lauf deshalb weiterhin als `review`.
-- Die unabhängige v3-Stichprobe erfasste 11 vollständige Rubrikentscheidungen
-  (8 accept, 3 reject) und ließ 1 Near-Duplicate-Fall bewusst `pending`.
+- Die unabhängige v6-Stichprobe erfasste 12 vollständige Rubrikentscheidungen
+  (6 accept, 6 reject, 0 pending). Inhaltsverzeichnisse, Kursabschluss-
+  Boilerplate, Duplikate und Ein-Satz-Ausgaben wurden verworfen; vollständige
+  quelltreue Einheiten wurden akzeptiert.
   Die akzeptierten Fälle sind nur formal quelltreue extraktive Ausgaben; daraus
   folgt keine fachliche, didaktische oder aktualitätsbezogene Perfektion.
 - Der Curator-Export des historischen DB-Bestands ergab 66 akzeptierte,

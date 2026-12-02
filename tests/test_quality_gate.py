@@ -164,6 +164,67 @@ def test_quality_gate_reviews_weak_teaching_output_grounding(tmp_path):
     assert summary["semantic_validation"]["performed"] is False
 
 
+def test_quality_gate_checks_deterministic_extractive_fidelity(tmp_path):
+    source = tmp_path / "input.jsonl"
+    output = tmp_path / "output.jsonl"
+    report = tmp_path / "report.json"
+    rows = [
+        {
+            "id": "complete",
+            "instruction": "Extract facts.",
+            "input": "Python uses indentation to define blocks and scopes. Python also supports modules.",
+            "output": "- Python uses indentation to define blocks and scopes.\n- Python also supports modules.",
+            "source_excerpt_sha256": "a" * 64,
+            "source_locator": {"kind": "section_char_range"},
+            "input_boundary_safe": True,
+        },
+        {
+            "id": "incomplete",
+            "instruction": "Extract facts.",
+            "input": "Python uses indentation to define blocks and scopes. Python also supports modules and packages.",
+            "output": "- Python uses indentation to define blocks and scopes.",
+            "source_excerpt_sha256": "b" * 64,
+            "source_locator": {"kind": "section_char_range"},
+            "input_boundary_safe": True,
+        },
+        {
+            "id": "invented",
+            "instruction": "Extract facts.",
+            "input": "Python uses indentation to define blocks and scopes.",
+            "output": "- Python is always compiled into machine code.",
+            "source_excerpt_sha256": "c" * 64,
+            "source_locator": {"kind": "section_char_range"},
+            "input_boundary_safe": True,
+        },
+    ]
+    source.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+
+    subprocess.run(
+        [
+            sys.executable,
+            "scripts/quality_gate.py",
+            "--input", str(source),
+            "--output", str(output),
+            "--report", str(report),
+            "--min-chars", "1",
+        ],
+        check=True,
+    )
+
+    kept = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+    summary = json.loads(report.read_text(encoding="utf-8"))
+    complete = next(row for row in kept if row["id"] == "complete")
+    incomplete = next(row for row in kept if row["id"] == "incomplete")
+    invented = next(row for row in kept if row["id"] == "invented")
+    assert complete["quality_status"] == "accepted"
+    assert incomplete["quality_status"] == "review"
+    assert "review_source_incomplete" in incomplete["quality_flags"]
+    assert invented["quality_status"] == "review"
+    assert "review_extractive_fidelity" in invented["quality_flags"]
+    assert summary["teaching_unit_extractive_checked"] == 3
+    assert summary["teaching_unit_extractive_review"] == 2
+
+
 def test_quality_gate_routes_course_marketing_units_to_review(tmp_path):
     source = tmp_path / "input.jsonl"
     output = tmp_path / "output.jsonl"

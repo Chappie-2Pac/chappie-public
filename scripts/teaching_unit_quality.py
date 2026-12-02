@@ -52,6 +52,7 @@ STOPWORDS = frozenset(
 )
 
 DEFAULT_MIN_OUTPUT_SUPPORT = 0.5
+DEFAULT_MIN_SOURCE_COVERAGE = 0.75
 
 # These are deliberately high-signal course boilerplate phrases.  A generic
 # mention of a course or a certification is not enough on its own; routing is
@@ -224,6 +225,74 @@ def output_grounding_flags(
     if evidence["supported_output_token_count"] == 0:
         flags.append("review_unsubstantiated")
     return flags, evidence
+
+
+def extractive_source_coverage(
+    record: dict[str, Any],
+    *,
+    min_source_coverage: float = DEFAULT_MIN_SOURCE_COVERAGE,
+) -> tuple[list[str], dict[str, Any]]:
+    """Check deterministic builder output against its source excerpt.
+
+    This check is intentionally limited to records carrying the builder's
+    provenance markers.  It does not reject a separately curated or LLM-
+    generated summary merely because that summary is not verbatim.  For a
+    deterministic extractive unit, however, every output bullet must occur in
+    the source passage and the output must cover a meaningful share of the
+    source's content tokens.
+    """
+
+    applicable = bool(record.get("source_excerpt_sha256") and record.get("source_locator"))
+    result: dict[str, Any] = {
+        "method": "deterministic_extractive_source_coverage",
+        "applicable": applicable,
+        "min_source_coverage": min_source_coverage,
+        "source_coverage_ratio": None,
+        "output_line_match_ratio": None,
+        "source_token_count": 0,
+        "output_token_count": 0,
+        "unmatched_output_lines": [],
+    }
+    if not applicable:
+        result["reason"] = "missing_builder_provenance_markers"
+        return [], result
+
+    source = source_text_for_record(record)
+    output = output_text_for_record(record)
+    source_tokens = content_tokens(source)
+    output_tokens = content_tokens(output)
+    result["source_token_count"] = len(source_tokens)
+    result["output_token_count"] = len(output_tokens)
+    if not source_tokens or not output_tokens:
+        result["reason"] = "missing_source_or_output_content_tokens"
+        return ["review_extractive_fidelity"], result
+
+    result["source_coverage_ratio"] = round(
+        len(source_tokens & output_tokens) / len(source_tokens), 6
+    )
+    normalized_source = " ".join(source.casefold().split())
+    output_lines = []
+    for raw_line in output.splitlines():
+        line = re.sub(r"^\s*(?:[-*+•]|\d+[.)])\s+", "", raw_line).strip()
+        if line:
+            output_lines.append(line)
+    unmatched = [
+        line
+        for line in output_lines
+        if " ".join(line.casefold().split()) not in normalized_source
+    ]
+    result["unmatched_output_lines"] = unmatched[:20]
+    result["output_line_count"] = len(output_lines)
+    result["output_line_match_ratio"] = round(
+        (len(output_lines) - len(unmatched)) / len(output_lines), 6
+    ) if output_lines else 0.0
+
+    flags: list[str] = []
+    if unmatched:
+        flags.append("review_extractive_fidelity")
+    if float(result["source_coverage_ratio"]) < min_source_coverage:
+        flags.append("review_source_incomplete")
+    return flags, result
 
 
 def course_meta_flags(text: str) -> list[str]:

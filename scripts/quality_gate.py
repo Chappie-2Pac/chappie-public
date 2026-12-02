@@ -17,14 +17,18 @@ from typing import Iterable, Optional
 try:  # direct script execution
     from teaching_unit_quality import (
         DEFAULT_MIN_OUTPUT_SUPPORT,
+        DEFAULT_MIN_SOURCE_COVERAGE,
         course_meta_flags,
+        extractive_source_coverage,
         output_grounding_flags,
         quality_text_for_record,
     )
 except ImportError:  # package import from the repository root
     from .teaching_unit_quality import (
         DEFAULT_MIN_OUTPUT_SUPPORT,
+        DEFAULT_MIN_SOURCE_COVERAGE,
         course_meta_flags,
+        extractive_source_coverage,
         output_grounding_flags,
         quality_text_for_record,
     )
@@ -77,6 +81,15 @@ def parse_args() -> argparse.Namespace:
         help=(
             "Minimum unique output-token support from input/source before review "
             "(teaching units; lexical evidence only)"
+        ),
+    )
+    parser.add_argument(
+        "--min-source-coverage",
+        type=float,
+        default=DEFAULT_MIN_SOURCE_COVERAGE,
+        help=(
+            "Minimum source-token coverage for deterministic extractive units; "
+            "the check applies only when builder provenance markers are present"
         ),
     )
     return parser.parse_args()
@@ -396,6 +409,10 @@ def main() -> None:
         "teaching_unit_evidence_review": 0,
         "teaching_unit_evidence_method": "lexical_unique_token_support",
         "teaching_unit_evidence_min_support": args.min_output_support,
+        "teaching_unit_extractive_checked": 0,
+        "teaching_unit_extractive_review": 0,
+        "teaching_unit_extractive_method": "deterministic_extractive_source_coverage",
+        "teaching_unit_extractive_min_source_coverage": args.min_source_coverage,
     }
 
     with output_path.open("w", encoding="utf-8") as out:
@@ -442,6 +459,10 @@ def main() -> None:
                 item,
                 min_support=args.min_output_support,
             )
+            extractive_flags, extractive_evidence = extractive_source_coverage(
+                item,
+                min_source_coverage=args.min_source_coverage,
+            )
             flags = _review_flags(
                 item,
                 text,
@@ -455,6 +476,7 @@ def main() -> None:
                 flags.append("review_near_duplicate")
                 flags = list(dict.fromkeys(flags))
             flags.extend(flag for flag in classification_flags if flag not in flags)
+            flags.extend(flag for flag in extractive_flags if flag not in flags)
             provenance_flags = _provenance_flags(item)
             item = dict(item)
             if grounding_evidence["applicable"]:
@@ -462,6 +484,11 @@ def main() -> None:
                 if _grounding_flags:
                     stats["teaching_unit_evidence_review"] += 1
                 item["teaching_unit_evidence"] = grounding_evidence
+            if extractive_evidence["applicable"]:
+                stats["teaching_unit_extractive_checked"] += 1
+                if extractive_flags:
+                    stats["teaching_unit_extractive_review"] += 1
+                item["teaching_unit_extractive_evidence"] = extractive_evidence
             item["quality_flags"] = flags
             review_flags = [flag for flag in flags if not flag.startswith("info_")]
             item["quality_status"] = "review" if review_flags else "accepted"
@@ -491,9 +518,12 @@ def main() -> None:
         "performed": False,
         "lexical_evidence_check": True,
         "min_output_support": args.min_output_support,
+        "extractive_fidelity_check": True,
+        "min_source_coverage": args.min_source_coverage,
         "interpretation": (
-            "Teaching-unit output/source token coverage routes weak evidence to review; "
-            "it does not establish semantic entailment or factual correctness."
+            "Teaching-unit output/source token coverage and deterministic extractive "
+            "line fidelity route weak evidence to review; they do not establish "
+            "semantic entailment or factual correctness."
         ),
     }
     report_path.write_text(json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8")
