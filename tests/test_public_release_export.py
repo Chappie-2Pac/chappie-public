@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from scripts.prepare_public_release import _rewrite_text
 from scripts.prepare_public_release import _write_file
 from scripts.prepare_public_release import build_release
@@ -34,6 +36,9 @@ def test_release_export_preserves_git_executable_bit(tmp_path: Path) -> None:
 
 
 def test_public_release_build_is_source_only_and_contains_release_contract(tmp_path: Path) -> None:
+    if not (Path(__file__).resolve().parents[1] / ".git").exists():
+        pytest.skip("source-only release staging has no Git metadata")
+
     output = tmp_path / "public-release"
     result = build_release(output, source_ref="HEAD", version="1.2.3")
 

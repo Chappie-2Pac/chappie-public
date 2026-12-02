@@ -34,7 +34,6 @@ EXCLUDED_PATHS = {
     "help/LEARN_BOOK.md",
     "help/MISTRAL_COPILOT_DRAFT.md",
     "plans/PUBLIC_RELEASE_1.0_PLAN.md",
-    "scripts/prepare_public_release.py",
 }
 
 TEXT_SUFFIXES = {
