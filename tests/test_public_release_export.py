@@ -54,4 +54,4 @@ def test_public_release_build_is_source_only_and_contains_release_contract(tmp_p
     storage_files = {path for path in exported if path.startswith("storage/")}
     assert all(".example" in Path(path).name for path in storage_files)
     assert all(not path.startswith(".venv/") for path in exported)
-    assert "scripts/prepare_public_release.py" not in exported
+    assert "scripts/prepare_public_release.py" in exported

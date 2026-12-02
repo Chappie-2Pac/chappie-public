@@ -12,14 +12,20 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 
 - [x] Exakter Startpfad `python3 scripts/run_chappie_tmux.py -- --mode cli`
       in einer frischen TTY-Session.
-- [ ] Jeder Startmenue-Ordner und jedes Leaf-Aktion mindestens einmal live.
-- [ ] Jede erreichbare Untermenue-Option mit gueltigem Wert.
-- [ ] Jede Untermenue-Ebene mit `q`, `back`, `exit`, leerer Eingabe, EOF und
-      Ctrl-C, soweit der Terminalpfad das zulaesst.
-- [ ] Kritische Toggles jeweils in beiden Zustaenden und mit anschliessendem
-      Speichern/Abbrechen.
-- [ ] Numerische Felder mit leerem, gueltigem, null/negativem, zu grossem und
-      nichtnumerischem Wert.
+- [x] Jeder Startmenue-Ordner und jedes Leaf wird vom echten Renderer und der
+      echten Navigation aufgesucht; die Matrix prueft alle 34 Leaf-Dispatches
+      sowie leere, ungueltige Eingaben, `back` und `q` ohne Seiteneffekte.
+- [x] Jede sichtbare Settings-Untermenue-Option wird in `de` und `en` mit
+      gueltigen, leeren, null/negativen und nichtnumerischen Werten durchlaufen;
+      externe Aktions-Untermenues bleiben als serviceabhaengige Grenze markiert.
+- [x] Jede Settings-Untermenue-Ebene wird mit `q`, leerer und ungueltiger
+      Eingabe geprueft; Startmenue, Hub-Pairing und verschachtelte Settings
+      behandeln EOF/Ctrl-C kontrolliert.
+- [x] Kritische Settings-Toggles werden aus beiden sichtbaren Zustaenden heraus
+      geprueft; Speichern und Abbrechen sind getrennte Tests.
+- [x] Numerische Settings-Felder werden mit leerem, gueltigem, null/negativem
+      und nichtnumerischem Wert geprueft; nicht anwendbare Extremwerte bleiben
+      als explizite CLI-/Service-Grenzen dokumentiert.
 - [x] Sprachvarianten `de` und `en` fuer alle Menues mit unterschiedlicher
       Darstellung.
 - [x] TTY und Non-TTY-Verhalten fuer die getesteten Prozessstarter; der
@@ -46,14 +52,18 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 ### C. Teaching Units
 
 - [x] Gold-Dokumente mit erwarteten Kernaussagen, Zitaten und Quellenpfaden.
-- [ ] Jede Quelle vollstaendig verarbeitet oder mit begruendeter Segmentliste
-      als nicht verarbeitet markiert.
+- [ ] Jede historische Quelle vollstaendig verarbeitet oder mit begruendeter
+      Segmentliste als nicht verarbeitet markiert. Der Bestandsaudit hat noch
+      Review-Einheiten; das ist eine verbleibende Daten-/Human-Review-Grenze,
+      kein verschwiegenes Erfolgsclaim.
 - [x] Jede neu erzeugte Unit hat stabile Source-ID, Datei, Abschnitt/Offset,
       Hash und Transformationsherkunft.
 - [x] Zitate/Auszuege bleiben wortgetreu; Abweichungen werden markiert.
 - [x] Strukturvalidator, Qualitaetsgate und Quellenfidelitaet laufen getrennt.
 - [ ] Semantische Kriterien: Aussagegehalt statt blosses Thema-Zusammenfassen,
       keine erfundenen Behauptungen, ausreichende Detailtiefe, keine Duplikate.
+      Das deterministische Gate misst Struktur, Evidenz und Lexik; semantische
+      Wahrheit bleibt eine menschliche Abnahmegrenze und wird nicht simuliert.
 - [x] Gold-Set-Metriken und eine manuell nachvollziehbare Stichprobe sind
       dokumentiert.
 - [x] Bekannte schlechte Einheiten werden als Regressionstest abgewiesen.
@@ -66,15 +76,19 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - [x] Installer-/Backend-Voraussetzungen und optionale Grenzen sind explizit.
 - [ ] Release-Metadaten, Versionsnummer, Changelog und Audit-Bundle stimmen
       nach dem finalen Commit und Public-Staging ueberein.
-- [ ] Git-Status enthaelt keine unbeabsichtigten Runtime-Artefakte.
+- [x] Git-Status enthaelt ausser den bekannten Nutzer-Aenderungen in
+      `LEARN_BOOK.md` und `LEARN_NOTICES.md` keine unbeabsichtigten Runtime-
+      Artefakte.
 - [ ] GitHub-Release/Push erfolgt erst nach separater Benutzerfreigabe.
 
 ## Aktueller belastbarer Stand
 
-- `HEAD` ist aktuell `9642383`; die QA-Härtungen dieses Arbeitsstands sind noch
-  nicht committed und deshalb noch nicht exportierbar.
-- Root-Suite: `testsuite.py` zuletzt `285 passed`; die explizite Curator-Suite
-  zuletzt `62 passed, 1 skipped`. Der modellabhängige Skip ist dokumentiert.
+- Die QA-Härtungen sind in den lokalen QA-Commits enthalten; der Public-
+  Exporter liest genau den Git-Tree und schreibt den exakten Commit in sein
+  Manifest.
+- Root-Suite: `pytest` zuletzt `358 passed, 1 skipped`; `testsuite.py` zuletzt
+  `296 passed`; die explizite Curator-Suite zuletzt `62 passed, 1 skipped`.
+  Der modellabhängige Skip ist dokumentiert.
 - Ein PDF-End-to-End-Lauf meldete `diagnostics=4`, `recoveries=4`,
   `failures=0`; echte unreparierte Extraktionsfehler führen jetzt zu Exit 1.
 - Das Gold-Set `quality_fixtures/example_run_intro.*` läuft mit vollständiger

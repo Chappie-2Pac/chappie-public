@@ -13,11 +13,13 @@ Dokumentation.
 
 ## Aktueller Bestand
 
-- Arbeitsstand: `HEAD` ist aktuell `9642383`; die 1.0-Härtungen liegen noch im
-  Arbeitsbaum und müssen vor dem Public-Export in einen finalen Commit.
-- Der aktuelle Git-Bestand umfasst 573 getrackte Dateien und 303 Python-Dateien;
-  neue QA-/Installer-/Goldstandard-Dateien sind teilweise noch untracked und
-  werden erst nach dem finalen Commit exportierbar.
+- Die 1.0-Härtungen sind in den lokalen QA-Commits enthalten; der Public-
+  Exporter liest den Git-Tree und schreibt den exakten Quellcommit in sein
+  Manifest. Die beiden bestehenden Nutzerdateien `LEARN_BOOK.md` und
+  `LEARN_NOTICES.md` bleiben bewusst ausserhalb des Release-Commits.
+- Der aktuelle Git-Bestand umfasst 595 getrackte Dateien und 318 Python-Dateien;
+  Installer-, Goldstandard-, Menu-Matrix- und Release-Testdateien sind damit
+  Teil des exportierbaren Quellstands.
 - Vollständige Pipeline: `workflows/data_curation_pipeline.py`.
 - Der frühere Public-Tag `v1.1.0` enthielt nur 198 Dateien und war deshalb kein
   vollständiger Chappie-Release.
@@ -78,9 +80,9 @@ dem normalen Geheimnisscan.
 
 ## Abnahmeprotokoll (laufender QA-Stand)
 
-- Root-Suite: `pytest` zuletzt `356 passed, 1 skipped`; `testsuite.py` zuletzt
-  `294 passed`; die explizite Curator-Suite
-  zuletzt `62 passed, 1 skipped`. Der Skip ist der modellabhängige historische
+- Root-Suite: `pytest` zuletzt `358 passed, 1 skipped`; `testsuite.py` zuletzt
+  `296 passed`; die explizite Curator-Suite zuletzt `62 passed, 1 skipped`.
+  Der Skip ist der modellabhängige historische
   Generations-Smoke-Test; der Adapter importiert jetzt sicher und ist lokal
   konfigurierbar.
 - `.venv/`, `storage/`-Runtime und der unversionierte Curator-`venv/` werden
@@ -102,9 +104,8 @@ dem normalen Geheimnisscan.
 - Ein Teil-/Resume-Lauf übersprang vorhandene Marker korrekt; fehlende
   Full-Curator-Voraussetzungen und ein leerer akzeptierter Export brechen mit
   verständlicher, fail-closed Meldung ab.
-- Ein finales Public-Release-Staging aus dem finalen Commit und der
-  anschließende Staging-Test stehen noch aus; GitHub-Push/Tag/Release bleibt
-  ausdrücklich benutzerfreigabepflichtig.
+- Das finale Public-Release-Staging wird aus dem finalen lokalen Commit gebaut;
+  GitHub-Push/Tag/Release bleibt ausdrücklich benutzerfreigabepflichtig.
 
 ## Rust-Engine-Abnahme
 
