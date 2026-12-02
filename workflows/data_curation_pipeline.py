@@ -2531,11 +2531,9 @@ class DataCurationPipeline:
                     tmp_outputs.append(input_output)
 
             if tmp_outputs:
-                with output_path.open("w", encoding="utf-8") as out:
-                    for tmp in tmp_outputs:
-                        out.write(tmp.read_text(encoding="utf-8", errors="ignore"))
+                merge_stats = self._merge_teaching_unit_outputs(tmp_outputs, output_path)
                 self.outputs["teaching_units"] = str(output_path)
-                self.stats["teach"] = {"records": self._count_jsonl(output_path)}
+                self.stats["teach"] = merge_stats
 
             if not output_path.exists():
                 self.stats["teach"] = {"records": 0}
@@ -2557,6 +2555,94 @@ class DataCurationPipeline:
         if self.spec.teach_llm_enabled:
             teach_outputs.append(self.workspace / "teaching_units_refined.jsonl")
         self._write_teach_marker(outputs=teach_outputs)
+
+    @staticmethod
+    def _teaching_unit_identity(record: dict[str, Any]) -> tuple[str, str]:
+        """Return a stable identity and semantic fingerprint for one unit."""
+
+        stable_id = record.get("unit_id") or record.get("id")
+        if stable_id:
+            identity_fields = {
+                key: record.get(key)
+                for key in (
+                    "instruction",
+                    "input",
+                    "output",
+                    "source_id",
+                    "source_path",
+                    "source_file",
+                    "source_sha256",
+                    "section",
+                    "chunk_index",
+                    "chunk_total",
+                    "char_start",
+                    "char_end",
+                )
+            }
+            fingerprint_payload = json.dumps(
+                identity_fields,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+            )
+            return f"stable:{stable_id}", hashlib.sha256(
+                fingerprint_payload.encode("utf-8")
+            ).hexdigest()
+
+        payload = json.dumps(
+            record,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return f"content:{hashlib.sha256(payload.encode('utf-8')).hexdigest()}", payload
+
+    def _merge_teaching_unit_outputs(
+        self,
+        inputs: Iterable[Path],
+        output_path: Path,
+    ) -> dict[str, int]:
+        """Merge builder outputs without duplicate or conflicting stable units."""
+
+        seen: dict[str, str] = {}
+        records = 0
+        duplicates = 0
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        with output_path.open("w", encoding="utf-8") as out:
+            for input_path in inputs:
+                with input_path.open("r", encoding="utf-8", errors="replace") as handle:
+                    for line_number, raw in enumerate(handle, start=1):
+                        if not raw.strip():
+                            continue
+                        try:
+                            record = json.loads(raw)
+                        except json.JSONDecodeError as exc:
+                            raise RuntimeError(
+                                f"Teaching-unit merge found invalid JSON in "
+                                f"{input_path}:{line_number}: {exc}"
+                            ) from exc
+                        if not isinstance(record, dict):
+                            raise RuntimeError(
+                                f"Teaching-unit merge found a non-object record in "
+                                f"{input_path}:{line_number}."
+                            )
+
+                        identity, fingerprint = self._teaching_unit_identity(record)
+                        previous = seen.get(identity)
+                        if previous is not None:
+                            if previous != fingerprint and identity.startswith("stable:"):
+                                raise RuntimeError(
+                                    "Conflicting teaching-unit records share stable "
+                                    f"{identity.removeprefix('stable:')} "
+                                    f"({input_path}:{line_number})."
+                                )
+                            duplicates += 1
+                            continue
+                        seen[identity] = fingerprint
+                        out.write(json.dumps(record, ensure_ascii=False) + "\n")
+                        records += 1
+
+        return {"records": records, "duplicates_removed": duplicates}
 
     def step_init_db(self) -> None:
         self._run_script(self._script_path("init_db.py"), step_name="init_db")

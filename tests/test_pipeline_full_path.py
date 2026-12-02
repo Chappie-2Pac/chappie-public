@@ -336,3 +336,37 @@ def test_full_pipeline_uses_deterministic_teach_by_default(tmp_path: Path) -> No
     assert calls
     assert calls[0].name == "build_teaching_units.py"
     assert pipeline.stats["teach_backend"] == "deterministic_builder"
+
+
+def test_teach_merge_removes_duplicate_stable_units_and_rejects_conflicts(tmp_path: Path) -> None:
+    pipeline = _pipeline(tmp_path, curator_root=tmp_path / "curator")
+    first = tmp_path / "first.jsonl"
+    second = tmp_path / "second.jsonl"
+    output = tmp_path / "merged.jsonl"
+    unit = {
+        "unit_id": "stable-unit",
+        "instruction": "Extract facts.",
+        "input": "Rust preserves provenance.",
+        "output": "- Rust preserves provenance.",
+        "source_id": "src-1",
+        "source_path": "lesson.txt",
+        "source_file": "lesson.txt",
+        "source_sha256": "a" * 64,
+        "section": "Lesson",
+        "chunk_index": 1,
+        "chunk_total": 1,
+    }
+    first.write_text(json.dumps(unit) + "\n", encoding="utf-8")
+    second.write_text(json.dumps({**unit, "extraction_method": "jsonl_input"}) + "\n", encoding="utf-8")
+
+    stats = pipeline._merge_teaching_unit_outputs([first, second], output)
+    assert stats == {"records": 1, "duplicates_removed": 1}
+    assert len(output.read_text(encoding="utf-8").splitlines()) == 1
+
+    conflicting = tmp_path / "conflicting.jsonl"
+    conflicting.write_text(
+        json.dumps({**unit, "output": "- Different claim."}) + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(RuntimeError, match="Conflicting teaching-unit records"):
+        pipeline._merge_teaching_unit_outputs([first, conflicting], tmp_path / "conflict.jsonl")
