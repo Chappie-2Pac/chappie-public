@@ -246,8 +246,8 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Der Public-Exporter normalisiert `source_ref` jetzt auf eine Commit-SHA,
   auch wenn versehentlich eine `^{tree}`-Referenz angegeben wird; das Manifest
   bleibt dadurch mit dem tatsächlich archivierten Git-Tree gebunden.
-- Das finale Source-only-Public-Staging vom Commit
-  `650fd962102565122307ff4b222650764bce5474` enthielt 595 Quelldateien und schloss
+- Das finale Source-only-Public-Staging gemäß dem Quellcommit im jeweiligen
+  Export-Manifest enthielt 595 Quelldateien und schloss
   33 bewusst interne/private Pfade aus, davon 7 historische Legacy-Ollama-
   Dateien. Manifest, SHA-256-Inventar, Dateimodi, `1.0.0`-Metadaten und der
   darin eingetragene Quellcommit wurden gegen den geprüften `HEAD` verifiziert.
