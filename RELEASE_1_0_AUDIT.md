@@ -246,13 +246,15 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Der Public-Exporter normalisiert `source_ref` jetzt auf eine Commit-SHA,
   auch wenn versehentlich eine `^{tree}`-Referenz angegeben wird; das Manifest
   bleibt dadurch mit dem tatsächlich archivierten Git-Tree gebunden.
-- Das finale Source-only-Public-Staging enthielt 591 Quelldateien und schloss
+- Das finale Source-only-Public-Staging vom Commit
+  `650fd962102565122307ff4b222650764bce5474` enthielt 595 Quelldateien und schloss
   33 bewusst interne/private Pfade aus, davon 7 historische Legacy-Ollama-
   Dateien. Manifest, SHA-256-Inventar, Dateimodi, `1.0.0`-Metadaten und der
   darin eingetragene Quellcommit wurden gegen den geprüften `HEAD` verifiziert.
-  Im `.git`-losen Staging liefen `pytest` mit `511 passed, 8 skipped`,
-  `testsuite.py` mit `451 passed, 2 skipped` und Curator-Tests mit
-  `60 passed, 5 skipped`; Python-Kompilierung, Installer-Dry-Run, beide
+  Im `.git`-losen Staging liefen `pytest` mit `523 passed, 8 skipped`,
+  `testsuite.py` mit `463 passed, 2 skipped` und Curator-Tests mit
+  `60 passed, 5 skipped`; Python-Kompilierung, Installer-Bootstrap mit
+  beiden Rust-Release-Binaries, beide
   Rust-Crates mit 6/5 Unit-Tests, Release-Builds, frischer Public-Bootstrap,
   Diagnostics, Workflow-Validierung und Launcher-Smokes waren erfolgreich.
   Diese lokale Bilanz ist noch kein GitHub-Release; Push/Tag bleibt
