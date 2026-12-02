@@ -64,10 +64,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def _prompt(text: str) -> str:
-    try:
-        return input(text).strip()
-    except EOFError:
-        return ""
+    return input(text).strip()
 
 
 def _ask_sources() -> List[str]:
@@ -498,7 +495,14 @@ def main() -> int:
     builder = PipelineBuilder(settings=settings)
 
     if _should_use_tui(args):
-        return _run_tui(builder, args, settings)
+        try:
+            return _run_tui(builder, args, settings)
+        except EOFError:
+            print("[PipelineBuilder] Eingabe beendet; zurueck zu Chappie.")
+            return 0
+        except KeyboardInterrupt:
+            print("[PipelineBuilder] Abgebrochen; zurueck zu Chappie.")
+            return 0
 
     if args.list_templates:
         templates = builder.list_templates()

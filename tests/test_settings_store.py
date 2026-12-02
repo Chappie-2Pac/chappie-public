@@ -3,6 +3,7 @@ import json
 import pytest
 
 from chappie_core.settings_store import (
+    MAX_REASONING_TOKENS,
     get_pipeline_defaults,
     get_search_module,
     get_workflow_defaults,
@@ -50,6 +51,46 @@ def test_run_defaults_merge(tmp_path):
     assert "auto_boost" in workflow_defaults
     assert pipeline_defaults["mode"] == "full"
     assert "quality" in pipeline_defaults
+
+
+def test_workflow_reasoning_limit_rejects_unbounded_values():
+    defaults = get_workflow_defaults(
+        {"workflow_defaults": {"max_thinking_tokens": 100_000_000}}
+    )
+    assert defaults["max_thinking_tokens"] is None
+    assert MAX_REASONING_TOKENS == 8192
+
+
+def test_load_settings_normalizes_unbounded_reasoning_limits(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps(
+            {
+                "reasoning_max_tokens_fast": 100_000,
+                "reasoning_max_tokens_deep": "not-a-number",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    settings = load_settings(path)
+
+    assert settings["reasoning_max_tokens_fast"] is None
+    assert settings["reasoning_max_tokens_deep"] is None
+
+
+def test_strict_settings_loading_rejects_unbounded_reasoning_limits(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps({"reasoning_max_tokens_fast": 100_000}),
+        encoding="utf-8",
+    )
+
+    with pytest.warns(SettingsLoadWarning, match="reasoning_max_tokens_fast"):
+        with pytest.raises(SettingsLoadError, match="reasoning_max_tokens_fast"):
+            load_settings(path, strict=True)
+
+    assert path.with_name("settings.json.invalid").exists()
 
 
 def test_load_settings_normalizes_string_booleans_in_nested_defaults(tmp_path):

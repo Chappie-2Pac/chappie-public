@@ -60,12 +60,19 @@ class ChappieCLI:
         self.last_error: Optional[str] = None
         self._shutdown_requested: bool = False
         self.interface_manager = interface_manager
-        self._completed_task_ids: set[str] = set()
         self.task_manager = TaskManager(
             log_dir=Path("storage") / "tasks",
             on_update=self._update_task_status,
             state_path=Path("storage") / "tasks" / "tasks.json",
         )
+        # Loaded historical tasks are not new events for this CLI session.
+        # Mark them as already observed so opening the CLI does not replay a
+        # potentially very large backlog of old completion messages.
+        self._completed_task_ids: set[str] = {
+            task.task_id
+            for task in self.task_manager.list_tasks()
+            if task.status != "running"
+        }
         self._pipeline_step_averages: dict[str, float] = {}
         self._pipeline_step_averages_at = 0.0
         self._pipeline_step_averages_ttl = 30.0
@@ -301,6 +308,27 @@ class ChappieCLI:
             return True
         if lowered in {"settings", "setting", "prefs", "preferences", "config", "s"}:
             self._run_settings_menu()
+            return True
+        if lowered in {"analyze", "analysis", "analyse"}:
+            self._run_analyze_prompt()
+            return True
+        if lowered in {"workflow", "workflows", "wf"}:
+            self._run_workflow_shortcut()
+            return True
+        if lowered in {"pipeline", "pipelines"}:
+            self._run_pipeline_shortcut()
+            return True
+        if lowered in {"memory", "mem"}:
+            self._run_memory_shortcut()
+            return True
+        if lowered in {"artifacts", "artifact"}:
+            self._run_artifacts_shortcut()
+            return True
+        if lowered in {"builder", "assistant-builder", "assistant_builder"}:
+            self._run_builder_shortcut()
+            return True
+        if lowered in {"docs", "documentation", "document"}:
+            self._run_docs_shortcut()
             return True
         if lowered in {"hub", "hub-server", "server"}:
             self._run_hub_server()
@@ -790,8 +818,8 @@ class ChappieCLI:
                     result = self._dispatch_menu_action(selected.action)
                     if result == "shutdown":
                         return "shutdown"
-                    if selected.action == "exit":
-                        return None
+                    if selected.action == "exit" and self._shutdown_requested:
+                        return "shutdown"
         except EOFError:
             # Covers EOF raised by an action-owned submenu (settings, browser,
             # builders, ...), not just the start-menu prompt itself.
@@ -1254,7 +1282,10 @@ class ChappieCLI:
 
     def _run_workflow_shortcut(self) -> None:
         self._print_status_bar("workflow")
-        self._spawn_run_chappie_async(["--mode", "workflow"], "workflow")
+        self._spawn_run_chappie_async(
+            ["--mode", "workflow", "--workflow-skip-llm"],
+            "workflow (LLM experimental steps skipped)",
+        )
 
     def _run_hub_server(self) -> None:
         self._print_status_bar("hub")
@@ -1265,17 +1296,118 @@ class ChappieCLI:
         self._print_status_bar("hub_client")
         script = Path(__file__).resolve().parents[1] / "scripts" / "hub_client.py"
         if sys.stdin.isatty():
-            subprocess.run([sys.executable, str(script), "--action", "status"], check=False)
+            self._run_interactive_subprocess(
+                [sys.executable, str(script), "--action", "status"],
+                "HubClient",
+            )
         else:
             self._run_background_task([sys.executable, str(script), "--action", "status"], "hub_client")
 
     def _run_hub_pair(self) -> None:
         self._print_status_bar("hub_pair")
         script = Path(__file__).resolve().parents[1] / "scripts" / "hub_pair_device.py"
-        if sys.stdin.isatty():
-            subprocess.run([sys.executable, str(script), "--help"], check=False)
-        else:
+        if not script.exists():
+            print(f"[HubPair] Missing pairing script: {script}")
+            return
+        if not sys.stdin.isatty():
             self._run_background_task([sys.executable, str(script), "--help"], "hub_pair")
+            return
+
+        language = self._ui_language()
+        def read(prompt: str) -> Optional[str]:
+            try:
+                return input(prompt).strip()
+            except (EOFError, KeyboardInterrupt):
+                print("\n[HubPair] Untermenue abgebrochen; Chappie laeuft weiter.")
+                return None
+
+        while True:
+            if language == "de":
+                print("Hub Pairing: 1) Request  2) Approve  3) Import  q) Zurueck")
+                raw_choice = read("Auswahl: ")
+            else:
+                print("Hub pairing: 1) Request  2) Approve  3) Import  q) Back")
+                raw_choice = read("Choice: ")
+            if raw_choice is None:
+                return
+            choice = raw_choice.lower()
+            if choice in {"q", "quit", "back", "exit", ""}:
+                return
+
+            if choice in {"1", "request", "r"}:
+                cmd = [sys.executable, str(script), "--action", "request"]
+                if language == "de":
+                    device_id = read("Device-ID (leer = Standard): ")
+                    label = read("Label (optional): ")
+                    output = read("Request-Datei (optional): ")
+                    lock = read("An Hub binden? [y/N]: ")
+                else:
+                    device_id = read("Device id (empty = default): ")
+                    label = read("Label (optional): ")
+                    output = read("Request file (optional): ")
+                    lock = read("Lock to hub? [y/N]: ")
+                if any(value is None for value in (device_id, label, output, lock)):
+                    return
+                lock = lock.lower()
+                if device_id:
+                    cmd.extend(["--device-id", device_id])
+                if label:
+                    cmd.extend(["--label", label])
+                if output:
+                    cmd.extend(["--output", output])
+                if lock in {"y", "yes", "ja"}:
+                    cmd.append("--lock-to-hub")
+                self._run_interactive_subprocess(cmd, "HubPair")
+                continue
+
+            if choice in {"2", "approve", "a"}:
+                if language == "de":
+                    request = read("Request-Datei: ")
+                    output = read("Cert-Datei (optional): ")
+                else:
+                    request = read("Request file: ")
+                    output = read("Cert file (optional): ")
+                if request is None or output is None:
+                    return
+                if not request:
+                    print("Request file is required." if language != "de" else "Request-Datei ist erforderlich.")
+                    continue
+                cmd = [sys.executable, str(script), "--action", "approve", "--request", request]
+                if output:
+                    cmd.extend(["--output", output])
+                self._run_interactive_subprocess(cmd, "HubPair")
+                continue
+
+            if choice in {"3", "import", "i"}:
+                if language == "de":
+                    cert = read("Cert-Datei: ")
+                    apply_host = read("Hub-Host uebernehmen? [y/N]: ")
+                    apply_port = read("Hub-Port uebernehmen? [y/N]: ")
+                    import_ca = read("In CA-Speicher importieren? [y/N]: ")
+                else:
+                    cert = read("Cert file: ")
+                    apply_host = read("Apply hub host? [y/N]: ")
+                    apply_port = read("Apply hub port? [y/N]: ")
+                    import_ca = read("Import into CA store? [y/N]: ")
+                if any(value is None for value in (cert, apply_host, apply_port, import_ca)):
+                    return
+                apply_host = apply_host.lower()
+                apply_port = apply_port.lower()
+                import_ca = import_ca.lower()
+                if not cert:
+                    print("Cert file is required." if language != "de" else "Cert-Datei ist erforderlich.")
+                    continue
+                cmd = [sys.executable, str(script), "--action", "import", "--cert", cert]
+                if apply_host in {"y", "yes", "ja"}:
+                    cmd.append("--apply-host")
+                if apply_port in {"y", "yes", "ja"}:
+                    cmd.append("--apply-port")
+                if import_ca in {"y", "yes", "ja"}:
+                    cmd.append("--import-ca")
+                self._run_interactive_subprocess(cmd, "HubPair")
+                continue
+
+            print("Unbekannte Auswahl." if language == "de" else "Unknown choice.")
 
     def _run_training_eval(self) -> None:
         self._print_status_bar("training_eval")
@@ -1296,6 +1428,12 @@ class ChappieCLI:
             report_a = input("training_report A (optional): ").strip()
             report_b = input("training_report B (optional): ").strip()
             strict = input("Strict mode? (y/N): ").strip().lower() in {"y", "yes"}
+        if not any((workspace_a, workspace_b, report_a, report_b)):
+            if self._ui_language() == "de":
+                print("Keine Reports oder Workspaces angegeben; Training Eval abgebrochen.")
+            else:
+                print("No reports or workspaces provided; training eval cancelled.")
+            return
         cmd = ["--mode", "training-eval"]
         if workspace_a:
             cmd.extend(["--training-eval-workspace-a", workspace_a])
@@ -1313,7 +1451,10 @@ class ChappieCLI:
         self._print_status_bar("pipeline_builder")
         script = Path(__file__).resolve().parents[1] / "scripts" / "pipeline_builder.py"
         if sys.stdin.isatty():
-            subprocess.run([sys.executable, str(script), "--tui"], check=False)
+            self._run_interactive_subprocess(
+                [sys.executable, str(script), "--tui"],
+                "PipelineBuilder",
+            )
         else:
             self._run_background_task([sys.executable, str(script)], "pipeline_builder")
 
@@ -1321,7 +1462,10 @@ class ChappieCLI:
         self._print_status_bar("workflow_builder")
         script = Path(__file__).resolve().parents[1] / "scripts" / "workflow_builder.py"
         if sys.stdin.isatty():
-            subprocess.run([sys.executable, str(script)], check=False)
+            self._run_interactive_subprocess(
+                [sys.executable, str(script)],
+                "WorkflowBuilder",
+            )
         else:
             self._run_background_task([sys.executable, str(script)], "workflow_builder")
 
@@ -1329,7 +1473,10 @@ class ChappieCLI:
         self._print_status_bar("connectors")
         script = Path(__file__).resolve().parents[1] / "scripts" / "connectors.py"
         if sys.stdin.isatty():
-            subprocess.run([sys.executable, str(script)], check=False)
+            self._run_interactive_subprocess(
+                [sys.executable, str(script)],
+                "Connectors",
+            )
         else:
             self._run_background_task([sys.executable, str(script)], "connectors")
 
@@ -1659,10 +1806,19 @@ class ChappieCLI:
             return
         shell = os.environ.get("SHELL") or "bash"
         print("[Terminal] Type 'exit' to return to Chappie.")
+        self._run_interactive_subprocess([shell], "Terminal")
+
+    @staticmethod
+    def _run_interactive_subprocess(command: list[str], label: str) -> int:
+        """Run a nested TTY tool without letting Ctrl-C kill the parent CLI."""
         try:
-            subprocess.run([shell], check=False)
+            return subprocess.run(command, check=False).returncode
+        except KeyboardInterrupt:
+            print(f"\n[{label}] Untermenue abgebrochen; Chappie laeuft weiter.")
+            return 130
         except Exception as exc:
-            print(f"[Terminal] Error: {exc}")
+            print(f"[{label}] Error: {exc}")
+            return 1
 
     def _run_doc_browser(self) -> None:
         if not sys.stdin.isatty():
@@ -1674,7 +1830,6 @@ class ChappieCLI:
             Path("ENTWICKLER_DOKUMENTATION.md"),
             Path("CHAPPIE_PROJEKT_DOKUMENTATION.md"),
             Path("PROJECT_GLOSSARY.md"),
-            Path("help"),
         ]
         if self._ui_language() == "de":
             print("Chappie Browser (Docs)")
@@ -1776,10 +1931,14 @@ class ChappieCLI:
             except Exception as exc:
                 print(f"[Venv] Error: {exc}")
                 return
-        if self._ui_language() == "de":
-            print(f"Aktivieren: source {path}/bin/activate")
+        if os.name == "nt":
+            activation = f"{path}\\Scripts\\activate"
         else:
-            print(f"Activate: source {path}/bin/activate")
+            activation = f"source {path}/bin/activate"
+        if self._ui_language() == "de":
+            print(f"Aktivieren: {activation}")
+        else:
+            print(f"Activate: {activation}")
 
     def _run_docker_tool(self) -> None:
         if not sys.stdin.isatty():
@@ -2090,6 +2249,8 @@ class ChappieCLI:
 
             if not choice:
                 continue
+            if choice in {"q", "quit", "exit"}:
+                break
             if choice == "1":
                 if language == "de":
                     value = input("Sprache (de/en): ").strip()
@@ -2156,6 +2317,8 @@ class ChappieCLI:
 
             if not choice:
                 continue
+            if choice in {"q", "quit", "exit"}:
+                break
             if choice == "1":
                 pending["llm_front_orchestrate"] = not orchestrate
             elif choice == "2":
@@ -2213,6 +2376,8 @@ class ChappieCLI:
 
             if not choice:
                 continue
+            if choice in {"q", "quit", "exit"}:
+                break
             if choice == "1":
                 pending["booster_enable_web"] = not web_search
             elif choice == "2":
@@ -2269,6 +2434,8 @@ class ChappieCLI:
 
             if not choice:
                 continue
+            if choice in {"q", "quit", "exit"}:
+                break
             if choice == "1":
                 self._run_workflow_defaults_settings(pending)
             elif choice == "2":
@@ -2312,6 +2479,8 @@ class ChappieCLI:
 
             if not choice:
                 continue
+            if choice in {"q", "quit", "exit"}:
+                break
             if choice == "1":
                 defaults["auto_boost"] = not auto_boost
             elif choice == "2":
@@ -2451,6 +2620,8 @@ class ChappieCLI:
 
             if not choice:
                 continue
+            if choice in {"q", "quit", "exit"}:
+                break
             if choice == "1":
                 defaults["mode"] = "full" if mode == "lite" else "lite"
             elif choice == "2":
@@ -2594,6 +2765,8 @@ class ChappieCLI:
 
             if not choice:
                 continue
+            if choice in {"q", "quit", "exit"}:
+                break
             if choice == "1":
                 pending["auto_boost_llm_answer"] = not bool(pending.get("auto_boost_llm_answer", False))
             elif choice == "2":
@@ -2702,6 +2875,8 @@ class ChappieCLI:
 
             if not choice:
                 continue
+            if choice in {"q", "quit", "exit"}:
+                break
             if choice == "1":
                 if language == "de":
                     value = input("Profil (custom/local-only/open-web/locked): ").strip().lower()
@@ -2772,6 +2947,8 @@ class ChappieCLI:
 
             if not choice:
                 continue
+            if choice in {"q", "quit", "exit"}:
+                break
             if choice == "1":
                 value = input("Profile (docs/code/custom): ").strip().lower()
                 if value:

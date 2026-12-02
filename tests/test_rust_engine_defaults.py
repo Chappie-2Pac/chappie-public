@@ -34,6 +34,74 @@ def test_pipeline_python_engine_override_is_preserved():
     assert args.pipeline_dedup_engine == "python"
 
 
+def test_pipeline_defaults_select_configured_training_model():
+    args = run_chappie.parse_args(["--mode", "llm-pipeline"])
+    run_chappie._apply_pipeline_defaults(
+        args,
+        get_pipeline_defaults(
+            {"pipeline_defaults": {"train_model_id": "storage/models/Qwen__Qwen2.5-3B-Instruct"}}
+        ),
+    )
+
+    assert args.pipeline_train_model_id == "storage/models/Qwen__Qwen2.5-3B-Instruct"
+
+
+def test_stub_training_does_not_inherit_engine_specific_default_args():
+    args = run_chappie.parse_args(
+        ["--mode", "llm-pipeline", "--pipeline-train-stub"]
+    )
+    defaults = get_pipeline_defaults(
+        {"pipeline_defaults": {"train_args": ["--unsloth-only-flag"]}}
+    )
+
+    run_chappie._apply_pipeline_defaults(args, defaults)
+
+    assert args.pipeline_train_arg in (None, [])
+
+
+def test_auto_batch_stub_does_not_forward_real_training_arguments(
+    monkeypatch, tmp_path
+):
+    args = run_chappie.parse_args(["--mode", "llm-pipeline"])
+    args.pipeline_auto_batch_inbox_root = str(tmp_path / "auto-batches")
+    args.pipeline_train_model_id = "storage/models/not-installed"
+    args.pipeline_train_arg = ["--curriculum-mode=topic-difficulty"]
+    args.pipeline_train_real = False
+    args.pipeline_train_stub = False
+    args.pipeline_train_script = None
+    captured = {}
+
+    monkeypatch.setattr(
+        run_chappie.subprocess,
+        "run",
+        lambda command, check: captured.update(command=command, check=check),
+    )
+
+    run_chappie._run_auto_batch_curation(
+        args,
+        [tmp_path],
+        config_path=None,
+        plan={
+            "batch_size": 1,
+            "max_bytes": 1,
+            "batches": 1,
+            "total_files": 1,
+            "total_bytes": 1,
+            "total_gb": 0.0,
+            "largest_file": 1,
+        },
+        run_id_prefix="auto-batch-test",
+        rkc_enabled=False,
+        language="en",
+    )
+
+    command = captured["command"]
+    assert captured["check"] is True
+    assert "--train-stub" in command
+    assert "--train-model-id" in command
+    assert not any(item.startswith("--train-arg") for item in command)
+
+
 def test_cli_parse_args_also_accepts_program_name():
     args = run_chappie.parse_args(["run_chappie.py", "--mode", "memory-stats"])
     assert args.mode == "memory-stats"

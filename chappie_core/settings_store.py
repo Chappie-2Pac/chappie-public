@@ -586,6 +586,10 @@ REASONING_MODULE_DEFAULTS: Dict[str, str] = {
     "boost": "fast",
 }
 
+# A malformed or stale settings file must not turn one response into an
+# effectively unbounded generation.  Callers may still choose a smaller limit.
+MAX_REASONING_TOKENS = 8192
+
 
 def resolve_reasoning_mode(settings: Dict[str, Any], module: str) -> str:
     raw = str(settings.get("reasoning_mode", "auto") or "auto").strip().lower()
@@ -605,7 +609,9 @@ def resolve_reasoning_max_tokens(settings: Dict[str, Any], mode: str) -> Optiona
         tokens = int(value)
     except (TypeError, ValueError):
         return None
-    return max(1, tokens)
+    if tokens < 1 or tokens > MAX_REASONING_TOKENS:
+        return None
+    return tokens
 
 
 _TRUE_BOOL_STRINGS = frozenset({"1", "on", "true", "yes", "y", "enabled"})
@@ -621,6 +627,33 @@ def _settings_path(path: Any) -> Path:
 def _settings_issue(issues: List[str], path: str, message: str) -> None:
     label = path or "<root>"
     issues.append(f"{label}: {message}")
+
+
+def _normalize_reasoning_limits(
+    settings: Dict[str, Any],
+    *,
+    issues: Optional[List[str]] = None,
+) -> None:
+    """Normalize persisted reasoning limits before any UI or runtime uses them."""
+    for mode in ("fast", "deep"):
+        key = f"reasoning_max_tokens_{mode}"
+        value = settings.get(key)
+        if value is None:
+            continue
+        try:
+            tokens = int(value)
+        except (TypeError, ValueError):
+            tokens = 0
+        if not 1 <= tokens <= MAX_REASONING_TOKENS:
+            settings[key] = None
+            if issues is not None:
+                _settings_issue(
+                    issues,
+                    key,
+                    f"must be an integer between 1 and {MAX_REASONING_TOKENS}",
+                )
+        else:
+            settings[key] = tokens
 
 
 def _safe_bool_default(path: str, default: bool) -> bool:
@@ -871,7 +904,17 @@ def _merge_defaults(defaults: Dict[str, Any], overrides: Any) -> Dict[str, Any]:
 
 def get_workflow_defaults(settings: Dict[str, Any]) -> Dict[str, Any]:
     merged = _merge_defaults(WORKFLOW_DEFAULTS, settings.get("workflow_defaults"))
-    return _normalize_known_types(WORKFLOW_DEFAULTS, merged, issues=[])
+    normalized = _normalize_known_types(WORKFLOW_DEFAULTS, merged, issues=[])
+    max_tokens = normalized.get("max_thinking_tokens")
+    if max_tokens is not None:
+        try:
+            max_tokens = int(max_tokens)
+        except (TypeError, ValueError):
+            max_tokens = None
+        if max_tokens is not None and not 1 <= max_tokens <= MAX_REASONING_TOKENS:
+            max_tokens = None
+        normalized["max_thinking_tokens"] = max_tokens
+    return normalized
 
 
 def get_pipeline_presets(settings: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
@@ -1162,6 +1205,7 @@ def load_settings(
     merged["search_modules"] = normalize_search_modules(merged.get("search_modules"))
     if module_payload_keys:
         _apply_search_module_overrides(merged, module_payload_keys)
+    _normalize_reasoning_limits(merged, issues=issues if strict else None)
     merged["workflow_defaults"] = get_workflow_defaults(merged)
     merged["pipeline_defaults"] = get_pipeline_defaults(merged)
     if issues:

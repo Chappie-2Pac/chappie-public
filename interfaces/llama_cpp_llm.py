@@ -5,6 +5,7 @@ from shutil import which
 import subprocess
 from typing import Optional, Dict, Any, List
 
+from chappie_core.settings_store import MAX_REASONING_TOKENS
 from interfaces.llm_interface import LLMInterface
 
 
@@ -95,7 +96,7 @@ class LlamaCppLLM(LLMInterface):
         max_thinking_tokens: Optional[int],
     ) -> int:
         if max_thinking_tokens is not None:
-            return max(1, max_thinking_tokens)
+            return min(MAX_REASONING_TOKENS, max(1, max_thinking_tokens))
         if thinking_mode == "fast":
             return max(1, min(256, self.max_new_tokens))
         if thinking_mode == "deep":

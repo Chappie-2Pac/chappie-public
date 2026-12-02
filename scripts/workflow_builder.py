@@ -62,10 +62,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def _prompt(text: str) -> str:
-    try:
-        return input(text).strip()
-    except EOFError:
-        return ""
+    return input(text).strip()
 
 
 def _prompt_default(label: str, default: str) -> str:
@@ -272,7 +269,14 @@ def _run_tui(args: argparse.Namespace) -> int:
 def main() -> int:
     args = parse_args()
     if _should_use_tui(args):
-        return _run_tui(args)
+        try:
+            return _run_tui(args)
+        except EOFError:
+            print("[WorkflowBuilder] Input closed; returning to Chappie.")
+            return 0
+        except KeyboardInterrupt:
+            print("[WorkflowBuilder] Aborted; returning to Chappie.")
+            return 0
 
     summaries = _collect_workflows(args)
     if args.json:

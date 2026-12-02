@@ -16,8 +16,6 @@ Default behavior:
 
 from __future__ import annotations
 
-import unsloth
-import torch
 import argparse
 import json
 import os
@@ -27,7 +25,6 @@ import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Iterable, List, Optional, Sequence, Tuple
-from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -1085,13 +1082,17 @@ def _run_pipeline(
     else:
         cmd.append("--pipeline-no-curriculum")
     if train_model_id:
-        _validate_train_model_id(train_model_id)
+        # The stub trainer treats the value as metadata and does not load a
+        # model.  Do not make an offline smoke/batch run depend on a local
+        # weights directory that is only needed by real training.
+        if train_real or train_script:
+            _validate_train_model_id(train_model_id)
         cmd.extend(["--pipeline-train-model-id", train_model_id])
     if train_output_dir:
         cmd.extend(["--pipeline-train-output-dir", train_output_dir])
     if train_script:
         cmd.extend(["--pipeline-train-script", train_script])
-    if train_args:
+    if train_args and (train_real or train_script):
         for arg in train_args:
             cmd.append(f"--pipeline-train-arg={arg}")
     subprocess.run(cmd, check=True)

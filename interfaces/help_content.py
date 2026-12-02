@@ -171,6 +171,8 @@ HELP_TOPICS: List[HelpTopic] = [
                     "Fuer LLMs:",
                     "- Waehl einen Workflow, setze Pfade, pruefe constraints.",
                     "- Verwende --workflow-validate-only fuer schnelle Checks.",
+                    "- Der CLI-Menuepunkt B ueberspringt experimentelle LLM-Workflows;",
+                    "  teste diese explizit mit --workflow-id llm_summary.",
                 ]
             ),
             "en": "\n".join(
@@ -195,6 +197,8 @@ HELP_TOPICS: List[HelpTopic] = [
                     "For LLMs:",
                     "- Pick a workflow, set paths, validate constraints.",
                     "- Use --workflow-validate-only for quick checks.",
+                    "- CLI menu B skips experimental LLM workflows; test them explicitly",
+                    "  with --workflow-id llm_summary.",
                 ]
             ),
         },
@@ -264,6 +268,7 @@ HELP_TOPICS: List[HelpTopic] = [
                     "- storage/pipelines/<run_id>/ (manifest, teaching units, reports)",
                     "",
                     "Runtime:",
+                    "- `--pipeline-step` ist wiederholbar und fuehrt exakt die genannten Schritte aus; bei einem neuen Lauf Voraussetzungen (z.B. build vor extract) mitangeben oder `--pipeline-resume` nutzen.",
                     "- `skip_step` beendet den aktuellen Pipeline-Schritt und springt zum naechsten.",
                     "",
                     "Fuer LLMs:",
@@ -323,6 +328,7 @@ HELP_TOPICS: List[HelpTopic] = [
                     "- storage/pipelines/<run_id>/ (manifest, teaching units, reports)",
                     "",
                     "Runtime:",
+                    "- `--pipeline-step` is repeatable and runs exactly the listed steps; on a fresh run include prerequisites (for example build before extract) or use `--pipeline-resume`.",
                     "- `skip_step` ends the current pipeline step and moves to the next.",
                     "",
                     "For LLMs:",
@@ -1597,9 +1603,9 @@ def render_help_overview(language: str) -> str:
         lines.append(f"{topic.letter}) {title} - {short}")
     lines.append("")
     if lang == "de":
-        lines.append("Weitere Kurzbefehle: h, ?, s (settings), m (mistral), p (preset), continue, to-do")
+        lines.append("Weitere Kurzbefehle: help, ?, H/s (settings), m (mistral), p (preset), continue, to-do")
     else:
-        lines.append("More shortcuts: h, ?, s (settings), m (mistral), p (preset), continue, to-do")
+        lines.append("More shortcuts: help, ?, H/s (settings), m (mistral), p (preset), continue, to-do")
     return "\n".join(lines)
 
 

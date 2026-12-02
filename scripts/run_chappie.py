@@ -1239,7 +1239,10 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     pipeline.add_argument(
         "--pipeline-step",
         action="append",
-        help="Run only specific steps (repeatable)",
+        help=(
+            "Run only specific steps (repeatable); on a fresh run include "
+            "their prerequisites or use --pipeline-resume"
+        ),
     )
     pipeline.add_argument(
         "--pipeline-full",
@@ -2395,6 +2398,11 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         action="store_true",
         help="Validate workflow YAML without executing steps or writing outputs",
     )
+    workflow_group.add_argument(
+        "--workflow-skip-llm",
+        action="store_true",
+        help="Skip workflows containing experimental llm.generate steps",
+    )
 
     artifacts_group = parser.add_argument_group("Artifacts")
     artifacts_group.add_argument(
@@ -3336,10 +3344,29 @@ def _apply_pipeline_defaults(
             args.pipeline_train_stub = bool(defaults.get("train_stub", False))
         elif not args.pipeline_train_stub:
             args.pipeline_train_stub = bool(defaults.get("train_stub", False))
+    if force or not args.pipeline_train_model_id:
+        train_model_id = str(defaults.get("train_model_id", "") or "").strip()
+        if train_model_id:
+            args.pipeline_train_model_id = train_model_id
     if force or not args.pipeline_train_allow_download:
         if defaults.get("train_allow_download", False):
             args.pipeline_train_allow_download = True
-    if force or not args.pipeline_train_arg:
+    # ``train_args`` in the settings are engine-specific (the bundled
+    # curriculum preset contains Unsloth flags).  Do not inject them into a
+    # lightweight stub or a user-supplied script: those entry points have a
+    # smaller/different argparse contract and should remain usable for local
+    # smoke tests and offline runs.
+    lightweight_training = str(args.pipeline_train_engine or "").strip().lower() in {
+        "stub",
+        "nemo",
+    }
+    custom_training_script = bool(args.pipeline_train_script)
+    if (
+        (force or not args.pipeline_train_arg)
+        and not args.pipeline_train_stub
+        and not lightweight_training
+        and not custom_training_script
+    ):
         train_args = defaults.get("train_args")
         if isinstance(train_args, str) and train_args.strip():
             args.pipeline_train_arg = [train_args.strip()]
@@ -3653,13 +3680,16 @@ def _run_auto_batch_curation(
     if args.pipeline_train_allow_download:
         cmd.append("--train-allow-download")
     if args.pipeline_train_model_id:
-        _validate_training_model_id(args.pipeline_train_model_id)
+        # Stub training only records the value as metadata; it must remain
+        # usable on machines that do not have the real base model installed.
+        if args.pipeline_train_real or args.pipeline_train_script:
+            _validate_training_model_id(args.pipeline_train_model_id)
         cmd.extend(["--train-model-id", args.pipeline_train_model_id])
     if args.pipeline_train_output_dir:
         cmd.extend(["--train-output-dir", args.pipeline_train_output_dir])
     if args.pipeline_train_script:
         cmd.extend(["--train-script", args.pipeline_train_script])
-    if args.pipeline_train_arg:
+    if args.pipeline_train_arg and (args.pipeline_train_real or args.pipeline_train_script):
         for arg in args.pipeline_train_arg:
             cmd.append(f"--train-arg={arg}")
     if args.pipeline_allow:
@@ -6364,13 +6394,22 @@ def _run_workflow(
     return written
 
 
-def _run_workflows(args: argparse.Namespace, config: ChappieConfig) -> None:
+def _workflow_uses_llm(workflow: Dict[str, Any]) -> bool:
+    steps = workflow.get("steps") or []
+    return any(
+        isinstance(step, dict) and step.get("action") == "llm.generate"
+        for step in steps
+    )
+
+
+def _run_workflows(args: argparse.Namespace, config: ChappieConfig) -> List[str]:
     workflow_paths = _resolve_workflow_paths(args)
     requested_ids = {item for item in (args.workflow_id or []) if item}
     output_root = Path(args.workflow_output_root) if args.workflow_output_root else None
     any_written = False
     matched = 0
     validation_errors: List[str] = []
+    workflow_failures: List[str] = []
     settings = load_settings(SETTINGS_PATH)
     workflow_defaults = get_workflow_defaults(settings)
     if _should_prompt_run_settings(args) and not args.workflow_validate_only:
@@ -6398,6 +6437,13 @@ def _run_workflows(args: argparse.Namespace, config: ChappieConfig) -> None:
             except Exception as exc:
                 validation_errors.append(f"{workflow_id}: {exc}")
                 print(f"[Workflow] {workflow_id}: invalid ({exc})")
+            continue
+
+        if getattr(args, "workflow_skip_llm", False) and _workflow_uses_llm(workflow):
+            print(
+                f"[Workflow] {workflow_id}: skipped (experimental LLM workflow; "
+                "run with --workflow-id explicitly to test it)"
+            )
             continue
 
         source_path = workflow.get("inputs", {}).get("source", {}).get("path", ".")
@@ -6447,7 +6493,11 @@ def _run_workflows(args: argparse.Namespace, config: ChappieConfig) -> None:
                         "error": str(exc),
                     }
                 )
-            raise
+            if requested_ids:
+                raise
+            workflow_failures.append(str(workflow_id or path))
+            print(f"[Workflow] {workflow_id}: ERROR {exc}", file=sys.stderr)
+            continue
         finally:
             if monitor:
                 monitor.stop()
@@ -6459,15 +6509,21 @@ def _run_workflows(args: argparse.Namespace, config: ChappieConfig) -> None:
 
     if matched == 0:
         print("[Workflow] No workflows matched the requested filters.")
-        return
+        return []
 
     if args.workflow_validate_only:
         if validation_errors:
             raise RuntimeError("Workflow validation failed: " + " | ".join(validation_errors))
-        return
+        return []
 
     if any_written:
         print(f"[Workflow] Version registry: {_workflow_versions_path()}")
+    if workflow_failures:
+        print(
+            "[Workflow] Completed with failures: " + ", ".join(workflow_failures),
+            file=sys.stderr,
+        )
+    return workflow_failures
 
 
 def _run_artifact_list(args: argparse.Namespace) -> None:
@@ -7430,7 +7486,12 @@ def main() -> int:
         elif args.mode == "memory-query":
             _run_memory_query(args)
         elif args.mode == "workflow":
-            _run_workflows(args, config)
+            workflow_failures = _run_workflows(args, config)
+            if workflow_failures:
+                raise RuntimeError(
+                    "Workflow batch completed with failures: "
+                    + ", ".join(workflow_failures)
+                )
         elif args.mode == "assistant-builder":
             _run_assistant_builder(args)
         elif args.mode == "artifacts":

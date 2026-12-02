@@ -1,6 +1,12 @@
 import pytest
 
-from scripts.run_chappie import _validate_workflow
+from scripts.run_chappie import _validate_workflow, _workflow_uses_llm
+
+
+def test_workflow_llm_detection_is_explicit():
+    assert _workflow_uses_llm({"steps": [{"action": "llm.generate"}]}) is True
+    assert _workflow_uses_llm({"steps": [{"action": "analyze.structure"}]}) is False
+    assert _workflow_uses_llm({"steps": [None, "not-a-step"]}) is False
 
 
 def test_workflow_validation_accepts_valid_spec():
