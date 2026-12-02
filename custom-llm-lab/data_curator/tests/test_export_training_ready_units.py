@@ -210,6 +210,7 @@ def test_teaching_resume_key_distinguishes_legacy_chunks_without_indices():
     assert first != second
 
 
+@LEGACY_EXTRACTOR
 def test_source_key_tolerates_malformed_chunk_indices():
     first = _source_key(
         "lesson.md",
