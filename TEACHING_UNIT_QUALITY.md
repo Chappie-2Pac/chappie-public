@@ -7,17 +7,20 @@ Korrektheit. Chappie unterscheidet deshalb drei Ebenen:
 
 1. **Struktur:** JSONL-Schema, Pflichtfelder, IDs, Chunk-Gruppen, Grenzen und
    Reparaturmarker.
-2. **Nachvollziehbare Evidence:** Provenienz, Quell-Hash und eine konservative
-   lexikalische Überlappung zwischen Ausgabe und verfügbarer Quelle.
+2. **Nachvollziehbare Evidence:** Provenienz, Quell-Hash, eine konservative
+   lexikalische Überlappung und bei deterministischen Builder-Units zusätzlich
+   exakte Bulletzeilen-Fidelity sowie Quellenabdeckung.
 3. **Semantik:** Entailment, fachliche Richtigkeit, Vollständigkeit und
    pädagogischer Nutzen. Diese Ebene braucht einen Goldstandard und unabhängige
    menschliche Prüfung; sie wird durch die lokalen Regeln ausdrücklich nicht
    behauptet.
 
-Der aktuelle lokale Evidence-Check misst `lexical_unique_token_support`. Eine
-schwach belegte Ausgabe wird zu `review` geroutet. Synonyme, Negationen,
+Der aktuelle lokale Evidence-Check misst `lexical_unique_token_support` und
+`deterministic_extractive_source_coverage`. Eine schwach belegte, zu kurze oder
+nicht quellgleiche Ausgabe wird zu `review` geroutet. Synonyme, Negationen,
 Widersprüche und neu erfundene, aber plausibel klingende Fakten können damit
-nicht zuverlässig erkannt werden.
+nicht zuverlässig erkannt werden; eine fachliche/humane Semantikprüfung bleibt
+erforderlich.
 
 ## Realistischer Goldstandard- und Metrikplan
 
@@ -108,8 +111,10 @@ mit Herkunftsmetadaten ersetzt.
 
 ## Generator
 
-`scripts/build_teaching_units.py` verwendet bei Eingaben bevorzugt Absatz-, Satz- und
-Wortgrenzen. Bei begrenzten Ausgaben bleiben die Datensätze erhalten; sie enthalten dann:
+`scripts/build_teaching_units.py` verwendet standardmaessig 4.000 Zeichen pro
+Quellenfenster und 6.000 Zeichen Ausgabebudget sowie bevorzugt Absatz-, Satz-
+und Wortgrenzen. Bei begrenzten Ausgaben bleiben die Datensätze erhalten; sie
+enthalten dann:
 
 - `output_truncated: true`
 - `output_truncation_reason: max_output_chars`
@@ -117,6 +122,21 @@ Wortgrenzen. Bei begrenzten Ausgaben bleiben die Datensätze erhalten; sie entha
 - `output_boundary_safe: true`
 
 Diese Markierungen sind für spätere menschliche oder lokale kuratorische Prüfung gedacht.
+
+Der separate Quality-Gate-Aufruf kann die deterministische Quellenabdeckung
+zusätzlich erzwingen:
+
+```bash
+python3 scripts/quality_gate.py \
+  --input teaching_units.jsonl \
+  --output teaching_units.quality.jsonl \
+  --report teaching_units.quality.json \
+  --min-source-coverage 0.75
+```
+
+`teaching_unit_extractive_evidence` ist ein nachvollziehbarer Nachweis gegen
+erfundene oder stark verkürzte Extractive-Ausgaben, aber kein Beweis fachlicher
+Richtigkeit.
 
 Der LLM-Extractor akzeptiert eine Einheit nur, wenn `type`, `topic`, `core_idea`,
 `why_it_matters` und mindestens ein `key_points`-Eintrag nichtleer vorhanden

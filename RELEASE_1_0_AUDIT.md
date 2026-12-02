@@ -89,8 +89,8 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Die QA-Härtungen sind in den lokalen QA-Commits enthalten; der Public-
   Exporter liest genau den Git-Tree und schreibt den exakten Commit in sein
   Manifest.
-- Root-Suite: `pytest` zuletzt `454 passed, 1 skipped`; `testsuite.py` zuletzt
-  `390 passed`; die explizite Curator-Suite zuletzt `64 passed, 1 skipped`.
+- Root-Suite: `pytest` zuletzt `456 passed, 1 skipped`; `testsuite.py` zuletzt
+  `392 passed`; die explizite Curator-Suite zuletzt `64 passed, 1 skipped`.
   Der modellabhängige Skip ist dokumentiert.
 - Ein PDF-End-to-End-Lauf meldete `diagnostics=4`, `recoveries=4`,
   `failures=0`; echte unreparierte Extraktionsfehler führen jetzt zu Exit 1.
@@ -128,7 +128,7 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Das Public-Staging des geprüften aktuellen Commit-Stands enthielt 570
   Quelldateien und 33 bewusst ausgeschlossene interne/private Pfade, davon 7
   historische Legacy-Ollama-Dateien. Im exportierten Baum bestanden `pytest`
-  mit `445 passed, 7 skipped`, `testsuite.py` mit `389 passed, 1 skipped`, die
+  mit `447 passed, 7 skipped`, `testsuite.py` mit `391 passed, 1 skipped`, die
   Curator-Suite mit `56 passed, 6 skipped`, Python-Kompilierung, beide
   Rust-Offline-Release-Builds mit je fünf Unit-Tests, ein sauberes
   `chappie_core-1.0.0`-Wheel via `pip wheel` und `gitleaks dir` ohne Treffer.

@@ -35,6 +35,8 @@ been published.
 - The deterministic builder now defaults to 4,000-character source windows
   and a 6,000-character extractive output budget, substantially reducing
   avoidable truncation while keeping every remaining boundary case fail-closed.
+- The quality gate now records deterministic extractive source coverage and
+  exact output-line fidelity, routing incomplete or non-source lines to review.
 - The lexical quality checks are deliberately not presented as semantic proof;
   human review remains required for claims of factual or semantic perfection.
 
