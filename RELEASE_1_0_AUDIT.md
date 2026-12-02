@@ -78,6 +78,9 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - [x] Der Packet-Builder unterstützt für die Goldstichprobe eine deterministische
       Stratifizierung und explizite akzeptierte Kontrollfälle; die Auswahl selbst
       setzt keine Review-Entscheidung.
+- [x] Der interaktive Reviewer speichert nach jeder vollständig bewerteten Unit
+      atomar und beendet sich bei EOF/`q` ohne Teilentscheidung; zwei getrennte
+      Reviewer-Dateien bleiben Voraussetzung für das Gate.
 - [ ] Der semantische Goldstandard mit 200 realen Units, 20 Kontrollfällen,
       zwei unabhängigen Reviewern, Tiebreaker und gemessenen Release-Metriken
       ist noch nicht abgeschlossen.
@@ -101,8 +104,8 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Die QA-Härtungen sind in den lokalen QA-Commits enthalten; der Public-
   Exporter liest genau den Git-Tree und schreibt den exakten Commit in sein
   Manifest.
-- Aktueller QA-Lauf: Root-Suite `479 passed, 1 skipped`, `testsuite.py`
-  `411 passed` und Curator-Suite `68 passed`.
+- Aktueller QA-Lauf: Root-Suite `481 passed, 1 skipped`, `testsuite.py`
+  `413 passed` und Curator-Suite `68 passed`.
 - Ein PDF-End-to-End-Lauf meldete `diagnostics=4`, `recoveries=4`,
   `failures=0`; echte unreparierte Extraktionsfehler führen jetzt zu Exit 1.
 - Das Gold-Set `quality_fixtures/example_run_intro.*` läuft mit vollständiger
@@ -157,11 +160,11 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Der aktuelle Arbeitsbaum enthaelt bewusst getrennte, nicht exportierte
   Nutzerarbeitsdateien; sie gehoeren nicht in automatische Release-Commits.
 - Der zuletzt aufgezeichnete Source-only-Public-Export des QA-Kandidaten
-  enthielt 580 Quelldateien und schloss 33 bewusst interne/private Pfade aus,
+  enthielt 582 Quelldateien und schloss 33 bewusst interne/private Pfade aus,
   davon 7 historische Legacy-Ollama-Dateien; der exakte Quellcommit und die
   nach jedem weiteren Commit neu zu prüfende Dateizahl stehen im
   Public-Manifest. Das zugehörige Staging bestand mit
-  `pytest` `470 passed, 7 skipped`, `testsuite.py` `410 passed, 1 skipped`,
+  `pytest` `472 passed, 7 skipped`, `testsuite.py` `412 passed, 1 skipped`,
   Curator-Tests `60 passed, 5 skipped`, Python-Kompilierung, Gitleaks,
   Installer-Dry-Run, beiden Rust-Crates mit je 5 Unit-Tests, Release-Builds,
   Wheel-Bau und einem realen tmux-CLI-Start/Exit. Diese lokale Bilanz ist noch

@@ -135,6 +135,11 @@ python3 scripts/build_teaching_review_packet.py \
   --input <quality_units.jsonl> --output <gold_packet.json> \
   --limit 200 --include-accepted --stratified --control-count 20
 
+python3 scripts/review_teaching_packet.py \
+  --input <gold_packet.json> --output <review_a.json> --reviewer reviewer-a
+python3 scripts/review_teaching_packet.py \
+  --input <gold_packet.json> --output <review_b.json> --reviewer reviewer-b
+
 python3 scripts/evaluate_review_agreement.py \
   --review-a <review_a.json> --review-b <review_b.json> \
   --report <agreement.json>

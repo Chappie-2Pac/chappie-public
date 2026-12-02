@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+
+def _packet(path: Path) -> None:
+    path.write_text(
+        json.dumps(
+            {
+                "items": [
+                    {
+                        "id": "u1",
+                        "source_file": "one.md",
+                        "source_excerpt": "Source one.",
+                        "unit_output": "Unit one.",
+                        "quality_flags": [],
+                    },
+                    {
+                        "id": "u2",
+                        "source_file": "two.md",
+                        "source_excerpt": "Source two.",
+                        "unit_output": "Unit two.",
+                        "quality_flags": ["review_short"],
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_interactive_reviewer_writes_explicit_dimensions_and_can_resume(tmp_path: Path) -> None:
+    packet = tmp_path / "packet.json"
+    output = tmp_path / "review_a.json"
+    _packet(packet)
+    input_data = "a\n" + ("p\n" * 5) + "good\n" + "r\n" + "f\n" + ("p\n" * 4) + "bad\n"
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "scripts/review_teaching_packet.py",
+            "--input", str(packet),
+            "--output", str(output),
+            "--reviewer", "reviewer-a",
+        ],
+        input=input_data,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    assert payload["reviewer"] == "reviewer-a"
+    assert payload["reviewed_items"] == 2
+    assert payload["pending_items"] == 0
+    assert payload["reviews"]["u1"]["decision"] == "accept"
+    assert payload["reviews"]["u2"]["dimensions"]["source_faithfulness"] == "fail"
+    assert '"pending_items": 0' in result.stdout
+
+
+def test_interactive_reviewer_persists_empty_checkpoint_on_quit(tmp_path: Path) -> None:
+    packet = tmp_path / "packet.json"
+    output = tmp_path / "review_b.json"
+    _packet(packet)
+
+    subprocess.run(
+        [
+            sys.executable,
+            "scripts/review_teaching_packet.py",
+            "--input", str(packet),
+            "--output", str(output),
+            "--reviewer", "reviewer-b",
+        ],
+        input="q\n",
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    assert payload["reviewed_items"] == 0
+    assert payload["pending_items"] == 2
+    assert payload["reviews"] == {}
