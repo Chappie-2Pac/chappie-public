@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -56,6 +56,47 @@ def _severity(flags: list[str]) -> int:
     return max((weights.get(flag, 10) for flag in flags), default=0)
 
 
+def _record_key(record: dict[str, Any]) -> str:
+    return str(
+        record.get("unit_id")
+        or record.get("id")
+        or record.get("source_path")
+        or record.get("source_file")
+        or ""
+    )
+
+
+def _stratified_select(records: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    """Select deterministically across primary quality/status strata."""
+
+    groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for record in records:
+        flags = [str(flag) for flag in record.get("quality_flags", []) if flag]
+        stratum = flags[0] if flags else str(record.get("quality_status") or "unclassified")
+        groups[stratum].append(record)
+    for values in groups.values():
+        values.sort(
+            key=lambda record: (
+                str(record.get("source_file") or record.get("source_path") or ""),
+                _record_key(record),
+            )
+        )
+    selected: list[dict[str, Any]] = []
+    ordered_groups = sorted(groups)
+    while len(selected) < limit and ordered_groups:
+        next_groups: list[str] = []
+        for stratum in ordered_groups:
+            values = groups[stratum]
+            if values:
+                selected.append(values.pop(0))
+                if len(selected) >= limit:
+                    break
+            if values:
+                next_groups.append(stratum)
+        ordered_groups = next_groups
+    return selected
+
+
 def build(
     input_path: Path,
     output_path: Path,
@@ -63,6 +104,8 @@ def build(
     excerpt_chars: int = 700,
     limit: int = 0,
     include_accepted: bool = False,
+    stratified: bool = False,
+    control_count: int = 0,
 ) -> dict[str, Any]:
     all_records = list(_records(input_path))
     flagged = [
@@ -77,11 +120,42 @@ def build(
             str(record.get("unit_id") or record.get("id") or ""),
         )
     )
-    selected = flagged[:limit] if limit > 0 else flagged
+    control_records: list[dict[str, Any]] = []
+    if control_count:
+        accepted = [
+            record
+            for record in all_records
+            if str(record.get("quality_status") or "").casefold() == "accepted"
+        ]
+        accepted.sort(
+            key=lambda record: (
+                str(record.get("source_file") or record.get("source_path") or ""),
+                _record_key(record),
+            )
+        )
+        control_records = accepted[:control_count]
+    control_ids = {_record_key(record) for record in control_records}
+    if control_count:
+        # A gold packet gets the requested controls plus non-accepted strata;
+        # otherwise unused accepted rows would silently displace failure cases.
+        candidates = [
+            record
+            for record in flagged
+            if str(record.get("quality_status") or "").casefold() != "accepted"
+        ]
+    else:
+        candidates = [record for record in flagged if _record_key(record) not in control_ids]
+    if stratified:
+        review_limit = max(0, limit - len(control_records)) if limit > 0 else 0
+        selected_review = _stratified_select(candidates, review_limit) if limit > 0 else _stratified_select(candidates, len(candidates))
+    else:
+        review_limit = max(0, limit - len(control_records)) if limit > 0 else 0
+        selected_review = candidates[:review_limit] if limit > 0 else candidates
+    selected = control_records + selected_review
     items: list[dict[str, Any]] = []
     seen_ids: Counter[str] = Counter()
     for record in selected:
-        record_id = str(record.get("unit_id") or record.get("id") or "")
+        record_id = _record_key(record)
         if record_id:
             seen_ids[record_id] += 1
         flags = [str(flag) for flag in record.get("quality_flags", []) if flag]
@@ -103,6 +177,8 @@ def build(
                 "review_decision": "pending",
                 "review_dimensions": {name: "pending" for name in REVIEW_DIMENSIONS},
                 "review_notes": "",
+                "control": record_id in control_ids,
+                "sample_role": "control" if record_id in control_ids else "review",
             }
         )
 
@@ -116,6 +192,9 @@ def build(
         "packet_items": len(items),
         "limit": limit,
         "include_accepted": include_accepted,
+        "stratified": stratified,
+        "control_count_requested": control_count,
+        "control_items": sum(1 for item in items if item["control"]),
         "duplicate_ids": duplicate_ids,
         "review_dimensions": list(REVIEW_DIMENSIONS),
         "policy": (
@@ -136,15 +215,32 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--excerpt-chars", type=int, default=700)
     parser.add_argument("--limit", type=int, default=0, help="Maximum packet items; 0 means all flagged units")
     parser.add_argument("--include-accepted", action="store_true", help="Include accepted units as review items")
+    parser.add_argument(
+        "--stratified",
+        action="store_true",
+        help="Round-robin across quality/status strata instead of severity order",
+    )
+    parser.add_argument(
+        "--control-count",
+        type=int,
+        default=0,
+        help="Reserve this many deterministic accepted controls (use with --limit)",
+    )
     args = parser.parse_args(argv)
-    if args.excerpt_chars < 0 or args.limit < 0:
-        parser.error("--excerpt-chars and --limit must be non-negative")
+    if args.excerpt_chars < 0 or args.limit < 0 or args.control_count < 0:
+        parser.error("--excerpt-chars, --limit, and --control-count must be non-negative")
+    if args.control_count and not args.limit:
+        parser.error("--control-count requires a positive --limit")
+    if args.control_count > args.limit:
+        parser.error("--control-count cannot exceed --limit")
     report = build(
         args.input,
         args.output,
         excerpt_chars=args.excerpt_chars,
         limit=args.limit,
         include_accepted=args.include_accepted,
+        stratified=args.stratified,
+        control_count=args.control_count,
     )
     print(json.dumps({key: report[key] for key in ("total_records", "flagged_records", "packet_items")}, ensure_ascii=False))
     return 0

@@ -131,10 +131,18 @@ bleibt standardmäßig bei weniger als 200 gemeinsamen Units, fehlenden
 Dimensionen, Cohen-Kappa unter 0,8 oder ungeklärten Differenzen blockiert:
 
 ```bash
+python3 scripts/build_teaching_review_packet.py \
+  --input <quality_units.jsonl> --output <gold_packet.json> \
+  --limit 200 --include-accepted --stratified --control-count 20
+
 python3 scripts/evaluate_review_agreement.py \
   --review-a <review_a.json> --review-b <review_b.json> \
   --report <agreement.json>
 ```
+
+Der Packet-Befehl erzeugt nur eine nachvollziehbare Stichprobe: alle 200
+Entscheidungen bleiben zunächst `pending`. Erst zwei echte, unabhängige
+Review-Mappings und gegebenenfalls ein Tiebreaker können dieses Gate lösen.
 
 ## 6. Ehrliche Gesprächsformulierung
 

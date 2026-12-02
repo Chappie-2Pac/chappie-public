@@ -71,6 +71,9 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - [x] Der Review-Auswerter misst gemeinsame Stichprobe, beobachtete
       Übereinstimmung, Cohen-Kappa, Rubrikdimensionen und Adjudication; fehlende
       Reviews bleiben fail-closed.
+- [x] Der Packet-Builder unterstützt für die Goldstichprobe eine deterministische
+      Stratifizierung und explizite akzeptierte Kontrollfälle; die Auswahl selbst
+      setzt keine Review-Entscheidung.
 - [ ] Der semantische Goldstandard mit 200 realen Units, 20 Kontrollfällen,
       zwei unabhängigen Reviewern, Tiebreaker und gemessenen Release-Metriken
       ist noch nicht abgeschlossen.
@@ -94,8 +97,8 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Die QA-Härtungen sind in den lokalen QA-Commits enthalten; der Public-
   Exporter liest genau den Git-Tree und schreibt den exakten Commit in sein
   Manifest.
-- Aktueller QA-Lauf: Root-Suite `475 passed, 1 skipped`, `testsuite.py`
-  `407 passed` und Curator-Suite `68 passed`.
+- Aktueller QA-Lauf: Root-Suite `476 passed, 1 skipped`, `testsuite.py`
+  `408 passed` und Curator-Suite `68 passed`.
 - Ein PDF-End-to-End-Lauf meldete `diagnostics=4`, `recoveries=4`,
   `failures=0`; echte unreparierte Extraktionsfehler führen jetzt zu Exit 1.
 - Das Gold-Set `quality_fixtures/example_run_intro.*` läuft mit vollständiger
@@ -154,7 +157,7 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
   davon 7 historische Legacy-Ollama-Dateien; der exakte Quellcommit und die
   nach jedem weiteren Commit neu zu prüfende Dateizahl stehen im
   Public-Manifest. Das zugehörige Staging bestand mit
-  `pytest` `466 passed, 7 skipped`, `testsuite.py` `406 passed, 1 skipped`,
+  `pytest` `467 passed, 7 skipped`, `testsuite.py` `407 passed, 1 skipped`,
   Curator-Tests `60 passed, 5 skipped`, Python-Kompilierung, Gitleaks,
   Installer-Dry-Run, beiden Rust-Crates mit je 5 Unit-Tests, Release-Builds,
   Wheel-Bau und einem realen tmux-CLI-Start/Exit. Diese lokale Bilanz ist noch

@@ -409,6 +409,7 @@ Teach-LLM refinement:
 Teaching-unit audit:
 - `python scripts/audit_teaching_units.py --units <units.jsonl> --source-root <sources> --report <audit.json>` reports source coverage, skip reasons, provenance, structural quality, and a deterministic human-review sample; `--manual-review <review.json>` records explicit rubric decisions.
 - `python scripts/build_teaching_review_packet.py --input <quality.jsonl> --output <review.json>` creates a bounded, pending-only review packet from flagged Units; it never promotes records.
+- For a gold-sample packet, add `--limit 200 --include-accepted --stratified --control-count 20`; this reserves 20 explicit accepted controls and round-robins the remaining review strata, while all decisions remain pending until humans review them.
 - `python scripts/evaluate_review_agreement.py --review-a <review_a.json> --review-b <review_b.json> --report <agreement.json>` measures two independent reviewer maps with observed agreement and Cohen's kappa; the default 200-item/0.8-kappa gate remains blocked until real reviews and any adjudication are supplied.
 - The deterministic builder defaults to 4,000-character source windows and a
   6,000-character extractive output budget. This keeps ordinary long sources
