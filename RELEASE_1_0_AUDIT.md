@@ -146,9 +146,10 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Der aktuelle Arbeitsbaum enthaelt die bestehenden Nutzer-Aenderungen in
   `LEARN_BOOK.md` und `LEARN_NOTICES.md`; sie gehoeren nicht in automatische
   Release-Commits.
-- Der aktuelle frische Source-only-Public-Export von Commit `87b9190` enthält
+- Der aktuelle frische Source-only-Public-Export des QA-Kandidaten enthält
   576 Quelldateien und 33 bewusst ausgeschlossene interne/private Pfade, davon
-  7 historische Legacy-Ollama-Dateien. Das zugehörige Staging bestand mit
+  7 historische Legacy-Ollama-Dateien; der exakte Quellcommit steht im
+  Public-Manifest. Das zugehörige Staging bestand mit
   `pytest` `461 passed, 7 skipped`, `testsuite.py` `402 passed, 1 skipped`,
   Curator-Tests `60 passed, 5 skipped`, Python-Kompilierung, Gitleaks,
   Installer-Dry-Run, beiden Rust-Crates mit je 5 Unit-Tests, Release-Builds,
