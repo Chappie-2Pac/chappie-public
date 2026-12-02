@@ -15,9 +15,17 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 try:  # direct script execution
-    from teaching_unit_quality import DEFAULT_MIN_OUTPUT_SUPPORT, output_grounding_flags
+    from teaching_unit_quality import (
+        DEFAULT_MIN_OUTPUT_SUPPORT,
+        output_grounding_flags,
+        quality_text_for_record,
+    )
 except ImportError:  # package import from the repository root
-    from .teaching_unit_quality import DEFAULT_MIN_OUTPUT_SUPPORT, output_grounding_flags
+    from .teaching_unit_quality import (
+        DEFAULT_MIN_OUTPUT_SUPPORT,
+        output_grounding_flags,
+        quality_text_for_record,
+    )
 
 
 def parse_args() -> argparse.Namespace:
@@ -164,21 +172,80 @@ def classify_text(text: str) -> tuple[str, float, list[str]]:
 
 
 def find_near_duplicates(items: list[object], threshold: float) -> tuple[set[int], list[dict]]:
-    """Return indices/pairs for similar, but not exactly identical, text."""
+    """Return indices/pairs for similar, but not exactly identical, text.
+
+    The old implementation compared every pair.  That made a realistic
+    multi-thousand-unit corpus effectively unusable.  Candidate pairs are now
+    blocked through low-frequency content tokens.  A pair with Jaccard
+    similarity at or above the configured threshold necessarily shares tokens,
+    so this preserves the useful duplicate signal while avoiding unrelated
+    all-pairs work.
+    """
     candidates: list[tuple[int, set[str], str]] = []
     for index, item in enumerate(items):
         if not isinstance(item, dict):
             continue
-        text = extract_text(item)
+        text = quality_text_for_record(item)
         if text:
             normalized = normalize(text)
             candidates.append((index, _token_set(text), normalized))
     flagged: set[int] = set()
     pairs: list[dict] = []
+    if len(candidates) <= 256:
+        candidate_neighbors = {
+            index: set(range(len(candidates))) - {index}
+            for index in range(len(candidates))
+        }
+    else:
+        # MinHash locality-sensitive blocking keeps exact Jaccard verification
+        # while avoiding the quadratic candidate explosion caused by common
+        # words.  With 24 signatures in six bands of four, a pair with a
+        # Jaccard score around the default .85 has a very high chance of
+        # sharing at least one block.  The final decision remains exact.
+        signature_size = 24
+        band_size = 4
+        mask = (1 << 64) - 1
+        multiplier = 0x9E3779B185EBCA87
+        offset = 0xD1B54A32D192ED03
+
+        def signature(tokens: set[str]) -> tuple[int, ...]:
+            values = [mask] * signature_size
+            for token in tokens:
+                token_hash = int.from_bytes(
+                    hashlib.blake2b(token.encode("utf-8"), digest_size=8).digest(),
+                    "little",
+                )
+                for seed in range(signature_size):
+                    mixed = (token_hash ^ ((seed + 1) * multiplier + offset)) & mask
+                    if mixed < values[seed]:
+                        values[seed] = mixed
+            return tuple(values)
+
+        blocks: dict[tuple[int, ...], list[int]] = {}
+        signatures = [signature(tokens) for _index, tokens, _normalized in candidates]
+        for index, values in enumerate(signatures):
+            for start in range(0, signature_size, band_size):
+                key = values[start : start + band_size]
+                blocks.setdefault(key, []).append(index)
+
+        max_block_size = 512
+        candidate_neighbors = {}
+        for index, values in enumerate(signatures):
+            neighbors: set[int] = set()
+            for start in range(0, signature_size, band_size):
+                postings = blocks.get(values[start : start + band_size], [])
+                if len(postings) <= max_block_size:
+                    neighbors.update(postings)
+            neighbors.discard(index)
+            candidate_neighbors[index] = neighbors
+
     for left, (left_index, left_tokens, left_normalized) in enumerate(candidates):
         if not left_tokens:
             continue
-        for right_index, right_tokens, right_normalized in candidates[left + 1 :]:
+        for right in sorted(candidate_neighbors.get(left, set())):
+            if right <= left:
+                continue
+            right_index, right_tokens, right_normalized = candidates[right]
             if left_normalized == right_normalized or not right_tokens:
                 continue
             left_item = items[left_index]
@@ -211,6 +278,7 @@ def _review_flags(
     duplicate: bool,
     language: Optional[str],
     min_output_support: float = DEFAULT_MIN_OUTPUT_SUPPORT,
+    grounding_flags: Optional[list[str]] = None,
 ) -> list[str]:
     flags: list[str] = []
     if len(text) < args.min_chars:
@@ -234,10 +302,11 @@ def _review_flags(
         allowed = {value.strip().lower() for value in args.lang.split(",") if value.strip()}
         if language not in allowed:
             flags.append("review_source_noise")
-    grounding_flags, _evidence = output_grounding_flags(
-        item,
-        min_support=min_output_support,
-    )
+    if grounding_flags is None:
+        grounding_flags, _evidence = output_grounding_flags(
+            item,
+            min_support=min_output_support,
+        )
     flags.extend(grounding_flags)
     return list(dict.fromkeys(flags))
 
@@ -286,7 +355,7 @@ def main() -> None:
     duplicate_counts = Counter(
         sha1(normalize(text))
         for item in items
-        if isinstance(item, dict) and (text := extract_text(item)) and not args.no_dedup
+        if isinstance(item, dict) and (text := quality_text_for_record(item)) and not args.no_dedup
     )
     near_duplicate_indices, near_duplicate_pairs = (
         find_near_duplicates(items, args.near_duplicate_threshold)
@@ -333,7 +402,7 @@ def main() -> None:
                 stats["rejected_invalid"] += 1
                 stats["rejected"] += 1
                 continue
-            text = extract_text(item)
+            text = quality_text_for_record(item)
             if not text:
                 stats["rejected_empty"] += 1
                 stats["rejected"] += 1
@@ -366,6 +435,10 @@ def main() -> None:
             duplicate = bool(not args.no_dedup and duplicate_counts[sha1(normalize(text))] > 1)
             near_duplicate = item_index in near_duplicate_indices
             language_class, alphanumeric_density, classification_flags = classify_text(text)
+            _grounding_flags, grounding_evidence = output_grounding_flags(
+                item,
+                min_support=args.min_output_support,
+            )
             flags = _review_flags(
                 item,
                 text,
@@ -373,6 +446,7 @@ def main() -> None:
                 duplicate=duplicate,
                 language=lang if detect_lang else None,
                 min_output_support=args.min_output_support,
+                grounding_flags=_grounding_flags,
             )
             if near_duplicate:
                 flags.append("review_near_duplicate")
@@ -380,10 +454,6 @@ def main() -> None:
             flags.extend(flag for flag in classification_flags if flag not in flags)
             provenance_flags = _provenance_flags(item)
             item = dict(item)
-            _grounding_flags, grounding_evidence = output_grounding_flags(
-                item,
-                min_support=args.min_output_support,
-            )
             if grounding_evidence["applicable"]:
                 stats["teaching_unit_evidence_checked"] += 1
                 if _grounding_flags:

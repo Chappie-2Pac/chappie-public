@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import re
 import sys
+from collections import Counter, defaultdict
 from pathlib import Path
 
 _SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
@@ -112,8 +113,11 @@ def route_record(record: dict, *, max_chars: int = MAX_CHARS) -> tuple[str, list
     if "\ufffd" in text or any(ord(char) < 32 and char not in "\n\r\t" for char in text):
         flags.append("review_encoding")
     source_path = record.get("source_path")
-    if source_path and Path(str(source_path)).is_file():
-        source_text = Path(str(source_path)).read_text(encoding="utf-8", errors="replace")
+    if source_path and not Path(str(source_path)).is_file():
+        flags.append("review_source_unavailable")
+    elif source_path and Path(str(source_path)).is_file():
+        source_file_path = Path(str(source_path))
+        source_text = source_file_path.read_text(encoding="utf-8", errors="replace")
         if _cross_language_source(text, source_text):
             flags.append("review_cross_language_source")
         elif (
@@ -132,10 +136,110 @@ def route_record(record: dict, *, max_chars: int = MAX_CHARS) -> tuple[str, list
                 flags.append("review_unsubstantiated")
         expected_hash = record.get("source_sha256")
         if expected_hash:
-            actual_hash = hashlib.sha256(Path(str(source_path)).read_bytes()).hexdigest()
+            actual_hash = hashlib.sha256(source_file_path.read_bytes()).hexdigest()
             if actual_hash != expected_hash:
                 flags.append("review_source_hash")
     return ("review" if flags else "accepted"), list(dict.fromkeys(flags))
+
+
+def _source_coverage(
+    *,
+    source_root: Path | None,
+    database_sources: dict[str, int],
+    output_sources: dict[str, Counter],
+) -> dict[str, object]:
+    """Summarize source coverage without claiming semantic completeness.
+
+    The strict SQL selection intentionally omits units without a review
+    decision.  Those sources must remain visible in the report instead of
+    silently looking like missing input.  A source is therefore considered
+    *ingested* when it exists in the local source inventory or in the curator
+    database, and *export-reviewed* only when at least one record reached an
+    accepted/review/rejected bucket.
+    """
+
+    inventory: dict[str, dict[str, object]] = {}
+    if source_root and source_root.is_dir():
+        for path in sorted(source_root.rglob("*")):
+            if not path.is_file():
+                continue
+            try:
+                relative = path.relative_to(source_root).as_posix()
+                inventory[path.name] = {
+                    "relative_path": relative,
+                    "bytes": path.stat().st_size,
+                    "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                }
+            except OSError:
+                continue
+
+    known_sources = set(inventory) | set(database_sources)
+    source_status: dict[str, str] = {}
+    for source in sorted(known_sources):
+        buckets = output_sources.get(source, Counter())
+        if buckets.get("accepted") and buckets.get("review"):
+            status = "accepted_and_review"
+        elif buckets.get("accepted"):
+            status = "accepted"
+        elif buckets.get("review"):
+            status = "review"
+        elif buckets.get("rejected"):
+            status = "rejected_only"
+        elif source in database_sources:
+            status = "ingested_without_review_decision"
+        else:
+            status = "inventory_missing_from_database"
+        source_status[source] = status
+
+    status_counts = Counter(source_status.values())
+    inventory_count = len(inventory)
+    ingested_count = sum(1 for source in inventory if source in database_sources)
+    export_seen_count = sum(
+        1
+        for source in known_sources
+        if output_sources.get(source)
+    )
+    export_reviewed_count = sum(
+        1
+        for source in known_sources
+        if output_sources.get(source, Counter()).get("accepted")
+        or output_sources.get(source, Counter()).get("review")
+        or output_sources.get(source, Counter()).get("rejected")
+    )
+    return {
+        "schema_version": 1,
+        "inventory_root": source_root.name if source_root else None,
+        "inventory_sources": inventory_count,
+        "database_sources": len(database_sources),
+        "ingested_sources": ingested_count,
+        "ingestion_coverage": round(ingested_count / inventory_count, 6) if inventory_count else None,
+        "export_seen_sources": export_seen_count,
+        "export_reviewed_sources": export_reviewed_count,
+        "export_review_coverage": round(
+            export_reviewed_count / inventory_count, 6
+        ) if inventory_count else None,
+        "fully_processed": not any(
+            status == "ingested_without_review_decision" for status in source_status.values()
+        ) and not any(status == "inventory_missing_from_database" for status in source_status.values()),
+        "status_counts": dict(sorted(status_counts.items())),
+        "unreviewed_source_examples": [
+            source
+            for source, status in source_status.items()
+            if status == "ingested_without_review_decision"
+        ][:25],
+        "missing_from_database_examples": [
+            source
+            for source, status in source_status.items()
+            if status == "inventory_missing_from_database"
+        ][:25],
+        "source_status": source_status,
+        "reason_for_unreviewed": (
+            "The curator database contains units for these sources, but the strict "
+            "export eligibility query found no explicit keep/revise review decision. "
+            "They remain outside the accepted training set until human review or a "
+            "new source-backed decision is recorded."
+        ),
+    }
 
 
 def repair_export_record(record: dict) -> dict:
@@ -167,8 +271,27 @@ def main():
     parser.add_argument("--db", type=Path, default=DB_PATH)
     parser.add_argument("--output-prefix", type=Path, default=Path("training_ready_units"))
     parser.add_argument("--max-chars", type=int, default=MAX_CHARS)
+    parser.add_argument(
+        "--source-root",
+        type=Path,
+        help=(
+            "Local source inventory used for coverage reporting "
+            "(default: <db-parent>/extracted_outputs)."
+        ),
+    )
     args = parser.parse_args()
     con = duckdb.connect(str(args.db), read_only=True)
+
+    source_rows = con.execute(
+        """
+        SELECT f.filename, COUNT(*)
+        FROM teaching_units u
+        LEFT JOIN files f ON u.source_file = f.file_id
+        WHERE f.filename IS NOT NULL
+        GROUP BY f.filename
+        """
+    ).fetchall()
+    database_sources = {str(filename): int(count) for filename, count in source_rows}
 
     rows = con.execute(
         """
@@ -218,6 +341,7 @@ def main():
         "rejection_reasons": {},
         "original_output_preserved": True,
     }
+    output_sources: dict[str, Counter] = defaultdict(Counter)
 
     for (
             unit_id,
@@ -377,6 +501,8 @@ def main():
                 record["quality_status"] = bucket
                 record["quality_flags"] = flags
                 buckets[bucket].append(record)
+                if source_file:
+                    output_sources[str(source_file)][bucket] += 1
                 report["counts"][bucket] += 1
                 target = report["review_flags"] if bucket == "review" else report["rejection_reasons"]
                 for flag in flags:
@@ -390,12 +516,21 @@ def main():
         record["quality_status"] = "review"
         record["quality_flags"] = list(dict.fromkeys(record.get("quality_flags", []) + ["review_near_duplicate"]))
         buckets["review"].append(record)
+        if record.get("source_file"):
+            output_sources[str(record["source_file"])]["accepted"] -= 1
+            output_sources[str(record["source_file"])]["review"] += 1
         report["counts"]["accepted"] -= 1
         report["counts"]["review"] += 1
         report["review_flags"]["review_near_duplicate"] = report["review_flags"].get("review_near_duplicate", 0) + 1
     report["near_duplicate_pairs"] = len(near_pairs)
     report["near_duplicate_examples"] = near_pairs[:100]
     report["output_records"] = sum(report["counts"].values())
+    source_root = args.source_root or (args.db.parent / "extracted_outputs")
+    report["source_coverage"] = _source_coverage(
+        source_root=source_root,
+        database_sources=database_sources,
+        output_sources=output_sources,
+    )
 
     con.close()
 

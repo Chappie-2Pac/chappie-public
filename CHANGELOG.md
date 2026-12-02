@@ -35,9 +35,9 @@ been published.
 
 - Added a pinned llama.cpp installer and the `.[llama]` Python extra, with CPU
   and CUDA variants documented separately.
-- Ollama is not a Chappie 1.0 prerequisite and is not used by the standard
-  pipeline. The historical Ollama extractor remains an explicit experiment
-  only, behind `--pipeline-external-teach-extractor`.
+- Ollama is not a Chappie 1.0 prerequisite, provider, or standard-pipeline
+  dependency. Historical Ollama extractor files remain only as private archive
+  code and are excluded from the public release.
 - Historical local Transformer critic/generator modules now load lazily and
   require an explicit local model directory instead of failing at import.
 

@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import shutil
 import sys
@@ -108,6 +109,23 @@ MENU_SHORTCUT_METHODS = {
     "W": "_run_workflow_builder",
     "Y": "_run_pipeline_builder",
 }
+
+
+_CLI_SEARCH_PROVIDERS = frozenset(
+    {
+        "none",
+        "searxng",
+        "duckduckgo",
+        "qbittorrent",
+        "archie",
+        "ftp-auto",
+        "ftp",
+        "veronica",
+        "gopher",
+    }
+)
+_CLI_NETWORK_POLICY_PROFILES = frozenset({"custom", "local-only", "open-web", "locked"})
+_CLI_KB_PROFILES = frozenset({"docs", "code", "custom"})
 
 
 class ChappieCLI:
@@ -330,6 +348,12 @@ class ChappieCLI:
         except EOFError:
             self._report_input_closed()
             return True
+        except KeyboardInterrupt:
+            # Commands that open a submenu must not turn Ctrl-C into a
+            # process-wide shutdown. The top-level prompt is handled by
+            # ``run`` separately, so this boundary only covers nested work.
+            print("\nMenu action interrupted.")
+            return True
 
     def _handle_command_impl(self, user_input: str) -> str | bool:
         normalized = (user_input or "").strip()
@@ -340,7 +364,7 @@ class ChappieCLI:
             return True
         if self._handle_short_command(normalized):
             return True
-        if lowered in {"exit", "quit"}:
+        if lowered in {"exit", "quit", "q"}:
             if self._request_shutdown():
                 return "shutdown"
             return True
@@ -716,9 +740,10 @@ class ChappieCLI:
         if value is None:
             return None
         try:
-            return float(value)
+            parsed = float(value)
         except (TypeError, ValueError):
             return None
+        return parsed if math.isfinite(parsed) else None
 
     def _print_pipeline_status(self, run_id: str) -> None:
         status = self._load_pipeline_status(run_id)
@@ -1531,6 +1556,12 @@ class ChappieCLI:
             if choice in {"v", "f", "front", "foreground"}:
                 subprocess.run(cmd, check=False)
                 return
+            if choice not in {"b", "background"}:
+                if self._ui_language() == "de":
+                    print("Unbekannte Todo-Auswahl; nichts gestartet.")
+                else:
+                    print("Unknown todo choice; nothing started.")
+                return
         else:
             subprocess.run(cmd, check=False)
             return
@@ -1603,6 +1634,12 @@ class ChappieCLI:
             else:
                 print("No source path provided.")
             return
+        if mode not in {"", "lite", "full"}:
+            if self._ui_language() == "de":
+                print("Ungueltiger Pipeline-Modus. Erlaubt: lite oder full.")
+            else:
+                print("Invalid pipeline mode. Allowed: lite or full.")
+            return
         extra_presets: List[str] = []
         presets = get_pipeline_presets(self.settings)
         if presets:
@@ -1658,7 +1695,9 @@ class ChappieCLI:
             choice = input("Memory: 1) Stats 2) Query [1]: ").strip()
         else:
             choice = input("Memory: 1) Stats 2) Query [1]: ").strip()
-        if choice in {"2", "query", "q"}:
+        if choice in {"q", "quit", "back", "exit"}:
+            return
+        if choice in {"2", "query"}:
             if self._ui_language() == "de":
                 query = input("Suchtext: ").strip()
             else:
@@ -1666,6 +1705,12 @@ class ChappieCLI:
             if not query:
                 return
             self._spawn_run_chappie(["--mode", "memory-query", "--memory-text", query])
+            return
+        if choice not in {"", "1", "stats"}:
+            if self._ui_language() == "de":
+                print("Unbekannte Memory-Auswahl.")
+            else:
+                print("Unknown memory choice.")
             return
         self._spawn_run_chappie(["--mode", "memory-stats"])
 
@@ -1984,7 +2029,11 @@ class ChappieCLI:
     def _confirm_simple(self, question: str, default: bool) -> bool:
         hint = "Y/n" if default else "y/N"
         while True:
-            response = input(f"{question} ({hint}): ").strip().lower()
+            try:
+                response = input(f"{question} ({hint}): ").strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                print("\nConfirmation cancelled.")
+                return False
             if not response:
                 return default
             if response in {"y", "yes"}:
@@ -2124,7 +2173,11 @@ class ChappieCLI:
             prompt = "Mistral fuer weitere Erklaerungen laden? [y/N]: "
         else:
             prompt = "Load Mistral for more explanations? [y/N]: "
-        answer = input(prompt).strip().lower()
+        try:
+            answer = input(prompt).strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print("\nMistral prompt cancelled.")
+            return
         if answer in {"y", "yes"}:
             self._run_mistral_assist()
 
@@ -2411,7 +2464,15 @@ class ChappieCLI:
                         "Search provider (none/searxng/duckduckgo/qbittorrent/archie/ftp-auto/ftp/veronica/gopher): "
                     ).strip()
                 if value:
-                    pending["search_provider"] = value.strip().lower()
+                    normalized = value.strip().lower()
+                    if normalized in _CLI_SEARCH_PROVIDERS:
+                        pending["search_provider"] = normalized
+                    else:
+                        print(
+                            "Unknown search provider; value was not changed."
+                            if language != "de"
+                            else "Unbekannter Search Provider; Wert wurde nicht geaendert."
+                        )
             elif choice == "3":
                 value = input("Searx URL: ").strip()
                 pending["searx_url"] = value
@@ -2903,8 +2964,14 @@ class ChappieCLI:
                     value = input("Profil (custom/local-only/open-web/locked): ").strip().lower()
                 else:
                     value = input("Profile (custom/local-only/open-web/locked): ").strip().lower()
-                if value:
+                if value in _CLI_NETWORK_POLICY_PROFILES:
                     profile = value
+                elif value:
+                    print(
+                        "Unknown network policy profile; value was not changed."
+                        if language != "de"
+                        else "Unbekanntes Network-Policy-Profil; Wert wurde nicht geaendert."
+                    )
             elif choice == "2":
                 policy["allow_http"] = not allow_http
             elif choice == "3":
@@ -2972,8 +3039,14 @@ class ChappieCLI:
                 break
             if choice == "1":
                 value = input("Profile (docs/code/custom): ").strip().lower()
-                if value:
+                if value in _CLI_KB_PROFILES:
                     pending["llm_interface_kb_profile"] = value
+                elif value:
+                    print(
+                        "Unknown KB profile; value was not changed."
+                        if language != "de"
+                        else "Unbekanntes KB-Profil; Wert wurde nicht geaendert."
+                    )
             elif choice == "2":
                 value = input("Docs KB path: ").strip()
                 if value:
@@ -3005,7 +3078,7 @@ class ChappieCLI:
             parsed = float(value)
         except ValueError:
             return None
-        return parsed
+        return parsed if math.isfinite(parsed) else None
 
     @staticmethod
     def _format_list(value: object) -> str:
@@ -3056,7 +3129,14 @@ class ChappieCLI:
             on_print_boost=self._print_boost_summary,
             on_shutdown=self._request_shutdown,
         )
-        return session.run()
+        try:
+            return session.run()
+        except EOFError:
+            print("\nLLM front input closed.")
+            return "quit"
+        except KeyboardInterrupt:
+            print("\nLLM front interrupted.")
+            return "quit"
 
     def _run_mistral_assist(self) -> bool:
         config = self.core.config
@@ -3081,6 +3161,9 @@ class ChappieCLI:
             try:
                 prompt = input("mistral> ").strip()
             except EOFError:
+                break
+            except KeyboardInterrupt:
+                print("\nMistral submenu interrupted.")
                 break
             if not prompt:
                 continue
@@ -3134,7 +3217,11 @@ class ChappieCLI:
                 prompt = "Chappie wirklich beenden? [y/N]: "
             else:
                 prompt = "Really quit Chappie? [y/N]: "
-            answer = input(prompt).strip().lower()
+            try:
+                answer = input(prompt).strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                print("\nShutdown cancelled.")
+                return False
             if answer not in {"y", "yes"}:
                 return False
         self._run_shutdown_sequence()
@@ -3228,7 +3315,11 @@ class ChappieCLI:
             prompt = "Offenen Lauf fortsetzen? [y/N]: "
         else:
             prompt = "Resume pending run? [y/N]: "
-        answer = input(prompt).strip().lower()
+        try:
+            answer = input(prompt).strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print("\nResume prompt cancelled.")
+            return
         if answer in {"y", "yes"}:
             self._run_continue()
 

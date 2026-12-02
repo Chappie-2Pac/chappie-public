@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from scripts.refine_teaching_units import _refine_unit
+import pytest
+
+from scripts.refine_teaching_units import _refine_unit, parse_args
 
 
 class _FailingLLM:
@@ -57,3 +59,20 @@ def test_refiner_does_not_claim_quote_for_unrelated_original_output():
     assert fallback is True
     assert refined["refined_by"] == "original_output"
     assert refined["refinement_quote_ok"] is False
+
+
+def test_supported_refiner_providers_exclude_ollama(monkeypatch):
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "refine_teaching_units.py",
+            "--input",
+            "input.jsonl",
+            "--output",
+            "output.jsonl",
+            "--provider",
+            "ollama",
+        ],
+    )
+    with pytest.raises(SystemExit):
+        parse_args()

@@ -1,26 +1,42 @@
 import hashlib
 import json
 import sys
+from collections import Counter
 from uuid import NAMESPACE_URL, uuid5
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 
 from export_training_ready_units import main as export_main
-from export_training_ready_units import repair_export_record, route_record
+from export_training_ready_units import _source_coverage, repair_export_record, route_record
 import ingest_teaching_units_jsonl as ingest_units
-import teaching_unit_extractor
-from teaching_unit_extractor import _provenance_from_extracted_item, _source_key
+try:
+    import teaching_unit_extractor
+    from teaching_unit_extractor import _provenance_from_extracted_item, _source_key
+except ImportError:  # public release intentionally omits the Ollama legacy module
+    teaching_unit_extractor = None
+    _provenance_from_extracted_item = None
+    _source_key = None
 
 
-def test_export_routes_only_traceable_records_to_accepted():
+LEGACY_EXTRACTOR = pytest.mark.skipif(
+    teaching_unit_extractor is None,
+    reason="historical Ollama extractor is not shipped in the public release",
+)
+
+
+def test_export_routes_only_traceable_records_to_accepted(tmp_path):
+    source = tmp_path / "lesson.txt"
+    source.write_text("A useful source fact.", encoding="utf-8")
     accepted, accepted_flags = route_record(
         {
             "text": "A useful source fact.",
             "decision": "keep",
-            "source_path": "lesson.txt",
-            "source_file": "lesson.txt",
-            "source_sha256": "a" * 64,
+            "source_path": str(source),
+            "source_file": source.name,
+            "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
             "extraction_method": "text_local",
         }
     )
@@ -33,6 +49,45 @@ def test_export_routes_only_traceable_records_to_accepted():
     assert "review_missing_source_path" in review_flags
     assert rejected == "rejected"
     assert rejected_flags == ["rejected_empty_or_invalid_text"]
+
+
+def test_export_never_accepts_a_missing_source_path():
+    status, flags = route_record(
+        {
+            "text": "A source-backed statement.",
+            "decision": "keep",
+            "source_path": "/definitely/missing/lesson.txt",
+            "source_file": "lesson.txt",
+            "source_sha256": "a" * 64,
+            "extraction_method": "text_local",
+        }
+    )
+
+    assert status == "review"
+    assert "review_source_unavailable" in flags
+
+
+def test_source_coverage_distinguishes_ingested_but_unreviewed_sources(tmp_path):
+    source_root = tmp_path / "extracted_outputs"
+    source_root.mkdir()
+    (source_root / "reviewed.txt").write_text("reviewed", encoding="utf-8")
+    (source_root / "pending.txt").write_text("pending", encoding="utf-8")
+
+    report = _source_coverage(
+        source_root=source_root,
+        database_sources={"reviewed.txt": 2, "pending.txt": 1},
+        output_sources={
+            "reviewed.txt": Counter({"accepted": 1, "review": 1}),
+        },
+    )
+
+    assert report["inventory_sources"] == 2
+    assert report["ingested_sources"] == 2
+    assert report["export_reviewed_sources"] == 1
+    assert report["fully_processed"] is False
+    assert report["status_counts"]["accepted_and_review"] == 1
+    assert report["status_counts"]["ingested_without_review_decision"] == 1
+    assert report["unreviewed_source_examples"] == ["pending.txt"]
 
 
 def test_export_repairs_only_source_confirmed_artifacts(tmp_path):
@@ -120,6 +175,7 @@ def test_export_classifies_noisy_transcripts_separately(tmp_path):
     assert "review_unsubstantiated" not in flags
 
 
+@LEGACY_EXTRACTOR
 def test_teaching_unit_extractor_carries_extraction_provenance(tmp_path):
     source = tmp_path / "lesson.txt"
     source.write_text("A local source.", encoding="utf-8")
@@ -146,6 +202,7 @@ def test_teaching_unit_extractor_carries_extraction_provenance(tmp_path):
     assert provenance["source_locator"]["kind"] == "source_chunk"
 
 
+@LEGACY_EXTRACTOR
 def test_teaching_resume_key_distinguishes_legacy_chunks_without_indices():
     first = _source_key("lesson.md", None, text="first chunk")
     second = _source_key("lesson.md", None, text="second chunk")
@@ -172,6 +229,7 @@ def test_source_key_tolerates_malformed_chunk_indices():
     assert "legacy-source-a" not in first
 
 
+@LEGACY_EXTRACTOR
 def test_teaching_unit_extractor_main_writes_provenance(tmp_path, monkeypatch):
     source = tmp_path / "lesson.txt"
     source.write_text("source text " * 60, encoding="utf-8")
@@ -217,6 +275,7 @@ def test_teaching_unit_extractor_main_writes_provenance(tmp_path, monkeypatch):
     assert record["extraction_method"] == "text_local"
 
 
+@LEGACY_EXTRACTOR
 def test_teaching_unit_extractor_derives_provenance_from_chunk_directory(tmp_path, monkeypatch):
     source = tmp_path / "lesson.txt"
     source.write_text("source text " * 60, encoding="utf-8")

@@ -743,9 +743,10 @@ Auto-Load von persistiertem Memory (optional):
 - YAML-Config optional (benoetigt PyYAML).
 
 Ollama ist fuer Chappie 1.0 keine Voraussetzung und wird im Standardpfad
-nicht aufgerufen. Der historische Ollama-Extractor ist nur ein ausdruecklich
-angeforderter Vergleichslauf (`--pipeline-external-teach-extractor`) und
-bleibt wegen der externen Server-/Modellabhaengigkeit optional.
+nicht aufgerufen. Die historischen Ollama-Dateien bleiben im privaten
+Checkout nur als Archivspur und werden aus dem Public-Release ausgeschlossen.
+Sie sind kein unterstuetzter Provider und keine reproduzierbare Release-
+Voraussetzung; der Standardpfad verwendet den deterministischen Builder.
 
 ## Fehlerbehebung
 Diagnose:

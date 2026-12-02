@@ -118,13 +118,16 @@ def _iter_texts_from_jsonl(path: Path) -> Iterable[Section]:
                 continue
             source = payload.get("source") or payload.get("path") or payload.get("source_path") or "jsonl"
             source_path = str(payload.get("source_path") or payload.get("path") or source)
+            source_sha256 = str(payload.get("source_sha256") or "")
+            if not source_sha256:
+                source_sha256 = _source_sha256(source_path)
             yield Section(
                 title="Extracted Text",
                 body=text,
                 source=str(source),
                 source_path=source_path,
                 source_file=str(payload.get("source_file") or Path(source_path).name),
-                source_sha256=str(payload.get("source_sha256") or ""),
+                source_sha256=source_sha256,
                 extraction_method=str(payload.get("extraction_method") or "jsonl_input"),
             )
 

@@ -162,10 +162,11 @@ Optional laeuft die Pipeline gegen:
 `./custom-llm-lab/data_curator` (falls vorhanden). Alternativ via `--pipeline-curator-root`.
 Voraussetzung fuer den externen Curator: `duckdb` im venv. Die Teaching-Unit-
 Erzeugung bleibt auch im Full-Mode standardmaessig deterministisch und nutzt
-keinen versteckten Ollama-Aufruf. Ollama ist keine 1.0-Voraussetzung. Der
-historische Ollama-Extractor kann fuer einen expliziten Vergleichslauf mit
-`--pipeline-external-teach-extractor` aktiviert werden; dafuer muss das
-konfigurierte Ollama-Modell vorhanden sein.
+keinen versteckten Ollama-Aufruf. Ollama ist keine 1.0-Voraussetzung und kein
+unterstuetzter Provider. Die historischen Ollama-Extractor-Dateien bleiben
+nur im privaten Checkout als Archivspur und werden vom Public-Exporter
+ausgeschlossen. Der produktive Full-Mode verwendet den deterministischen
+Builder.
 Python 3.11 empfohlen (falls `datetime.UTC` verwendet wird).
 Sie erzeugt Outputs in `storage/pipelines/<run_id>/` und speichert
 Artefakte in `storage/artifacts/`.
@@ -224,6 +225,9 @@ Transkription:
 
 Teach-LLM Refinement:
 - `scripts/refine_teaching_units.py` verwendet standardmaessig strikte Quote-Validierung (mind. ein direkter Auszug aus `source_excerpt`).
+- `scripts/audit_teaching_units.py` prueft einen breiten Quellenbestand auf
+  emittierte/uebersprungene Quellen, Provenienz und strukturelle Qualitaet und
+  schreibt eine deterministische Stichprobe fuer die menschliche Abnahme.
 - Pipeline-Flags: `--pipeline-teach-llm-require-quote`, `--pipeline-teach-llm-quote-min-words`, `--pipeline-teach-llm-max-retries`.
 
 Scan-Filter + Inbox:

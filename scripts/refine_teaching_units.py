@@ -33,11 +33,6 @@ from interfaces.transformers_llm import TransformersLLM
 
 
 DEFAULT_LANGUAGES = ["de", "en"]
-OLLAMA_DEFAULT_URL = "http://localhost:11434"
-OLLAMA_DEFAULT_SYSTEM_PROMPT = """
-You are an expert AI engineering educator.
-Extract structured teaching units from the provided content and return only the bullet points requested by the instruction.
-"""
 OPENAI_DEFAULT_BASE_URL = "https://api.openai.com/v1"
 OPENAI_DEFAULT_SYSTEM_PROMPT = "You are a strict technical note taker."
 OPENAI_DEFAULT_API = "responses"
@@ -69,11 +64,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output", required=True, help="Output JSONL for refined units")
     parser.add_argument(
         "--provider",
-        choices=["llama_cpp", "transformers", "ollama", "openai"],
+        choices=["llama_cpp", "transformers", "openai"],
         help="LLM provider",
     )
     parser.add_argument("--model-path", help="GGUF model path for llama.cpp")
-    parser.add_argument("--model-id", help="Model id for transformers/Ollama/OpenAI")
+    parser.add_argument("--model-id", help="Model id for transformers/OpenAI")
     parser.add_argument(
         "--device",
         choices=["auto", "cpu", "cuda"],
@@ -126,16 +121,6 @@ def parse_args() -> argparse.Namespace:
         "--max-gpu-memory-gb",
         type=float,
         help="Max GPU memory in GB for transformers device_map auto",
-    )
-    parser.add_argument(
-        "--ollama-url",
-        default=OLLAMA_DEFAULT_URL,
-        help="Base URL for an Ollama HTTP server (default: http://localhost:11434)",
-    )
-    parser.add_argument(
-        "--ollama-system-prompt",
-        default=OLLAMA_DEFAULT_SYSTEM_PROMPT.strip(),
-        help="System prompt to send when using the Ollama provider",
     )
     parser.add_argument(
         "--openai-api-base",
@@ -313,38 +298,6 @@ def _maybe_boost_instruction(
 
 
 def _build_llm(args: argparse.Namespace):
-    class OllamaLLM:
-        def __init__(self, model_id: str, url: str, system_prompt: str) -> None:
-            self._model_id = model_id
-            self._url = url.rstrip("/")
-            self._system_prompt = system_prompt
-
-        def generate(
-            self,
-            prompt: str,
-            *,
-            thinking_mode: str,
-            max_thinking_tokens: int,
-            temperature: float,
-            stop: Optional[List[str]],
-        ) -> str:
-            payload: Dict[str, object] = {
-                "model": self._model_id,
-                "prompt": prompt,
-                "system": self._system_prompt,
-                "stream": False,
-            }
-            if temperature is not None:
-                payload["temperature"] = temperature
-            response = requests.post(
-                f"{self._url}/api/generate",
-                json=payload,
-                timeout=600,
-                allow_redirects=False,
-            )
-            response.raise_for_status()
-            return response.json().get("response", "") or ""
-
     class OpenAILLM:
         def __init__(
             self,
@@ -500,14 +453,6 @@ def _build_llm(args: argparse.Namespace):
             max_gpu_memory_gb=args.max_gpu_memory_gb,
             max_new_tokens=args.max_new_tokens,
             temperature=args.temperature,
-        )
-    if provider == "ollama":
-        if not args.model_id:
-            raise SystemExit("Missing --model-id for ollama.")
-        return OllamaLLM(
-            model_id=args.model_id,
-            url=args.ollama_url,
-            system_prompt=args.ollama_system_prompt,
         )
     if provider == "openai":
         if not args.model_id:
@@ -838,7 +783,7 @@ def main() -> None:
 
     settings = load_settings()
     provider = (args.provider or "").strip().lower()
-    if provider in {"ollama", "openai"}:
+    if provider == "openai":
         log_router = LogRouter.from_settings(settings)
         ensure_access_guard(
             settings=settings,
@@ -853,25 +798,15 @@ def main() -> None:
             security_logger=log_router.log_security,
             usage_callback=usage_callback,
         )
-        if provider == "ollama":
-            safe_url, reason = policy.check_url(
-                args.ollama_url,
-                context="refine_teaching_units_ollama",
-                action="network.request",
-            )
-            if not safe_url:
-                raise SystemExit(f"Ollama URL blocked by network policy: {reason}")
-            args.ollama_url = safe_url
-        else:
-            base_url = _resolve_openai_base_url(args)
-            safe_url, reason = policy.check_url(
-                base_url,
-                context="refine_teaching_units_openai",
-                action="network.request",
-            )
-            if not safe_url:
-                raise SystemExit(f"OpenAI base URL blocked by network policy: {reason}")
-            args.openai_api_base = safe_url
+        base_url = _resolve_openai_base_url(args)
+        safe_url, reason = policy.check_url(
+            base_url,
+            context="refine_teaching_units_openai",
+            action="network.request",
+        )
+        if not safe_url:
+            raise SystemExit(f"OpenAI base URL blocked by network policy: {reason}")
+        args.openai_api_base = safe_url
 
     llm = _build_llm(args)
     languages = _split_languages(args.languages)

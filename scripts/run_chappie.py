@@ -1253,8 +1253,9 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         "--pipeline-external-teach-extractor",
         action="store_true",
         help=(
-            "Use the historical custom-curator/Ollama teaching extractor "
-            "explicitly; default full-pipeline teaching is deterministic"
+            "Use the private, unsupported historical Ollama extractor only "
+            "when its archived files are supplied; default teaching is "
+            "deterministic and the archive is not shipped"
         ),
     )
     pipeline.add_argument(

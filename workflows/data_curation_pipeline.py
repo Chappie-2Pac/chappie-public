@@ -231,8 +231,9 @@ class PipelineSpec:
     training_allow_download: bool = False
     lite_mode: bool = False
     # The historical custom curator extractor talks to a hard-coded Ollama
-    # model.  It is an explicit experimental backend now; the normal full
-    # pipeline uses the deterministic builder unless this flag is enabled.
+    # model. It is a private, unsupported archive backend; the normal full
+    # pipeline uses the deterministic builder and the public release omits
+    # the archived extractor files.
     external_teach_extractor: bool = False
     manifest_enabled: bool = True
     manifest_hash_limit_bytes: int = 5 * 1024 * 1024
@@ -2447,7 +2448,7 @@ class DataCurationPipeline:
             and not self.spec.lite_mode
             and self.spec.external_teach_extractor
         ):
-            self.stats.setdefault("teach_backend", "external_ollama_extractor")
+            self.stats.setdefault("teach_backend", "legacy_ollama_archive")
             # Full curation must consume the result of the configured chunk /
             # dedup engines.  The historical extractor used hard-coded
             # extracted_text.jsonl and silently bypassed Rust deduplication.

@@ -24,6 +24,7 @@ except ImportError:  # package import from the repository root
 TRAILING_MARKER_RE = re.compile(r"(?:\.\.\.|…|\[(?:cut|truncated|abgeschnitten)\])\s*$", re.I)
 TOKEN_RE = re.compile(r"[\w][\w'-]{2,}", re.UNICODE)
 STOPWORDS = {"and", "the", "with", "from", "that", "this", "der", "die", "das", "und", "für", "ein", "eine"}
+SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
 def parse_args() -> argparse.Namespace:
@@ -102,21 +103,20 @@ def _required_fields(record: dict[str, Any], schema: str) -> list[str]:
     return []
 
 
-def _source_text(record: dict[str, Any], source_root: Path | None) -> tuple[str, str | None, str | None]:
-    for key in ("source_text", "source_content", "source_excerpt"):
-        inline = record.get(key)
-        if isinstance(inline, str) and inline.strip():
-            return inline, None, None
+def _resolve_source_file(record: dict[str, Any], source_root: Path | None) -> tuple[Path | None, str | None]:
     raw_path = record.get("source_path") or record.get("source")
     if isinstance(raw_path, dict):
         raw_path = raw_path.get("path") or raw_path.get("file")
     if not isinstance(raw_path, str) or not raw_path.strip():
-        return "", None, "missing_reference"
-    if source_root is None:
-        return "", raw_path, None
+        return None, "missing_reference"
     raw_candidate = Path(raw_path)
     candidates = [raw_candidate]
-    if not raw_candidate.is_absolute():
+    # Without an explicit source root, a relative path is metadata only.  Do
+    # not turn that portability case into a false missing-source failure; the
+    # caller can request actual source verification with --source-root.
+    if source_root is None and not raw_candidate.is_absolute():
+        return (raw_candidate, None) if raw_candidate.is_file() else (None, None)
+    if source_root is not None and not raw_candidate.is_absolute():
         candidates.insert(0, source_root / raw_candidate)
     # Older exports retain absolute paths from another machine while the
     # project keeps normalized extracted files under source_root.  Resolve by
@@ -126,18 +126,38 @@ def _source_text(record: dict[str, Any], source_root: Path | None) -> tuple[str,
     for raw_name in names:
         if not isinstance(raw_name, str) or not raw_name.strip():
             continue
-        base = source_root / raw_name
-        candidates.extend([base, base.with_suffix(".txt"), base.with_suffix(".md")])
+        if source_root is not None:
+            base = source_root / raw_name
+            candidates.extend([base, base.with_suffix(".txt"), base.with_suffix(".md")])
     seen: set[Path] = set()
     for candidate in candidates:
         if candidate in seen or not candidate.is_file():
             continue
         seen.add(candidate)
+        return candidate, None
+    return None, "missing_file"
+
+
+def _source_text(record: dict[str, Any], source_root: Path | None) -> tuple[str, str | None, str | None]:
+    resolved_path, source_error = _resolve_source_file(record, source_root)
+    for key in ("source_text", "source_content", "source_excerpt"):
+        inline = record.get(key)
+        if isinstance(inline, str) and inline.strip():
+            return (
+                inline,
+                str(resolved_path) if resolved_path else None,
+                None if source_error == "missing_reference" else source_error,
+            )
+    if resolved_path is not None:
         try:
-            return candidate.read_text(encoding="utf-8", errors="replace"), str(candidate), None
+            return (
+                resolved_path.read_text(encoding="utf-8", errors="replace"),
+                str(resolved_path),
+                None,
+            )
         except OSError:
-            continue
-    return "", str(raw_candidate), "missing_file"
+            return "", str(resolved_path), "missing_file"
+    return "", str(record.get("source_path") or record.get("source") or ""), source_error
 
 
 def _fidelity_review(
@@ -174,13 +194,46 @@ def _fidelity_review(
     )
     flags.extend(grounding_flags)
     expected_hash = record.get("source_sha256")
+    if expected_hash and (
+        not isinstance(expected_hash, str) or not SHA256_RE.fullmatch(expected_hash.strip())
+    ):
+        flags.append("review_source_hash_format")
     if expected_hash and resolved_path:
         try:
             actual_hash = hashlib.sha256(Path(resolved_path).read_bytes()).hexdigest()
-            if actual_hash != expected_hash:
+            if actual_hash.casefold() != str(expected_hash).casefold():
                 flags.append("review_source_hash")
         except OSError:
             pass
+    excerpt_hash = record.get("source_excerpt_sha256")
+    excerpt = record.get("source_excerpt")
+    if excerpt_hash and isinstance(excerpt, str):
+        excerpt_digest = hashlib.sha256(excerpt.strip().encode("utf-8")).hexdigest()
+        if not SHA256_RE.fullmatch(str(excerpt_hash).strip()) or excerpt_digest.casefold() != str(excerpt_hash).casefold():
+            flags.append("review_source_excerpt_hash")
+    source_file = record.get("source_file")
+    source_path = record.get("source_path")
+    if isinstance(source_file, str) and isinstance(source_path, str) and source_file and source_path:
+        if Path(source_path).name != source_file:
+            flags.append("review_source_file_path")
+    locator = record.get("source_locator")
+    if isinstance(locator, dict):
+        if "char_start" in locator or "char_end" in locator:
+            try:
+                start = int(locator.get("char_start"))
+                end = int(locator.get("char_end"))
+                if start < 0 or end <= start:
+                    flags.append("review_source_locator")
+            except (TypeError, ValueError):
+                flags.append("review_source_locator")
+    elif "char_start" in record or "char_end" in record:
+        try:
+            start = int(record.get("char_start"))
+            end = int(record.get("char_end"))
+            if start < 0 or end <= start:
+                flags.append("review_source_locator")
+        except (TypeError, ValueError):
+            flags.append("review_source_locator")
     return list(dict.fromkeys(flags))
 
 
@@ -195,6 +248,7 @@ def validate(
     ids: Counter[str] = Counter()
     groups: dict[tuple[str, str], list[int]] = defaultdict(list)
     group_totals: dict[tuple[str, str], int] = {}
+    group_total_values: dict[tuple[str, str], set[int]] = defaultdict(set)
     lengths: list[int] = []
     errors: list[dict[str, Any]] = []
     fidelity_reviews: list[dict[str, Any]] = []
@@ -217,8 +271,9 @@ def validate(
                 errors.append({"line": line_number, "kind": "record_not_object"})
                 continue
 
-            if record.get("id"):
-                ids[str(record["id"])] += 1
+            identity = record.get("unit_id") or record.get("id")
+            if identity:
+                ids[str(identity)] += 1
             schema = _schema_name(record)
             schema_counts[schema] += 1
             required_fields = _required_fields(record, schema)
@@ -241,10 +296,25 @@ def validate(
                 counts["declared_output_truncation"] += 1
             if schema == "instruction_input_output" and record.get("input_boundary_safe") is not True:
                 counts["missing_input_boundary_metadata"] += 1
-            if record.get("chunk_index") and record.get("chunk_total"):
-                group = (str(record.get("source", "")), str(record.get("section", "")))
-                groups[group].append(int(record["chunk_index"]))
-                group_totals[group] = max(group_totals.get(group, 0), int(record["chunk_total"]))
+            if record.get("chunk_index") is not None or record.get("chunk_total") is not None:
+                try:
+                    chunk_index = int(record.get("chunk_index"))
+                    chunk_total = int(record.get("chunk_total"))
+                    if chunk_index < 1 or chunk_total < 1 or chunk_index > chunk_total:
+                        raise ValueError
+                except (TypeError, ValueError):
+                    counts["invalid_chunk_metadata"] += 1
+                else:
+                    source_key = (
+                        record.get("source_id")
+                        or record.get("source_path")
+                        or record.get("source")
+                        or ""
+                    )
+                    group = (str(source_key), str(record.get("section", "")))
+                    groups[group].append(chunk_index)
+                    group_totals[group] = max(group_totals.get(group, 0), chunk_total)
+                    group_total_values[group].add(chunk_total)
             fidelity_flags = _fidelity_review(
                 record,
                 source_root,
@@ -254,18 +324,34 @@ def validate(
             if fidelity_flags:
                 for flag in fidelity_flags:
                     counts[flag] += 1
-                fidelity_reviews.append({"line": line_number, "id": record.get("id"), "flags": fidelity_flags})
+                fidelity_reviews.append(
+                    {
+                        "line": line_number,
+                        "id": record.get("unit_id") or record.get("id"),
+                        "flags": fidelity_flags,
+                    }
+                )
 
     duplicate_ids = sorted(key for key, count in ids.items() if count > 1)
     incomplete_groups = []
+    inconsistent_groups = []
     for (source, section), indices in groups.items():
         expected = set(range(1, group_totals.get((source, section), max(indices)) + 1))
         missing = sorted(expected - set(indices))
         if missing:
             incomplete_groups.append({"source": source, "section": section, "missing_indices": missing})
+        if len(group_total_values.get((source, section), set())) > 1:
+            inconsistent_groups.append(
+                {
+                    "source": source,
+                    "section": section,
+                    "declared_totals": sorted(group_total_values[(source, section)]),
+                }
+            )
 
     counts["duplicate_ids"] = len(duplicate_ids)
     counts["incomplete_chunk_groups"] = len(incomplete_groups)
+    counts["inconsistent_chunk_groups"] = len(inconsistent_groups)
     review_flags = {
         "trailing_cut_markers",
         "missing_required_fields",
@@ -277,8 +363,19 @@ def validate(
         "review_unsubstantiated",
         "review_output_grounding",
         "review_source_hash",
+        "review_source_hash_format",
+        "review_source_excerpt_hash",
+        "review_source_file_path",
+        "review_source_locator",
+        "invalid_chunk_metadata",
     }
-    needs_review = bool(errors or duplicate_ids or incomplete_groups or any(counts[key] for key in review_flags))
+    needs_review = bool(
+        errors
+        or duplicate_ids
+        or incomplete_groups
+        or inconsistent_groups
+        or any(counts[key] for key in review_flags)
+    )
     report = {
         "input": str(path),
         "counts": dict(counts),
@@ -290,6 +387,7 @@ def validate(
         },
         "duplicate_ids": duplicate_ids[:100],
         "incomplete_chunk_groups": incomplete_groups[:100],
+        "inconsistent_chunk_groups": inconsistent_groups[:100],
         "errors": errors[:100],
         "source_fidelity_reviews": fidelity_reviews[:100],
         "semantic_validation": {

@@ -20,6 +20,14 @@ from typing import Any, Iterable
 
 SCHEMA_VERSION = 1
 TOKEN_RE = re.compile(r"\s+", re.UNICODE)
+SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+MANUAL_REVIEW_RUBRIC = (
+    "source_faithfulness",
+    "specificity",
+    "completeness",
+    "no_invented_claims",
+    "duplicate_free",
+)
 PROVENANCE_FIELDS = (
     "unit_id",
     "source_id",
@@ -66,7 +74,7 @@ def _iter_jsonl(path: Path) -> Iterable[dict[str, Any]]:
 
 def _answer_text(unit: dict[str, Any]) -> str:
     parts: list[str] = []
-    for key in ("output", "core_idea", "why_it_matters", "key_points", "facts"):
+    for key in ("output", "core_idea", "why_it_matters", "key_points", "facts", "text"):
         value = unit.get(key)
         if isinstance(value, str):
             parts.append(value)
@@ -79,6 +87,8 @@ def _source_values(unit: dict[str, Any]) -> set[str]:
     values: set[str] = set()
     for key in ("source", "source_path", "source_file"):
         value = unit.get(key)
+        if isinstance(value, dict):
+            value = value.get("path") or value.get("file")
         if isinstance(value, str) and value.strip():
             raw = value.strip()
             values.add(_normalize(raw))
@@ -86,13 +96,77 @@ def _source_values(unit: dict[str, Any]) -> set[str]:
     return values
 
 
-def _source_matches(unit: dict[str, Any], expected: object) -> bool:
-    wanted = _normalize(expected)
-    if not wanted:
+def _document_source_values(document: dict[str, Any]) -> set[str]:
+    values: set[str] = set()
+    expected = document.get("source")
+    if isinstance(expected, dict):
+        expected_values = [expected.get("path"), expected.get("file")]
+    else:
+        expected_values = [expected]
+    expected_values.extend([document.get("source_path"), document.get("source_file")])
+    for value in expected_values:
+        if isinstance(value, str) and value.strip():
+            raw = value.strip()
+            values.add(_normalize(raw))
+            values.add(_normalize(Path(raw).name))
+    return values
+
+
+def _source_matches(unit: dict[str, Any], document: dict[str, Any]) -> bool:
+    expected_source_id = document.get("source_id")
+    if expected_source_id is not None and str(unit.get("source_id") or "") != str(expected_source_id):
         return False
-    candidates = _source_values(unit)
-    wanted_name = _normalize(Path(str(expected)).name)
-    return wanted in candidates or (wanted_name and wanted_name in candidates)
+    expected_hash = document.get("source_sha256")
+    if expected_hash is not None and str(unit.get("source_sha256") or "").casefold() != str(expected_hash).casefold():
+        return False
+    wanted_values = _document_source_values(document)
+    if not wanted_values:
+        return False
+    return bool(_source_values(unit) & wanted_values)
+
+
+def _document_match_score(unit: dict[str, Any], document: dict[str, Any]) -> int:
+    """Score explicit identity fields so duplicate basenames stay ambiguous."""
+
+    score = 0
+    if document.get("source_id") is not None and str(unit.get("source_id") or "") == str(document["source_id"]):
+        score += 100
+    if document.get("source_sha256") is not None and str(unit.get("source_sha256") or "").casefold() == str(document["source_sha256"]).casefold():
+        score += 90
+    unit_path = _normalize(unit.get("source_path"))
+    unit_source_value = unit.get("source")
+    if isinstance(unit_source_value, dict):
+        unit_source_value = unit_source_value.get("path") or unit_source_value.get("file")
+    unit_source = _normalize(unit_source_value)
+    expected_path = _normalize(document.get("source_path"))
+    expected_file = _normalize(document.get("source_file"))
+    expected_source = document.get("source")
+    if isinstance(expected_source, dict):
+        expected_source_path = _normalize(expected_source.get("path"))
+        expected_source_file = _normalize(expected_source.get("file"))
+    else:
+        expected_source_path = _normalize(expected_source)
+        expected_source_file = _normalize(Path(str(expected_source)).name) if expected_source else ""
+    if expected_path and unit_path == expected_path:
+        score += 80
+    if expected_file and _normalize(unit.get("source_file")) == expected_file:
+        score += 40
+    if expected_source_path and (unit_path == expected_source_path or unit_source == expected_source_path):
+        score += 30
+    if expected_source_file and _normalize(Path(str(unit.get("source_file") or "")).name) == expected_source_file:
+        score += 10
+    return score
+
+
+def _resolve_document_match(
+    unit: dict[str, Any], candidates: list[tuple[int, dict[str, Any]]]
+) -> int | None:
+    if len(candidates) == 1:
+        return candidates[0][0]
+    scored = [(index, _document_match_score(unit, document)) for index, document in candidates]
+    best_score = max(score for _index, score in scored)
+    best = [index for index, score in scored if score == best_score]
+    return best[0] if best_score > 0 and len(best) == 1 else None
 
 
 def _as_phrases(item: object) -> list[str]:
@@ -149,17 +223,112 @@ def _provenance_complete(unit: dict[str, Any]) -> bool:
     return all(isinstance(unit.get(field), str) and unit[field].strip() for field in PROVENANCE_FIELDS)
 
 
+def _provenance_issues(unit: dict[str, Any]) -> list[str]:
+    issues: list[str] = []
+    if not _provenance_complete(unit):
+        issues.append("missing_required_provenance")
+    source_hash = unit.get("source_sha256")
+    if source_hash and (not isinstance(source_hash, str) or not SHA256_RE.fullmatch(source_hash.strip())):
+        issues.append("invalid_source_sha256")
+    source_path = unit.get("source_path")
+    source_file = unit.get("source_file")
+    if isinstance(source_path, str) and isinstance(source_file, str) and source_path and source_file:
+        if Path(source_path).name != source_file:
+            issues.append("source_file_path_mismatch")
+    if source_hash and isinstance(source_hash, str) and SHA256_RE.fullmatch(source_hash.strip()) and isinstance(source_path, str):
+        local_path = Path(source_path)
+        if local_path.is_file():
+            actual_hash = hashlib.sha256(local_path.read_bytes()).hexdigest()
+            if actual_hash.casefold() != source_hash.casefold():
+                issues.append("source_hash_mismatch")
+    excerpt_hash = unit.get("source_excerpt_sha256")
+    excerpt = unit.get("source_excerpt") or unit.get("input")
+    if excerpt_hash and isinstance(excerpt, str):
+        excerpt_digest = hashlib.sha256(excerpt.strip().encode("utf-8")).hexdigest()
+        if not SHA256_RE.fullmatch(str(excerpt_hash).strip()):
+            issues.append("invalid_source_excerpt_sha256")
+        elif excerpt_digest.casefold() != str(excerpt_hash).casefold():
+            issues.append("source_excerpt_hash_mismatch")
+    locator = unit.get("source_locator")
+    if isinstance(locator, dict) and ("char_start" in locator or "char_end" in locator):
+        try:
+            start = int(locator.get("char_start"))
+            end = int(locator.get("char_end"))
+            if start < 0 or end <= start:
+                issues.append("invalid_source_locator")
+        except (TypeError, ValueError):
+            issues.append("invalid_source_locator")
+    return list(dict.fromkeys(issues))
+
+
 def _sample_units(units: list[dict[str, Any]], size: int) -> list[dict[str, Any]]:
-    ordered = sorted(units, key=lambda item: str(item.get("unit_id") or item.get("id") or item.get("_line")))
+    """Choose a deterministic, stratified sample instead of the first rows.
+
+    A lexicographically first sample is easy to reproduce but can hide whole
+    classes of failures when the input is grouped by source or status.  The
+    round-robin below first spreads the sample over quality/status strata and
+    then over source files; remaining slots are filled in stable order.
+    """
+
+    limit = max(0, size)
+    if not limit:
+        return []
+
+    def stable_id(item: dict[str, Any]) -> str:
+        return str(item.get("unit_id") or item.get("id") or item.get("_line"))
+
+    def source_name(item: dict[str, Any]) -> str:
+        source = item.get("source_file") or item.get("source_path") or item.get("source")
+        if isinstance(source, dict):
+            source = source.get("file") or source.get("path") or "unknown"
+        return str(source or "unknown")
+
+    def status_name(item: dict[str, Any]) -> str:
+        flags = item.get("quality_flags")
+        if isinstance(flags, list) and flags:
+            return str(flags[0])
+        return str(item.get("quality_status") or item.get("decision") or "unclassified")
+
+    ordered = sorted(units, key=lambda item: (status_name(item), source_name(item), stable_id(item)))
+    selected: list[dict[str, Any]] = []
+    used_statuses: set[str] = set()
+    used_sources: set[str] = set()
+    remaining = list(ordered)
+    # Prefer a new quality/status class and a new source file.  This keeps a
+    # small sample useful even when the input is grouped by source.
+    while remaining and len(selected) < limit:
+        ranked = sorted(
+            remaining,
+            key=lambda item: (
+                -(
+                    int(status_name(item) not in used_statuses) * 2
+                    + int(source_name(item) not in used_sources)
+                ),
+                status_name(item),
+                source_name(item),
+                stable_id(item),
+            ),
+        )
+        chosen = ranked[0]
+        selected.append(chosen)
+        remaining.remove(chosen)
+        used_statuses.add(status_name(chosen))
+        used_sources.add(source_name(chosen))
+
     sample: list[dict[str, Any]] = []
-    for unit in ordered[: max(0, size)]:
+    for unit in selected:
+        source = source_name(unit)
         sample.append(
             {
                 "unit_id": unit.get("unit_id") or unit.get("id") or f"line:{unit.get('_line')}",
-                "source": unit.get("source_file") or unit.get("source_path") or unit.get("source"),
+                "source": source,
                 "citation": unit.get("citation"),
-                "input": unit.get("input") or unit.get("source_excerpt") or "",
+                "input": unit.get("input") or unit.get("source_excerpt") or unit.get("text") or "",
                 "output": _answer_text(unit),
+                "sample_stratum": status_name(unit),
+                "quality_status": unit.get("quality_status"),
+                "quality_flags": unit.get("quality_flags") or [],
+                "review_rubric": list(MANUAL_REVIEW_RUBRIC),
                 "review_status": "pending_human_review",
             }
         )
@@ -187,25 +356,41 @@ def evaluate(units: list[dict[str, Any]], gold: dict[str, Any], *, manual_review
     max_duplicate_ratio = _float_threshold(thresholds, "max_duplicate_ratio", 0.0)
     max_forbidden_matches = int(thresholds.get("max_forbidden_matches", 0) or 0)
     require_provenance = bool(thresholds.get("require_provenance", True))
+    required_review_dimensions = tuple(
+        str(value).strip()
+        for value in (gold.get("manual_review_dimensions") or [])
+        if str(value).strip() in MANUAL_REVIEW_RUBRIC
+    )
 
     parse_errors = [unit for unit in units if unit.get("_parse_error")]
     valid_units = [unit for unit in units if not unit.get("_parse_error")]
     by_document: dict[str, list[dict[str, Any]]] = defaultdict(list)
     unlisted: list[dict[str, Any]] = []
+    ambiguous_matches: list[dict[str, Any]] = []
     for unit in valid_units:
-        matched = False
-        for index, document in enumerate(documents):
-            if isinstance(document, dict) and _source_matches(unit, document.get("source")):
-                by_document[str(index)].append(unit)
-                matched = True
-                break
-        if not matched:
+        candidates = [
+            (index, document)
+            for index, document in enumerate(documents)
+            if isinstance(document, dict) and _source_matches(unit, document)
+        ]
+        match_index = _resolve_document_match(unit, candidates)
+        if match_index is not None:
+            by_document[str(match_index)].append(unit)
+        else:
             unlisted.append(unit)
+            if candidates:
+                ambiguous_matches.append(
+                    {
+                        "unit_id": unit.get("unit_id") or unit.get("id") or unit.get("_line"),
+                        "candidate_documents": [index for index, _document in candidates],
+                    }
+                )
 
     document_reports: list[dict[str, Any]] = []
     statement_hits = statement_total = quote_hits = quote_total = 0
     forbidden_matches = 0
     provenance_complete = 0
+    provenance_issue_counts: Counter[str] = Counter()
     coverage_values: list[float] = []
     duplicate_units = 0
 
@@ -236,7 +421,14 @@ def evaluate(units: list[dict[str, Any]], gold: dict[str, Any], *, manual_review
             phrase for phrase in forbidden if _normalize(phrase) and _normalize(phrase) in normalized_answer
         ]
         forbidden_matches += len(forbidden_results)
-        provenance_missing = [unit.get("_line") for unit in doc_units if not _provenance_complete(unit)]
+        provenance_issues_by_line = {
+            str(unit.get("_line")): _provenance_issues(unit)
+            for unit in doc_units
+            if _provenance_issues(unit)
+        }
+        for issues in provenance_issues_by_line.values():
+            provenance_issue_counts.update(issues)
+        provenance_missing = list(provenance_issues_by_line)
         provenance_complete += len(doc_units) - len(provenance_missing)
         coverage = _chunk_coverage(doc_units)
         if coverage is not None:
@@ -262,6 +454,7 @@ def evaluate(units: list[dict[str, Any]], gold: dict[str, Any], *, manual_review
                 "min_chunk_coverage": min_chunk_coverage,
                 "duplicate_ratio": _duplicate_ratio(doc_units),
                 "provenance_missing_lines": provenance_missing,
+                "provenance_issues": provenance_issues_by_line,
                 "pass": (
                     len(doc_units) >= min_units
                     and all(item["matched"] for item in statement_results)
@@ -283,15 +476,39 @@ def evaluate(units: list[dict[str, Any]], gold: dict[str, Any], *, manual_review
     sample = _sample_units(valid_units, sample_size)
     reviewed = 0
     rejected = 0
+    dimension_failures = 0
     if isinstance(manual_review, dict):
         for item in sample:
             decision = manual_review.get(str(item["unit_id"]))
             if isinstance(decision, dict) and str(decision.get("decision") or "").lower() in {"accept", "reject"}:
                 normalized_decision = str(decision["decision"]).lower()
-                item["review_status"] = normalized_decision
+                dimensions = decision.get("dimensions")
+                missing_dimensions = [
+                    name
+                    for name in required_review_dimensions
+                    if not isinstance(dimensions, dict)
+                    or str(dimensions.get(name) or "").strip().lower() not in {"pass", "passed", "ok"}
+                ]
+                failed_dimensions = [
+                    name
+                    for name in required_review_dimensions
+                    if isinstance(dimensions, dict)
+                    and str(dimensions.get(name) or "").strip().lower() in {"fail", "failed", "reject", "rejected"}
+                ]
+                if missing_dimensions:
+                    item["review_status"] = "pending_dimensions"
+                elif failed_dimensions:
+                    item["review_status"] = "reject"
+                    dimension_failures += 1
+                    rejected += 1
+                else:
+                    item["review_status"] = normalized_decision
                 item["review_notes"] = str(decision.get("notes") or "")
-                reviewed += 1
-                rejected += int(normalized_decision == "reject")
+                item["review_dimensions"] = dimensions if isinstance(dimensions, dict) else {}
+                item["review_missing_dimensions"] = missing_dimensions
+                if not missing_dimensions:
+                    reviewed += 1
+                    rejected += int(normalized_decision == "reject")
 
     automated_pass = (
         not parse_errors
@@ -316,6 +533,7 @@ def evaluate(units: list[dict[str, Any]], gold: dict[str, Any], *, manual_review
         "input_records": len(units),
         "parse_errors": [{"line": unit.get("_line"), "error": unit.get("_parse_error")} for unit in parse_errors],
         "unlisted_units": len(unlisted),
+        "ambiguous_source_matches": ambiguous_matches[:100],
         "metrics": {
             "statement_recall": round(statement_recall, 6),
             "quote_recall": round(quote_recall, 6),
@@ -323,6 +541,7 @@ def evaluate(units: list[dict[str, Any]], gold: dict[str, Any], *, manual_review
             "forbidden_matches": forbidden_matches,
             "duplicate_ratio": round(duplicate_units / len(valid_units), 6) if valid_units else 0.0,
             "provenance_complete_ratio": round(provenance_ratio, 6),
+            "provenance_issue_counts": dict(sorted(provenance_issue_counts.items())),
         },
         "thresholds": {
             "min_statement_recall": min_statement_recall,
@@ -336,13 +555,17 @@ def evaluate(units: list[dict[str, Any]], gold: dict[str, Any], *, manual_review
         "manual_sample": sample,
         "manual_sample_reviewed": reviewed,
         "manual_sample_rejected": rejected,
+        "manual_review_dimension_failures": dimension_failures,
+        "manual_review_dimensions_required": list(required_review_dimensions),
         "manual_review_pass": bool(sample) and reviewed == len(sample) and rejected == 0
         if sample
         else True,
         "interpretation": (
             "Gold assertions and quotes are deterministic regression checks. "
             "They do not prove open-ended semantic entailment; the listed sample "
-            "requires human review before release."
+            "requires human review before release. The optional rubric covers "
+            "source faithfulness, specificity, completeness, invented claims, "
+            "and duplicates."
         ),
     }
 

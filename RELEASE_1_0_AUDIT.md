@@ -53,9 +53,11 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 
 - [x] Gold-Dokumente mit erwarteten Kernaussagen, Zitaten und Quellenpfaden.
 - [ ] Jede historische Quelle vollstaendig verarbeitet oder mit begruendeter
-      Segmentliste als nicht verarbeitet markiert. Der Bestandsaudit hat noch
-      Review-Einheiten; das ist eine verbleibende Daten-/Human-Review-Grenze,
-      kein verschwiegenes Erfolgsclaim.
+      Segmentliste als nicht verarbeitet markiert. Der breite lokale Builder-
+      Audit verarbeitet 2.598/2.627 Quellen und markiert 29 kurze Dateien
+      explizit als `below_min_chars`; der Curator-Export weist zudem 1.879
+      ingestierte Quellen ohne Review-Entscheidung aus. Das ist eine
+      verbleibende Daten-/Human-Review-Grenze, kein verschwiegenes Erfolgsclaim.
 - [x] Jede neu erzeugte Unit hat stabile Source-ID, Datei, Abschnitt/Offset,
       Hash und Transformationsherkunft.
 - [x] Zitate/Auszuege bleiben wortgetreu; Abweichungen werden markiert.
@@ -96,9 +98,17 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
   Coverage und manueller Review auf `pass`. Das ist ein belastbarer Goldstandard
   für die Fixture, aber kein Beweis, dass alle historischen Quellen semantisch
   perfekt sind; der breite Bestandsaudit hatte weiterhin Review-Einheiten.
-- Ollama ist kein Standard- oder Release-Voraussetzung; der alte Pfad bleibt
-  nur als explizites Experiment erhalten. Das lokale 3B-Modell und
-  llama.cpp sind getrennte, geprüfte optionale Pfade.
+- Ollama ist kein Standard-, Provider- oder Release-Bestandteil. Die alten
+  Extractor-Dateien bleiben nur als private Archivspur und werden vom Public-
+  Export ausgeschlossen. Der lokale 3B-Transformer-Pfad und llama.cpp sind
+  getrennte, geprüfte optionale Pfade.
+- Der breite deterministische Builder-Lauf erzeugte 2.800 provenance-vollständige
+  Units aus 2.598 Quellen. Das Quality-Gate akzeptierte 1.054 und routete
+  1.746 wegen Boundary/Noise/Duplikat-Signalen zur Review; der Audit-Bericht
+  markiert den Lauf deshalb weiterhin als `review`.
+- Der Curator-Export des historischen DB-Bestands ergab 66 akzeptierte,
+  1.959 Review- und 2 verworfene Records. Die 1.879 Quellen ohne explizite
+  Review-Entscheidung bleiben fail-closed außerhalb des Trainingssets.
 - Der aktuelle Arbeitsbaum enthaelt die bestehenden Nutzer-Aenderungen in
   `LEARN_BOOK.md` und `LEARN_NOTICES.md`; sie gehoeren nicht in automatische
   Release-Commits.

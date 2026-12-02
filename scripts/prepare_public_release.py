@@ -36,6 +36,19 @@ EXCLUDED_PATHS = {
     "plans/PUBLIC_RELEASE_1.0_PLAN.md",
 }
 
+# These files are retained in the private checkout only as historical
+# experiments.  They talk to an external Ollama service and are deliberately
+# not part of the supported or shipped Chappie 1.0 product path.
+LEGACY_OLLAMA_PATHS = {
+    "custom-llm-lab/data_curator/backup_classify_llm.py",
+    "custom-llm-lab/data_curator/llm_instruction_builder.py",
+    "custom-llm-lab/data_curator/teaching_unit_critic.py",
+    "custom-llm-lab/data_curator/teaching_unit_critic_llm_local.py",
+    "custom-llm-lab/data_curator/teaching_unit_extractor.py",
+    "custom-llm-lab/data_curator/validate_llm.py",
+    "custom-llm-lab/data_curator/tests/test_teaching_unit_extractor.py",
+}
+
 TEXT_SUFFIXES = {
     ".py",
     ".json",
@@ -117,6 +130,7 @@ def _is_excluded(path: str) -> bool:
         name == "AGENTS.md"
         or name.endswith(".AGENTS.md")
         or path in EXCLUDED_PATHS
+        or path in LEGACY_OLLAMA_PATHS
     )
 
 
@@ -216,6 +230,7 @@ def _write_manifests(
         "included_file_count": len(included),
         "excluded_file_count": len(excluded),
         "excluded_files": excluded,
+        "legacy_unsupported_files": sorted(set(excluded) & LEGACY_OLLAMA_PATHS),
         "sha256": dict(sorted(included.items())),
     }
     (output / "PUBLIC_RELEASE_MANIFEST.json").write_text(
@@ -230,6 +245,7 @@ def _write_manifests(
         f"- Source commit: `{source_commit}`",
         f"- Included source files: `{len(included)}`",
         f"- Excluded private/internal files: `{len(excluded)}`",
+        f"- Excluded legacy Ollama archive files: `{len(set(excluded) & LEGACY_OLLAMA_PATHS)}`",
         "- Runtime data, models, caches, credentials, and local state are not read from the working tree.",
         "",
         "The JSON manifest contains the complete SHA-256 inventory of the included source files; the generated manifests are not part of that inventory.",

@@ -388,9 +388,9 @@ python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
 - PDFs empty: ensure `pdftotext` is installed.
 - GPU idle: run `python scripts/diagnostics.py` and verify `nvidia-smi`.
 - Full pipeline teaching is deterministic by default. The historical
-  Ollama-based extractor is an explicit experiment via
-  `--pipeline-external-teach-extractor`; then the selected Ollama model must
-  be available.
+  Ollama-based extractor is retained only in the private checkout as an
+  unsupported archive; it is excluded from the public release and is not a
+  Chappie 1.0 prerequisite or supported provider.
 
 Performance preset:
 - `--pipeline-performance-preset auto` (auto switches large transcribe runs to per-file output).
@@ -402,6 +402,9 @@ Performance preset:
 Teach-LLM refinement:
 - Strict excerpt quotes are enforced by default (`--pipeline-teach-llm-require-quote`).
 - Control retries with `--pipeline-teach-llm-max-retries 2` and quote length with `--pipeline-teach-llm-quote-min-words 4`.
+
+Teaching-unit audit:
+- `python scripts/audit_teaching_units.py --units <units.jsonl> --source-root <sources> --report <audit.json>` reports source coverage, skip reasons, provenance, structural quality, and a deterministic human-review sample.
 
 Download cap:
 - `--pipeline-download-max-bytes 0` disables the per-file cap (unlimited).

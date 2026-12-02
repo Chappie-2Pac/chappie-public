@@ -7,6 +7,7 @@ import pytest
 from scripts.prepare_public_release import _rewrite_text
 from scripts.prepare_public_release import _write_file
 from scripts.prepare_public_release import build_release
+from scripts.prepare_public_release import LEGACY_OLLAMA_PATHS
 
 
 def test_release_rewrite_synchronizes_version_metadata() -> None:
@@ -55,3 +56,4 @@ def test_public_release_build_is_source_only_and_contains_release_contract(tmp_p
     assert all(".example" in Path(path).name for path in storage_files)
     assert all(not path.startswith(".venv/") for path in exported)
     assert "scripts/prepare_public_release.py" in exported
+    assert not (set(LEGACY_OLLAMA_PATHS) & exported)

@@ -1,0 +1,35 @@
+{
+  "multi-engine": {
+    "decision": "accept",
+    "notes": "The output is a specific restatement of the cited engine sentence.",
+    "dimensions": {
+      "source_faithfulness": "pass",
+      "specificity": "pass",
+      "completeness": "pass",
+      "no_invented_claims": "pass",
+      "duplicate_free": "pass"
+    }
+  },
+  "multi-pipeline": {
+    "decision": "accept",
+    "notes": "The export behavior is quoted and no additional claim is introduced.",
+    "dimensions": {
+      "source_faithfulness": "pass",
+      "specificity": "pass",
+      "completeness": "pass",
+      "no_invented_claims": "pass",
+      "duplicate_free": "pass"
+    }
+  },
+  "multi-security": {
+    "decision": "accept",
+    "notes": "The security statement is directly supported by the source excerpt.",
+    "dimensions": {
+      "source_faithfulness": "pass",
+      "specificity": "pass",
+      "completeness": "pass",
+      "no_invented_claims": "pass",
+      "duplicate_free": "pass"
+    }
+  }
+}

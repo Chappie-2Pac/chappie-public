@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""Audit teaching-unit/source coverage without modifying either input.
+
+This report is deliberately conservative.  It distinguishes source files
+that produced at least one unit from files that were skipped because they are
+empty, too large, unsupported, or simply produced no unit after section and
+minimum-length rules.  It also records structural/provenance metrics and a
+deterministic human-review sample; it never presents lexical checks as
+semantic truth.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+from typing import Any, Iterable
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.evaluate_teaching_units import _sample_units  # noqa: E402
+from scripts.validate_teaching_units import validate  # noqa: E402
+
+
+DEFAULT_EXTENSIONS = {".md", ".txt", ".rst", ".pdf"}
+DEFAULT_MAX_FILE_BYTES = 8 * 1024 * 1024
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--units", required=True, type=Path, help="Teaching-unit JSONL")
+    parser.add_argument("--source-root", required=True, type=Path, help="Source inventory root")
+    parser.add_argument("--report", required=True, type=Path, help="JSON report output")
+    parser.add_argument("--max-file-bytes", type=int, default=DEFAULT_MAX_FILE_BYTES)
+    parser.add_argument("--min-chars", type=int, default=120)
+    parser.add_argument("--sample-size", type=int, default=12)
+    parser.add_argument(
+        "--allow-ext",
+        action="append",
+        help="Additional source extension, repeatable (for example .py)",
+    )
+    return parser.parse_args(argv)
+
+
+def _extensions(args: argparse.Namespace) -> set[str]:
+    values = set(DEFAULT_EXTENSIONS)
+    for raw in args.allow_ext or []:
+        value = str(raw).strip().lower()
+        if value:
+            values.add(value if value.startswith(".") else f".{value}")
+    return values
+
+
+def _iter_units(path: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    units: list[dict[str, Any]] = []
+    errors: list[dict[str, Any]] = []
+    with path.open("r", encoding="utf-8", errors="replace") as handle:
+        for line_number, raw in enumerate(handle, start=1):
+            if not raw.strip():
+                continue
+            try:
+                value = json.loads(raw)
+            except json.JSONDecodeError as exc:
+                errors.append({"line": line_number, "error": str(exc)})
+                continue
+            if not isinstance(value, dict):
+                errors.append({"line": line_number, "error": "record_not_object"})
+                continue
+            value.setdefault("_line", line_number)
+            units.append(value)
+    return units, errors
+
+
+def _source_name(unit: dict[str, Any]) -> str | None:
+    value = unit.get("source_file")
+    if not value:
+        value = unit.get("source_path") or unit.get("source")
+    if isinstance(value, dict):
+        value = value.get("file") or value.get("path")
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return Path(value.strip()).name
+
+
+def _file_metadata(path: Path, source_root: Path) -> dict[str, Any]:
+    relative = path.relative_to(source_root).as_posix()
+    try:
+        payload = path.read_bytes()
+        size = len(payload)
+        digest = hashlib.sha256(payload).hexdigest()
+    except OSError as exc:
+        return {
+            "source": path.name,
+            "relative_path": relative,
+            "status": "unreadable",
+            "reason": str(exc),
+        }
+    return {
+        "source": path.name,
+        "relative_path": relative,
+        "bytes": size,
+        "sha256": digest,
+        "suffix": path.suffix.lower(),
+    }
+
+
+def audit(
+    units_path: Path,
+    source_root: Path,
+    *,
+    max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
+    min_chars: int = 120,
+    allowed_extensions: set[str] | None = None,
+    sample_size: int = 12,
+) -> dict[str, Any]:
+    units, parse_errors = _iter_units(units_path)
+    allowed = allowed_extensions or set(DEFAULT_EXTENSIONS)
+    source_root = source_root.expanduser().resolve()
+    inventory = sorted(
+        (path for path in source_root.rglob("*") if path.is_file()),
+        key=lambda path: path.relative_to(source_root).as_posix(),
+    ) if source_root.is_dir() else []
+    unit_counts: Counter[str] = Counter()
+    unit_statuses: dict[str, Counter[str]] = defaultdict(Counter)
+    for unit in units:
+        name = _source_name(unit)
+        if name:
+            unit_counts[name] += 1
+            status = str(unit.get("quality_status") or unit.get("decision") or "unclassified")
+            unit_statuses[name][status] += 1
+
+    source_records: list[dict[str, Any]] = []
+    status_counts: Counter[str] = Counter()
+    for path in inventory:
+        record = _file_metadata(path, source_root)
+        name = path.name
+        if name in unit_counts:
+            status = "represented"
+            reason = "at_least_one_unit_emitted"
+        elif path.suffix.lower() not in allowed:
+            status = "skipped"
+            reason = "unsupported_extension"
+        elif record.get("bytes", 0) > max_file_bytes:
+            status = "skipped"
+            reason = "file_too_large"
+        elif record.get("status") == "unreadable":
+            status = "skipped"
+            reason = "unreadable"
+        else:
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace").strip()
+            except OSError:
+                text = ""
+            status = "skipped"
+            if not text:
+                reason = "empty_source"
+            elif len(text) < min_chars:
+                reason = "below_min_chars"
+            else:
+                reason = "no_unit_emitted_after_section_rules"
+        record.update(
+            {
+                "status": status,
+                "reason": reason,
+                "unit_count": unit_counts.get(name, 0),
+                "unit_statuses": dict(sorted(unit_statuses.get(name, {}).items())),
+            }
+        )
+        status_counts[reason] += 1
+        source_records.append(record)
+
+    validation_report = validate(
+        units_path,
+        source_root=source_root,
+    )
+    provenance_fields = (
+        "unit_id",
+        "source_id",
+        "source_file",
+        "source_path",
+        "source_sha256",
+        "extraction_method",
+        "citation",
+    )
+    provenance_complete = sum(
+        all(isinstance(unit.get(field), str) and unit[field].strip() for field in provenance_fields)
+        for unit in units
+    )
+    quality_flags = Counter(
+        str(flag)
+        for unit in units
+        for flag in (unit.get("quality_flags") if isinstance(unit.get("quality_flags"), list) else [])
+    )
+    represented = sum(1 for item in source_records if item["status"] == "represented")
+    total_sources = len(source_records)
+    sample = _sample_units(units, sample_size)
+    return {
+        "schema_version": 1,
+        "input": str(units_path),
+        "source_root": source_root.name,
+        "source_inventory": {
+            "total_sources": total_sources,
+            "represented_sources": represented,
+            "coverage": round(represented / total_sources, 6) if total_sources else None,
+            "status_reasons": dict(sorted(status_counts.items())),
+            "sources": source_records,
+        },
+        "units": {
+            "records": len(units),
+            "parse_errors": parse_errors,
+            "provenance_complete": provenance_complete,
+            "provenance_complete_ratio": round(provenance_complete / len(units), 6) if units else 0.0,
+            "quality_status_counts": dict(Counter(str(unit.get("quality_status") or "unclassified") for unit in units)),
+            "quality_flag_counts": dict(sorted(quality_flags.items())),
+        },
+        "validation": validation_report,
+        "manual_review_sample": sample,
+        "interpretation": (
+            "Source coverage and structural/provenance metrics are deterministic. "
+            "The manual sample is pending human review; no metric here proves "
+            "open-ended semantic correctness."
+        ),
+        "status": "review" if (
+            parse_errors
+            or represented < total_sources
+            or validation_report.get("status") != "ok"
+            or (sample and any(item.get("review_status") == "pending_human_review" for item in sample))
+        ) else "ok",
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    report = audit(
+        args.units,
+        args.source_root,
+        max_file_bytes=args.max_file_bytes,
+        min_chars=args.min_chars,
+        allowed_extensions=_extensions(args),
+        sample_size=max(0, args.sample_size),
+    )
+    args.report.parent.mkdir(parents=True, exist_ok=True)
+    args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({
+        "status": report["status"],
+        "sources": report["source_inventory"]["total_sources"],
+        "represented_sources": report["source_inventory"]["represented_sources"],
+        "units": report["units"]["records"],
+    }, ensure_ascii=False))
+    return 0 if report["status"] == "ok" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

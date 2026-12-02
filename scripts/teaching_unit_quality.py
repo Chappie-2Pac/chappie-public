@@ -115,6 +115,32 @@ def output_text_for_record(record: dict[str, Any]) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+def quality_text_for_record(record: dict[str, Any]) -> str:
+    """Return the text whose quality is being gated.
+
+    Teaching units have two different text roles: ``input`` is the source
+    evidence and ``output`` is the generated answer.  A generic gate must not
+    silently use the source as the unit's quality text, otherwise duplicate,
+    length and language checks are performed on the wrong side of the pair.
+    Records without an instruction/input/output contract retain the historical
+    text-field fallback.
+    """
+
+    if not isinstance(record, dict):
+        return ""
+    output = output_text_for_record(record)
+    if output and any(
+        isinstance(record.get(key), str) and record[key].strip()
+        for key in ("input", "source_excerpt", "source_text", "source_content")
+    ):
+        return output
+    for key in ("text", "input", "output", "content", "instruction"):
+        value = record.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
 def lexical_support(
     record: dict[str, Any],
     *,
