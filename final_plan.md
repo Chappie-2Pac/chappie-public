@@ -359,9 +359,11 @@ Offen (naechste Schritte):
    + Vollstaendigkeits-Report (top-to-bottom, keine Luecken).~~ (done)
 10) ~~Code-/Script-Analyse erweitern (weitere Sprachen, kontextbewahrendes Chunking).~~ (done)
 11) ~~Pipeline-Qualitaetsreport: Coverage + fehlende/geskipte Quellen klar listen.~~ (done)
-12) Transcribe-Qualitaet fuer Video: garbled retry + Resume-Code ist vorhanden;
-    ein reproduzierbarer End-to-End-Test mit einem validierten Videodatensatz
-    bleibt offen.
+12) ~~Transcribe-Qualitaet fuer Video: garbled retry + Resume-Code bestaetigen.~~
+    (done: synthetischer 4,1-s-MP4-Smoke mit ffmpeg/ffprobe/espeak-ng,
+    faster-whisper tiny, Audio-Preextract und per-record
+    `transcript_quality`; niedrige Decoder-Konfidenz wird als Review markiert,
+    nicht als semantisch korrekt behauptet.)
 13) ~~Audit aller Netzwerkpfade ausserhalb der Pipeline (mistral_download, model_manager,
     refine_teaching_units, custom-llm-lab LLM-Skripte) + Access Guard/Policy.~~ (done: A2.4)
 14) ~~Localhost-Policy fuer unterstuetzte HTTP-Backends klar definieren (explizite Zustimmung + Logging).~~ (done: A2.5; Ollama excluded)

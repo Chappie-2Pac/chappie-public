@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import fnmatch
+import math
 import os
 import inspect
 import json
@@ -13,6 +14,7 @@ import uuid
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
+from collections import Counter
 from typing import Callable, Iterable, Dict, List, Optional, Sequence, Tuple
 
 from chappie_core.transcribe_utils import (
@@ -36,6 +38,11 @@ class FastTranscriberConfig:
     batch_size: int
     vad_filter: bool
     chunk_length: float
+
+
+LOW_AVG_LOGPROB = -1.0
+HIGH_COMPRESSION_RATIO = 2.4
+HIGH_NO_SPEECH_PROBABILITY = 0.8
 
 
 class FastTranscriber:
@@ -69,7 +76,7 @@ class FastTranscriber:
         media_path: Path,
         *,
         language: Optional[str] = None,
-    ) -> Tuple[str, List[Dict[str, object]]]:
+    ) -> Tuple[str, List[Dict[str, object]], Optional[str]]:
         kwargs = {
             "beam_size": self._config.beam_size,
             "temperature": self._config.temperature,
@@ -384,7 +391,45 @@ def _serialize_record(
         "segments": segments,
         "duration_seconds": duration,
         "text": text,
+        "transcript_quality": _transcript_quality(segments),
     }
+
+
+def _numeric_segment_values(segments: Sequence[Dict[str, object]], key: str) -> List[float]:
+    values: List[float] = []
+    for segment in segments:
+        value = segment.get(key)
+        if isinstance(value, (int, float)) and math.isfinite(float(value)):
+            values.append(float(value))
+    return values
+
+
+def _transcript_quality(segments: Sequence[Dict[str, object]]) -> Dict[str, object]:
+    """Return observable decoder signals without pretending they prove semantics."""
+
+    logprobs = _numeric_segment_values(segments, "avg_logprob")
+    compression = _numeric_segment_values(segments, "compression_ratio")
+    no_speech = _numeric_segment_values(segments, "no_speech_prob")
+    flags: List[str] = []
+    if logprobs and sum(logprobs) / len(logprobs) < LOW_AVG_LOGPROB:
+        flags.append("low_avg_logprob")
+    if compression and max(compression) > HIGH_COMPRESSION_RATIO:
+        flags.append("high_compression_ratio")
+    if no_speech and max(no_speech) > HIGH_NO_SPEECH_PROBABILITY:
+        flags.append("high_no_speech_probability")
+    if not (logprobs or compression or no_speech):
+        status = "unknown"
+    else:
+        status = "review" if flags else "ok"
+    quality: Dict[str, object] = {"status": status, "flags": flags}
+    if logprobs:
+        quality["avg_logprob"] = round(sum(logprobs) / len(logprobs), 6)
+        quality["min_avg_logprob"] = round(min(logprobs), 6)
+    if compression:
+        quality["max_compression_ratio"] = round(max(compression), 6)
+    if no_speech:
+        quality["max_no_speech_probability"] = round(max(no_speech), 6)
+    return quality
 
 
 def _sanitize_filename(value: str) -> str:
@@ -531,6 +576,8 @@ def transcribe_candidates(
     hwaccel_available = False
     ffprobe_available = False
     preextract_cache_dir: Optional[Path] = None
+    transcript_quality_flag_counts: Counter[str] = Counter()
+    transcript_quality_flagged = 0
     candidate_list = list(candidates)
     common_root: Optional[Path] = None
     if candidate_list:
@@ -707,6 +754,11 @@ def transcribe_candidates(
                     garbled_skipped += 1
                     _append_denylist(path, denylist_path, "garbled transcript")
                     continue
+                transcript_quality = _transcript_quality(segments)
+                quality_flags = transcript_quality.get("flags")
+                if isinstance(quality_flags, list) and quality_flags:
+                    transcript_quality_flagged += 1
+                    transcript_quality_flag_counts.update(str(flag) for flag in quality_flags)
                 total_seconds += duration + fallback_extra
                 record = _serialize_record(
                     path,
@@ -796,4 +848,10 @@ def transcribe_candidates(
             stats["preextract"]["keep"] = True
         if preextract_cache_dir:
             stats["preextract"]["dir"] = str(preextract_cache_dir)
+    if transcript_quality_flagged:
+        stats["transcript_quality"] = {
+            "flagged_records": transcript_quality_flagged,
+            "flag_counts": dict(sorted(transcript_quality_flag_counts.items())),
+            "policy": "flag for review; decoder signals do not prove semantic correctness",
+        }
     return stats
