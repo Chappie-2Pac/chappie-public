@@ -34,6 +34,10 @@ EXCLUDED_PATHS = {
     "help/LEARN_BOOK.md",
     "help/MISTRAL_COPILOT_DRAFT.md",
     "plans/PUBLIC_RELEASE_1.0_PLAN.md",
+    # These are generated for each export and must never be hashed as source
+    # files if an older staging manifest was accidentally committed.
+    "PUBLIC_RELEASE_MANIFEST.json",
+    "PUBLIC_RELEASE_MANIFEST.md",
 }
 
 # These files are retained in the private checkout only as historical
@@ -102,6 +106,23 @@ def _git(*args: str) -> str:
         text=True,
     )
     return result.stdout.strip()
+
+
+def _resolve_commit(source_ref: str) -> str:
+    """Resolve any Git revision (including ``^{tree}``) to its commit SHA."""
+
+    try:
+        return _git("rev-parse", f"{source_ref}^{{commit}}")
+    except subprocess.CalledProcessError:
+        tree_suffix = "^{tree}"
+        if not source_ref.endswith(tree_suffix):
+            raise
+        base_ref = source_ref[: -len(tree_suffix)]
+        if not base_ref:
+            raise RuntimeError(
+                f"A bare tree reference cannot identify a unique source commit: {source_ref}"
+            )
+        return _git("rev-parse", f"{base_ref}^{{commit}}")
 
 
 def _archive_members(source_ref: str) -> Iterable[Tuple[str, bytes, int]]:
@@ -261,11 +282,11 @@ def _write_manifests(
 def build_release(output: Path, source_ref: str, version: str) -> Dict[str, object]:
     if output.exists():
         raise FileExistsError(f"output already exists: {output}")
-    source_commit = _git("rev-parse", source_ref)
+    source_commit = _resolve_commit(source_ref)
     included: Dict[str, str] = {}
     excluded: List[str] = []
     output.mkdir(parents=True)
-    for path, payload, mode in _archive_members(source_ref):
+    for path, payload, mode in _archive_members(source_commit):
         if _is_excluded(path):
             excluded.append(path)
             continue
@@ -294,8 +315,8 @@ def build_release(output: Path, source_ref: str, version: str) -> Dict[str, obje
 def main() -> int:
     args = _parse_args()
     if args.dry_run:
-        source_commit = _git("rev-parse", args.source_ref)
-        paths = [path for path, _payload, _mode in _archive_members(args.source_ref)]
+        source_commit = _resolve_commit(args.source_ref)
+        paths = [path for path, _payload, _mode in _archive_members(source_commit)]
         excluded = sorted(path for path in paths if _is_excluded(path))
         included = [path for path in paths if path not in excluded]
         print(json.dumps({

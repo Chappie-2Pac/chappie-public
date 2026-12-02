@@ -141,6 +141,39 @@ def test_pipeline_spec_defaults_are_rust():
     assert spec.dedup_engine == "rust"
 
 
+def test_pipeline_keeps_rust_chunking_without_tokenizer(tmp_path, monkeypatch):
+    engine = tmp_path / "chappie_chunk_engine"
+    engine.write_bytes(b"placeholder")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    extracted = workspace / "extracted_text.jsonl"
+    extracted.write_text('{"text":"rust fallback"}\n', encoding="utf-8")
+    spec = PipelineSpec(
+        task="rust-without-tokenizer",
+        workspace_root=workspace,
+        curator_root=Path("custom-llm-lab/data_curator"),
+        chunk_engine="rust",
+        chunk_engine_bin=engine,
+        chunk_tokenizer_json=None,
+    )
+    pipeline = data_curation_pipeline.DataCurationPipeline(spec)
+    pipeline.workspace.mkdir(parents=True, exist_ok=True)
+    extracted = pipeline.workspace / "extracted_text.jsonl"
+    extracted.write_text('{"text":"rust fallback"}\n', encoding="utf-8")
+    pipeline.outputs["extracted_text"] = str(extracted)
+    captured = {}
+    monkeypatch.setattr(
+        pipeline,
+        "_run_script",
+        lambda script, **kwargs: captured.update(script=script, **kwargs),
+    )
+
+    pipeline.step_chunk()
+
+    assert captured["extra_args"][captured["extra_args"].index("--engine") + 1] == "rust"
+    assert "chunk_engine_fallback" not in pipeline.stats
+
+
 def test_pipeline_resolves_relative_curator_root(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     spec = PipelineSpec(
@@ -198,6 +231,22 @@ def test_missing_rust_binary_builds_offline(monkeypatch, tmp_path):
 
     assert result is None
     assert calls[0][0] == ["/usr/bin/cargo", "build", "--release", "--locked", "--offline"]
+
+
+def test_rust_binary_resolution_honors_cargo_target_dir(monkeypatch, tmp_path):
+    target = tmp_path / "cargo-target" / "release"
+    target.mkdir(parents=True)
+    binary = target / "chunk-engine"
+    binary.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    binary.chmod(0o755)
+    monkeypatch.setenv("CARGO_TARGET_DIR", str(target.parent))
+
+    pipeline = object.__new__(data_curation_pipeline.DataCurationPipeline)
+    assert pipeline._ensure_rust_binary(
+        name="chunk",
+        crate_dir=tmp_path / "crate",
+        binary_name="chunk-engine",
+    ) == binary
 
 
 def test_find_cargo_uses_configured_cargo_home_when_path_is_missing(monkeypatch, tmp_path):

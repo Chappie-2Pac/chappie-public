@@ -20,6 +20,17 @@ RUST_CRATES = (
     ROOT / "rust_tools" / "chappie_chunk_engine",
     ROOT / "rust_tools" / "chappie_dedup_engine",
 )
+MIN_RUST_VERSION = (1, 75, 0)
+_BOOTSTRAP_OPTIONS = {
+    "--venv",
+    "--skip-system",
+    "--skip-pip",
+    "--skip-update",
+    "--no-sudo",
+    "--pip-args",
+    "--pip-extra",
+    "--skip-rust",
+}
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -31,9 +42,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         if token == "--pip-args" and index + 1 < len(raw_argv):
             # argparse treats a value beginning with ``--`` as another option.
             # Normalize the documented quoted form before parsing it.
-            normalized_argv.append(f"--pip-args={raw_argv[index + 1]}")
-            index += 2
-            continue
+            value = raw_argv[index + 1]
+            option_name = value.split("=", 1)[0]
+            if not (value.startswith("--") and option_name in _BOOTSTRAP_OPTIONS):
+                normalized_argv.append(f"--pip-args={value}")
+                index += 2
+                continue
         normalized_argv.append(token)
         index += 1
 
@@ -79,7 +93,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Do not fetch/build the default Rust chunk and dedup engines",
     )
-    return parser.parse_args(normalized_argv)
+    args = parser.parse_args(normalized_argv)
+    try:
+        shlex.split(args.pip_args)
+    except ValueError as exc:
+        parser.error(f"--pip-args has invalid shell quoting: {exc}")
+    return args
 
 
 def _run(cmd: list[str], *, cwd: Path) -> int:
@@ -106,6 +125,42 @@ def _resolve_tool(name: str, venv_path: Path) -> str | None:
     return None
 
 
+def _tool_version(path: str) -> tuple[int, int, int] | None:
+    result = subprocess.run(
+        [path, "--version"],
+        cwd=str(ROOT),
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    text = (result.stdout or "") + "\n" + (result.stderr or "")
+    match = re.search(r"\b(\d+)\.(\d+)(?:\.(\d+))?\b", text)
+    if result.returncode != 0 or not match:
+        return None
+    return int(match.group(1)), int(match.group(2)), int(match.group(3) or 0)
+
+
+def _check_rust_toolchain(cargo: str, rustc: str) -> bool:
+    versions = {
+        "cargo": _tool_version(cargo),
+        "rustc": _tool_version(rustc),
+    }
+    for name, version in versions.items():
+        if version is None:
+            sys.stderr.write(f"Could not determine {name} version: {name}\n")
+            return False
+        if version < MIN_RUST_VERSION:
+            required = ".".join(str(part) for part in MIN_RUST_VERSION)
+            found = ".".join(str(part) for part in version)
+            sys.stderr.write(
+                f"{name} {found} is too old for the locked Rust engines; "
+                f"Rust/Cargo >= {required} is required. Install a newer stable "
+                "toolchain (rustup is supported) or use --skip-rust explicitly.\n"
+            )
+            return False
+    return True
+
+
 def _prepare_rust_tools(venv_path: Path) -> int:
     cargo = _resolve_tool("cargo", venv_path)
     rustc = _resolve_tool("rustc", venv_path)
@@ -115,6 +170,8 @@ def _prepare_rust_tools(venv_path: Path) -> int:
             "installer normally provides them; use --skip-rust only when the "
             "Python engines are intentionally selected.\n"
         )
+        return 1
+    if not _check_rust_toolchain(cargo, rustc):
         return 1
     for crate in RUST_CRATES:
         if not (crate / "Cargo.toml").is_file():
@@ -297,11 +354,14 @@ def main() -> int:
         print(f"Pip installation skipped; virtual environment ready: {venv_path}")
         return 0
 
-    rc = _run([str(venv_python), "-m", "pip", "install", "--upgrade", "pip"], cwd=ROOT)
+    pip_args = shlex.split(args.pip_args) if args.pip_args else []
+    rc = _run(
+        [str(venv_python), "-m", "pip", "install", "--upgrade", "pip"] + pip_args,
+        cwd=ROOT,
+    )
     if rc != 0:
         return rc
 
-    pip_args = shlex.split(args.pip_args) if args.pip_args else []
     rc = _run(
         [str(venv_python), "-m", "pip", "install", "-r", str(ROOT / "requirements.txt")]
         + pip_args,
@@ -313,7 +373,7 @@ def main() -> int:
     extras = ",".join(dict.fromkeys(args.pip_extra or []))
     if extras:
         rc = _run(
-            [str(venv_python), "-m", "pip", "install", f"{ROOT}[{extras}]"],
+            [str(venv_python), "-m", "pip", "install", f"{ROOT}[{extras}]"] + pip_args,
             cwd=ROOT,
         )
     return rc

@@ -21,6 +21,16 @@ def _load_chunk_module():
     return module
 
 
+def _load_dedup_module():
+    script = ROOT / "custom-llm-lab" / "data_curator" / "deduplicate_chunks.py"
+    spec = importlib.util.spec_from_file_location("chappie_deduplicate_chunks", script)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 def test_python_fallback_forces_local_tokenizer(monkeypatch, tmp_path: Path) -> None:
     module = _load_chunk_module()
     input_path = tmp_path / "input.jsonl"
@@ -56,6 +66,32 @@ def test_python_fallback_forces_local_tokenizer(monkeypatch, tmp_path: Path) -> 
     assert calls[0][1]["local_files_only"] is True
 
 
+def test_explicit_rust_engine_does_not_silently_switch_to_python(
+    monkeypatch, tmp_path: Path
+) -> None:
+    module = _load_chunk_module()
+    input_path = tmp_path / "input.jsonl"
+    input_path.write_text('{"text": "rust engine test"}\n', encoding="utf-8")
+    output_path = tmp_path / "output.jsonl"
+    monkeypatch.setattr(module, "_resolve_rust_chunk_bin", lambda _explicit: None)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            str(SCRIPT),
+            "--engine",
+            "rust",
+            "--input",
+            str(input_path),
+            "--output",
+            str(output_path),
+        ],
+    )
+
+    with pytest.raises(RuntimeError, match="pass --engine python explicitly"):
+        module.main()
+
+
 def test_chunk_payload_keeps_provenance_and_nested_chunk_indices() -> None:
     module = _load_chunk_module()
     payload = module._chunk_payload(
@@ -80,3 +116,29 @@ def test_chunk_payload_keeps_provenance_and_nested_chunk_indices() -> None:
     assert payload["source_chunk_total"] == 4
     assert payload["chunk_index"] == 3
     assert payload["chunk_total"] == 7
+
+
+def test_explicit_rust_dedup_does_not_silently_switch_to_python(
+    monkeypatch, tmp_path: Path
+) -> None:
+    module = _load_dedup_module()
+    input_path = tmp_path / "input.jsonl"
+    input_path.write_text('{"text": "dedup engine test"}\n', encoding="utf-8")
+    output_path = tmp_path / "output.jsonl"
+    monkeypatch.setattr(module, "_resolve_rust_dedup_bin", lambda _explicit: None)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            str(module.__file__),
+            "--engine",
+            "rust",
+            "--input",
+            str(input_path),
+            "--output",
+            str(output_path),
+        ],
+    )
+
+    with pytest.raises(RuntimeError, match="pass --engine python explicitly"):
+        module.main()

@@ -15,6 +15,11 @@ cargo fetch --locked
 cargo build --release --locked --offline
 ```
 
+The locked engines require Rust/Cargo 1.75 or newer. The lockfiles use the
+Cargo v3 format so the toolchain shipped by supported Ubuntu 22.04 updates can
+read them. `scripts/bootstrap_chappie.py` checks this minimum before building;
+`--skip-rust` is the explicit escape hatch for a Python-only test environment.
+
 Use in pipeline:
 ```
 python scripts/run_chappie.py --mode llm-pipeline \

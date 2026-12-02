@@ -84,8 +84,13 @@ def _resolve_rust_chunk_bin(explicit: str) -> Optional[Path]:
     if env_path:
         return Path(env_path).expanduser()
     root = Path(__file__).resolve().parents[2]
-    candidate = root / "rust_tools" / "chappie_chunk_engine" / "target" / "release" / "chappie_chunk_engine"
-    if candidate.exists():
+    target_root = Path(os.environ.get("CARGO_TARGET_DIR", "").strip()).expanduser()
+    if not target_root:
+        target_root = root / "rust_tools" / "chappie_chunk_engine" / "target"
+    elif not target_root.is_absolute():
+        target_root = (root / "rust_tools" / "chappie_chunk_engine" / target_root).resolve()
+    candidate = target_root / "release" / "chappie_chunk_engine"
+    if candidate.is_file() and os.access(candidate, os.X_OK):
         return candidate
     return None
 
@@ -357,8 +362,12 @@ def main():
 
     if args.engine == "rust":
         bin_path = _resolve_rust_chunk_bin(args.engine_bin)
-        if not bin_path or not bin_path.exists():
-            print("Rust chunk engine requested but binary not found; falling back to python.")
+        if not bin_path or not bin_path.is_file() or not os.access(bin_path, os.X_OK):
+            raise RuntimeError(
+                "Rust chunk engine requested but binary not found. Build the default "
+                "engine with scripts/bootstrap_chappie.py or pass --engine python "
+                "explicitly."
+            )
         else:
             tokenizer_arg = TOKENIZER_NAME
             env_tokenizer = os.environ.get("CHAPPIE_TOKENIZER_JSON") or os.environ.get(

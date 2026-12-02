@@ -57,6 +57,7 @@ from chappie_core.transcribe_tuner import (
 )
 from chappie_core.transcribe_utils import faster_whisper_supports_batch_size
 from chappie_core.lineage import compute_lineage_id
+from chappie_core.tool_resolution import rust_engine_path
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -1232,8 +1233,8 @@ class DataCurationPipeline:
         crate_dir: Path,
         binary_name: str,
     ) -> Optional[Path]:
-        target = crate_dir / "target" / "release" / binary_name
-        if target.exists():
+        target = rust_engine_path(crate_dir, binary_name)
+        if target.is_file() and os.access(target, os.X_OK):
             return target
         cargo = self._find_cargo()
         if not cargo or not crate_dir.exists():
@@ -1252,7 +1253,7 @@ class DataCurationPipeline:
             )
         except Exception:
             return None
-        return target if target.exists() else None
+        return target if target.is_file() and os.access(target, os.X_OK) else None
 
     @staticmethod
     def _find_cargo() -> Optional[str]:
@@ -2356,16 +2357,12 @@ class DataCurationPipeline:
                 binary_name="chappie_chunk_engine",
             )
         if engine == "rust":
-            tokenizer_json = self.spec.chunk_tokenizer_json
-            if not tokenizer_json or not Path(tokenizer_json).exists():
-                self.stats.setdefault("chunk_engine_fallback", []).append("tokenizer_missing")
-                print(
-                    "[Pipeline] Rust chunk engine unavailable (tokenizer missing); "
-                    "using Python fallback. Set --pipeline-chunk-engine python to choose it explicitly.",
-                    file=sys.stderr,
-                )
-                engine = "python"
-            elif bin_path is None or not Path(bin_path).exists():
+            # The Rust engine has a deterministic whitespace fallback and is
+            # therefore still the correct default when no tokenizer.json is
+            # installed.  Only a missing executable justifies the recorded
+            # Python fallback; otherwise a fresh base install would silently
+            # require the optional Transformers dependency.
+            if bin_path is None or not Path(bin_path).exists():
                 self.stats.setdefault("chunk_engine_fallback", []).append("binary_missing")
                 print(
                     "[Pipeline] Rust chunk engine unavailable (binary missing); "

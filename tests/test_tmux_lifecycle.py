@@ -122,6 +122,11 @@ def test_requested_mode_accepts_separate_and_equals_forms() -> None:
     assert launcher._requested_mode(["--help"]) is None
 
 
+def test_help_is_allowed_without_a_tty() -> None:
+    assert launcher._requests_help(["--", "--help"]) is True
+    assert launcher._requests_help(["--mode", "overview"]) is False
+
+
 def test_non_tty_session_wait_returns_marked_child_code(tmp_path, monkeypatch) -> None:
     marker = tmp_path / "child.exit"
     marker.write_text("3\n", encoding="utf-8")
@@ -129,6 +134,27 @@ def test_non_tty_session_wait_returns_marked_child_code(tmp_path, monkeypatch) -
     monkeypatch.setattr(launcher.sys.stdout, "isatty", lambda: False)
 
     assert launcher._finish_new_session("qa-session", marker) == 3
+
+
+def test_non_tty_direct_runner_inherits_dispatcher_output(monkeypatch) -> None:
+    args = _launcher_args(chappie_args=["--", "--mode", "overview"])
+    captured = {}
+    monkeypatch.setattr(launcher, "ROOT", Path("/tmp/chappie-test-root"))
+    monkeypatch.setattr(
+        launcher,
+        "_build_chappie_cmd",
+        lambda _args: ["python3", "run_chappie.py"],
+    )
+
+    def fake_run(command, **kwargs):
+        captured.update(command=command, kwargs=kwargs)
+        return subprocess.CompletedProcess(command, 7)
+
+    monkeypatch.setattr(launcher.subprocess, "run", fake_run)
+
+    assert launcher._run_direct_noninteractive(args) == 7
+    assert captured["command"][-1] == "--non-interactive"
+    assert captured["kwargs"]["cwd"] == "/tmp/chappie-test-root"
 
 
 def test_llm_force_requires_tri_layout(monkeypatch) -> None:

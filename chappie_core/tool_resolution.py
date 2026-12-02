@@ -62,3 +62,27 @@ def resolve_tool(tool: str) -> Optional[str]:
 
 def tool_available(tool: str) -> bool:
     return resolve_tool(tool) is not None
+
+
+def rust_target_dir(crate_dir: Path) -> Path:
+    """Return the Cargo target directory for a crate.
+
+    Cargo accepts ``CARGO_TARGET_DIR`` as either an absolute path or a path
+    relative to the directory from which Cargo is invoked.  Keeping this
+    resolution in one place prevents bootstrap, pipeline, and diagnostics
+    from disagreeing about where a release binary was written.
+    """
+
+    configured = os.environ.get("CARGO_TARGET_DIR", "").strip()
+    if not configured:
+        return crate_dir / "target"
+    target = Path(configured).expanduser()
+    if target.is_absolute():
+        return target
+    return (crate_dir / target).resolve()
+
+
+def rust_engine_path(crate_dir: Path, binary_name: str) -> Path:
+    """Return the release binary path produced by Cargo for *crate_dir*."""
+
+    return rust_target_dir(crate_dir) / "release" / binary_name

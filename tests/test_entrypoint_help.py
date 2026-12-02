@@ -106,6 +106,16 @@ def test_bootstrap_parses_pip_args_that_start_with_dashes() -> None:
     assert args.pip_args == "--no-deps --no-cache-dir"
 
 
+def test_bootstrap_rejects_malformed_pip_args_before_running() -> None:
+    with pytest.raises(SystemExit):
+        bootstrap_chappie.parse_args(["--pip-args", '"unterminated'])
+
+
+def test_bootstrap_does_not_consume_following_bootstrap_option_as_pip_value() -> None:
+    with pytest.raises(SystemExit):
+        bootstrap_chappie.parse_args(["--pip-args", "--skip-rust"])
+
+
 def test_bootstrap_parses_optional_project_extras() -> None:
     args = bootstrap_chappie.parse_args(
         ["--skip-system", "--skip-rust", "--pip-extra", "llama"]
@@ -241,3 +251,33 @@ def test_diagnostics_json_returns_failure_for_core_error(monkeypatch, capsys) ->
 
     assert diagnostics.main(["--json"]) == 1
     assert "core unavailable" in capsys.readouterr().out
+
+
+def test_llama_capability_requires_adapter_cli(monkeypatch) -> None:
+    monkeypatch.setattr(
+        diagnostics,
+        "resolve_tool",
+        lambda name: "/opt/llama/main" if name == "main" else None,
+    )
+
+    assert diagnostics._resolve_llama_cli() == "/opt/llama/main"
+
+
+def test_diagnostics_fails_when_required_rust_engines_are_missing(capsys) -> None:
+    report = {
+        "core": {
+            "config_loaded": True,
+            "constraints_loaded": True,
+            "lifecycle_ready": True,
+            "core_initialized": True,
+            "self_description": True,
+        },
+        "gpu": {},
+        "missing": [],
+        "required_missing": ["rust_chunk_engine"],
+        "tesseract_languages": [],
+        "ocr_default_lang": "",
+    }
+
+    assert diagnostics.render_diagnostics(report) is False
+    assert "rust_chunk_engine" in capsys.readouterr().out

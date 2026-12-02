@@ -6,6 +6,7 @@ Chappie Diagnostics & Health Check
 import importlib
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -24,6 +25,7 @@ from chappie_core.lifecycle import LifecycleManager
 from chappie_core.system_probe import detect_gpu
 from chappie_core.settings_store import SETTINGS_PATH, load_settings
 from chappie_core.tool_resolution import resolve_tool
+from chappie_core.tool_resolution import rust_engine_path
 
 
 PACKAGE_CHECKS = [
@@ -68,6 +70,16 @@ def _check_import(name: str) -> dict:
 def _check_binary(name: str) -> dict:
     path = resolve_tool(name)
     return {"ok": bool(path), "path": path}
+
+
+def _resolve_llama_cli() -> str | None:
+    """Resolve the executable actually used by the llama.cpp adapter."""
+
+    for candidate in ("llama-cli", "main", "llama"):
+        path = resolve_tool(candidate)
+        if path:
+            return path
+    return None
 
 
 def _list_tesseract_languages() -> list[str]:
@@ -146,6 +158,7 @@ def collect_diagnostics() -> dict:
         "ocr_default_lang": "",
         "capabilities": {},
         "missing": [],
+        "required_missing": [],
     }
 
     try:
@@ -183,7 +196,16 @@ def collect_diagnostics() -> dict:
     binaries = report["binaries"]
     has_transformers = packages.get("transformers", {}).get("ok") and packages.get("torch", {}).get("ok")
     has_bits = packages.get("bitsandbytes", {}).get("ok")
-    has_llama_cli = binaries.get("llama-cli", {}).get("ok")
+    llama_cli_path = _resolve_llama_cli()
+    if llama_cli_path and not binaries.get("llama-cli", {}).get("ok"):
+        # Keep the raw check visible, but record that an adapter-compatible
+        # legacy binary (`main`/`llama`) was found.
+        binaries["llama-cli"] = {
+            "ok": True,
+            "path": llama_cli_path,
+            "resolved_alias": Path(llama_cli_path).name,
+        }
+    has_llama_cli = bool(llama_cli_path)
     has_llama_cpp = packages.get("llama_cpp", {}).get("ok")
     has_ffmpeg = binaries.get("ffmpeg", {}).get("ok")
     has_whisper = (
@@ -193,16 +215,31 @@ def collect_diagnostics() -> dict:
     )
     has_ocr = binaries.get("ocrmypdf", {}).get("ok") and binaries.get("tesseract", {}).get("ok")
     has_rust_toolchain = binaries.get("cargo", {}).get("ok") and binaries.get("rustc", {}).get("ok")
-    rust_chunk = ROOT / "rust_tools" / "chappie_chunk_engine" / "target" / "release" / "chappie_chunk_engine"
-    rust_dedup = ROOT / "rust_tools" / "chappie_dedup_engine" / "target" / "release" / "chappie_dedup_engine"
+    rust_chunk = rust_engine_path(
+        ROOT / "rust_tools" / "chappie_chunk_engine", "chappie_chunk_engine"
+    )
+    rust_dedup = rust_engine_path(
+        ROOT / "rust_tools" / "chappie_dedup_engine", "chappie_dedup_engine"
+    )
+    rust_missing = [
+        name
+        for name, path in (
+            ("rust_chunk_engine", rust_chunk),
+            ("rust_dedup_engine", rust_dedup),
+        )
+        if not (path.is_file() and os.access(path, os.X_OK))
+    ]
 
     report["capabilities"] = {
         "llm_transformers": bool(has_transformers),
         "llm_quant_4bit": bool(has_transformers and has_bits and report["gpu"].get("cuda_available")),
-        "llm_llama_cpp": bool(has_llama_cli or has_llama_cpp),
+        # Chappie's supported adapter invokes a local llama.cpp executable;
+        # merely importing the optional Python binding is not enough.
+        "llm_llama_cpp": bool(has_llama_cli),
+        "llm_llama_cpp_python_binding": bool(has_llama_cpp),
         "transcribe_audio": bool(has_ffmpeg and has_whisper),
         "ocr_pdf": bool(has_ocr),
-        "rust_engines": bool(has_rust_toolchain and rust_chunk.is_file() and rust_dedup.is_file()),
+        "rust_engines": bool(has_rust_toolchain and not rust_missing),
     }
 
     missing = []
@@ -211,10 +248,12 @@ def collect_diagnostics() -> dict:
             missing.append(name)
     for name, info in binaries.items():
         if not info.get("ok"):
-            if name == "llama-cli" and has_llama_cpp:
-                continue
             missing.append(name)
+    missing.extend(rust_missing)
     report["missing"] = missing
+    report["required_missing"] = [
+        name for name in ("cargo", "rustc") if not binaries.get(name, {}).get("ok")
+    ] + rust_missing
     return report
 
 
@@ -253,6 +292,12 @@ def render_diagnostics(report: dict) -> bool:
         for item in missing:
             print(f"- {item}")
 
+    required_missing = report.get("required_missing") or []
+    if required_missing:
+        print("FAIL Required runtime components missing:")
+        for item in required_missing:
+            print(f"- {item}")
+
     langs = report.get("tesseract_languages") or []
     if langs:
         print("INFO Tesseract languages:", ", ".join(langs))
@@ -263,6 +308,8 @@ def render_diagnostics(report: dict) -> bool:
         if missing:
             print("WARN OCR language data missing:", ", ".join(missing))
 
+    if required_missing:
+        return False
     print("STATUS: HEALTHY")
     return True
 
@@ -284,7 +331,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
         core_error = (report.get("core") or {}).get("error")
-        return 0 if not (report.get("error") or core_error) else 1
+        required_missing = report.get("required_missing") or []
+        return 0 if not (report.get("error") or core_error or required_missing) else 1
     return 0 if render_diagnostics(report) else 1
 
 

@@ -8,6 +8,9 @@ from scripts.prepare_public_release import _rewrite_text
 from scripts.prepare_public_release import _write_file
 from scripts.prepare_public_release import build_release
 from scripts.prepare_public_release import LEGACY_OLLAMA_PATHS
+from scripts.prepare_public_release import _git
+from scripts.prepare_public_release import _is_excluded
+from scripts.prepare_public_release import _resolve_commit
 
 
 def test_release_rewrite_synchronizes_version_metadata() -> None:
@@ -57,3 +60,14 @@ def test_public_release_build_is_source_only_and_contains_release_contract(tmp_p
     assert all(not path.startswith(".venv/") for path in exported)
     assert "scripts/prepare_public_release.py" in exported
     assert not (set(LEGACY_OLLAMA_PATHS) & exported)
+
+
+def test_public_release_resolves_tree_reference_to_commit() -> None:
+    if not (Path(__file__).resolve().parents[1] / ".git").exists():
+        pytest.skip("Git reference resolution requires the source checkout")
+    assert _resolve_commit("HEAD^{tree}") == _git("rev-parse", "HEAD")
+
+
+def test_generated_manifests_are_not_source_inventory_entries() -> None:
+    assert _is_excluded("PUBLIC_RELEASE_MANIFEST.json")
+    assert _is_excluded("PUBLIC_RELEASE_MANIFEST.md")

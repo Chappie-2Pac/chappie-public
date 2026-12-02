@@ -170,31 +170,94 @@ def _safe_extract(archive: Path, destination: Path) -> None:
         handle.extractall(destination, members=members)
 
 
+def _path_present(path: Path) -> bool:
+    """Return true for normal paths and broken symlinks alike."""
+
+    return path.exists() or path.is_symlink()
+
+
+def _remove_path(path: Path) -> None:
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    elif path.is_dir():
+        shutil.rmtree(path)
+
+
 def _install_bundle(archive: Path, *, output_dir: Path, release: str, variant: str, force: bool) -> Path:
     bundle_name = f"llama-cpp-{release}-{variant}"
     bundle_dir = output_dir / bundle_name
-    if bundle_dir.exists():
-        if not force:
-            raise FileExistsError(f"Bundle already exists: {bundle_dir} (use --force to replace it)")
-        shutil.rmtree(bundle_dir)
-    with tempfile.TemporaryDirectory(prefix="chappie-llama-extract-") as temp_dir:
-        extracted = Path(temp_dir)
+    launcher_names = ("llama-cli", "llama-server")
+    launcher_paths = [output_dir / name for name in launcher_names]
+    if _path_present(bundle_dir) and not force:
+        raise FileExistsError(f"Bundle already exists: {bundle_dir} (use --force to replace it)")
+    for link in launcher_paths:
+        if _path_present(link) and not force:
+            raise FileExistsError(f"Launcher already exists: {link} (use --force to replace it)")
+
+    # Stage and validate everything before touching an existing installation.
+    # The final swap is recoverable if a filesystem operation fails halfway
+    # through, so --force cannot destroy a known-good bundle on a bad update.
+    with tempfile.TemporaryDirectory(prefix="chappie-llama-extract-", dir=output_dir) as temp_dir:
+        temp_root = Path(temp_dir)
+        extracted = temp_root / "extracted"
+        extracted.mkdir()
         _safe_extract(archive, extracted)
         roots = [path for path in extracted.iterdir() if path.is_dir()]
         if len(roots) != 1:
             raise RuntimeError("Expected exactly one top-level llama.cpp bundle directory.")
-        shutil.copytree(roots[0], bundle_dir)
+        staged_bundle = temp_root / bundle_name
+        shutil.copytree(roots[0], staged_bundle)
 
-    for name in ("llama-cli", "llama-server"):
-        source = bundle_dir / name
-        if not source.is_file():
-            raise RuntimeError(f"Bundle is missing required executable: {source}")
-        link = output_dir / name
-        if link.exists() or link.is_symlink():
-            if not force:
-                raise FileExistsError(f"Launcher already exists: {link} (use --force to replace it)")
-            link.unlink()
-        link.symlink_to(source)
+        for name in launcher_names:
+            source = staged_bundle / name
+            if not source.is_file() or not os.access(source, os.X_OK):
+                raise RuntimeError(f"Bundle is missing required executable: {source}")
+        version = subprocess.run(
+            [str(staged_bundle / "llama-cli"), "--version"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        version_text = (version.stdout or version.stderr).strip()
+        if version.returncode != 0:
+            raise RuntimeError(
+                version.stderr.strip() or "Staged llama-cli failed --version"
+            )
+        if not version_text:
+            raise RuntimeError("Staged llama-cli returned no version output")
+
+        backup_root = Path(
+            tempfile.mkdtemp(prefix=f".{bundle_name}.backup-", dir=output_dir)
+        )
+        backup_bundle = backup_root / bundle_name
+        backup_links: dict[Path, Path] = {}
+        created_links: list[Path] = []
+        try:
+            if _path_present(bundle_dir):
+                os.replace(bundle_dir, backup_bundle)
+            os.replace(staged_bundle, bundle_dir)
+            for name, link in zip(launcher_names, launcher_paths):
+                backup_link = backup_root / name
+                if _path_present(link):
+                    os.replace(link, backup_link)
+                    backup_links[link] = backup_link
+                link.symlink_to(bundle_dir / name)
+                created_links.append(link)
+        except Exception:
+            for link in created_links:
+                if _path_present(link):
+                    _remove_path(link)
+            if _path_present(bundle_dir):
+                _remove_path(bundle_dir)
+            if _path_present(backup_bundle):
+                os.replace(backup_bundle, bundle_dir)
+            for link, backup_link in backup_links.items():
+                if _path_present(backup_link):
+                    os.replace(backup_link, link)
+            shutil.rmtree(backup_root, ignore_errors=True)
+            raise
+        else:
+            shutil.rmtree(backup_root)
     return bundle_dir
 
 
@@ -236,9 +299,12 @@ def main(argv: list[str] | None = None) -> int:
         capture_output=True,
         text=True,
     )
+    version_text = (version.stdout or version.stderr).strip()
     if version.returncode != 0:
         raise RuntimeError(version.stderr.strip() or "Installed llama-cli failed --version")
-    print((version.stdout or version.stderr).strip().splitlines()[0])
+    if not version_text:
+        raise RuntimeError("Installed llama-cli returned no version output")
+    print(version_text.splitlines()[0])
 
     if args.python_binding:
         command = [args.python_executable, "-m", "pip", "install", f"{ROOT}[llama]"]

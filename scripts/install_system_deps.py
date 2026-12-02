@@ -22,6 +22,7 @@ SYSTEM_PACKAGES: Dict[str, List[str]] = {
         "ffmpeg",
         "cargo",
         "rustc",
+        "python3-venv",
         "tesseract-ocr",
         "tesseract-ocr-eng",
         "ocrmypdf",

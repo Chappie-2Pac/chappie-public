@@ -213,6 +213,12 @@ def _requested_mode(chappie_args: List[str]) -> str | None:
     return None
 
 
+def _requests_help(chappie_args: List[str]) -> bool:
+    """Return whether the child dispatcher was asked to print its help."""
+
+    return any(value in {"-h", "--help"} for value in chappie_args)
+
+
 def _prepare_exit_marker(session: str) -> Path:
     """Prepare a runtime-only marker used to propagate the child exit code."""
 
@@ -319,6 +325,20 @@ def _cleanup_finished_session(name: str) -> None:
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+
+
+def _run_direct_noninteractive(args: argparse.Namespace) -> int:
+    """Preserve stdout/stderr when no terminal exists.
+
+    A detached tmux pane is useful for a person at a terminal, but its output
+    is not connected to a pipe or CI log. Non-interactive invocations should
+    therefore execute the same dispatcher directly and inherit both streams.
+    """
+
+    command = _build_chappie_cmd(args)
+    if "--non-interactive" not in command:
+        command.append("--non-interactive")
+    return subprocess.run(command, cwd=str(ROOT), check=False).returncode
 
 
 def _unique_session_name(base: str) -> str:
@@ -561,17 +581,21 @@ def _run_new_session(args: argparse.Namespace) -> int:
 
 def main() -> int:
     args = parse_args()
-    if not _check_tmux():
-        return 1
     inside_tmux = bool(os.environ.get("TMUX"))
-    if (not sys.stdin.isatty() or not sys.stdout.isatty()) and _requested_mode(
-        args.chappie_args
-    ) == "cli":
+    non_tty = not sys.stdin.isatty() or not sys.stdout.isatty()
+    # run_chappie defaults to its interactive CLI when --mode is omitted;
+    # treat that omission as interactive here so a pipe can never hang.
+    requested_mode = _requested_mode(args.chappie_args) or "cli"
+    if non_tty and requested_mode == "cli" and not _requests_help(args.chappie_args):
         sys.stderr.write(
             "Interactive CLI requires a TTY. Use the launcher from a terminal, "
             "or choose a non-interactive mode such as overview/workflow.\n"
         )
         return 2
+    if non_tty:
+        return _run_direct_noninteractive(args)
+    if not _check_tmux():
+        return 1
     if inside_tmux and not args.new_session:
         return _run_inside_tmux(args)
     return _run_new_session(args)

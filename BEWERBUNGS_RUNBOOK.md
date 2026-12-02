@@ -22,6 +22,9 @@ mit `--skip-rust` übersprungen werden; dann muss Python explizit als Engine
 gewählt werden. Die Rust-Chunk-Grenzen funktionieren ohne Modell-Tokenizer
 deterministisch über Wortfenster; für modellgenaue Grenzen kann ein lokales
 `tokenizer.json` angegeben werden.
+`CARGO_TARGET_DIR` kann dabei ein gemeinsames absolutes Zielverzeichnis
+vorgeben; Pipeline und Diagnostics finden die dort erzeugten Release-Binaries
+ebenfalls. Diagnostics meldet fehlende Standard-Engines mit Exit 1.
 
 Zur Kontrolle:
 

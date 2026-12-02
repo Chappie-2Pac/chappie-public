@@ -37,6 +37,14 @@ Der normale Bootstrap installiert außerdem Cargo/Rustc (wenn der
 Systempaketmanager verfügbar ist), lädt die gelockten Crates und baut die
 beiden Rust-Engines mit `--locked --offline` nach dem Fetch. `--skip-rust` ist
 der bewusst explizite Ausnahmefall.
+Die gelockten Crates benötigen Cargo/Rustc 1.75 oder neuer; beide Lockfiles
+bleiben im Cargo-v3-Format fuer kompatible LTS-Distributionen. Alle
+`--pip-args` werden auf Basis-, Upgrade- und optionale Extra-Installationen
+angewandt, damit ein lokaler Wheel-Cache wirklich offline verwendet werden
+kann.
+`CARGO_TARGET_DIR` wird von Bootstrap, Pipeline und Diagnostics gemeinsam
+aufgeloest; fehlt eine Standard-Rust-Engine, meldet Diagnostics einen Fehler
+statt den Zustand als gesund zu verschleiern.
 
 Llama.cpp ist ein separates, optionales lokales Backend:
 ```

@@ -29,21 +29,43 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - [x] Sprachvarianten `de` und `en` fuer alle Menues mit unterschiedlicher
       Darstellung.
 - [x] TTY und Non-TTY-Verhalten fuer die getesteten Prozessstarter; der
-      Non-TTY-tmux-Pfad wartet kontrolliert auf den Exit-Marker.
+      interaktive Non-TTY-CLI-Aufruf bricht kontrolliert mit Exit 2 und
+      TTY-Hinweis ab, nichtinteraktive Modi laufen ohne versteckte tmux-Pane
+      mit geerbtem stdout/stderr und ueberspringen den Jetson-Prompt; echte
+      neue TTY-tmux-Sessions werden nach dem Exit-Marker aufgeraeumt.
 - [x] Keine Child-Aktion beendet bei Abbruch ungeplant die Eltern-CLI.
 
 ### B. Runtime, Installer und Backends
 
-- [x] `bootstrap_chappie.py` in bestehender und frischer Venv.
+- [x] `bootstrap_chappie.py` in bestehender und frischer Venv; der Standardpfad
+      loest Cargo/Rustc aus PATH, Venv oder ~/.cargo auf, holt beide Crates mit
+      `cargo fetch --locked` und baut sie reproduzierbar mit
+      `cargo build --release --locked --offline`. `--skip-rust` ist nur fuer
+      explizite Minimal-/Testumgebungen vorhanden; Mindestversion Rust/Cargo
+      1.75 wird vor dem Build geprueft und apt installiert `python3-venv`.
 - [x] Systemdependency-Dry-Run und bereits installierte Abhaengigkeiten.
 - [x] Diagnostics ohne falsche positive/negative Backendmeldung.
-- [x] Rust `chunk` und `dedup`: Build, Format, Unit-Smoke und reale Pipeline.
+- [x] `--pip-args` gilt fuer Pip-Upgrade, Basisrequirements und Extras; der
+      Offline-Wheel-Cache wird dadurch nicht unbemerkt von einem Indexzugriff
+      umgangen.
+- [x] Rust `chunk` und `dedup`: Build, Format, Unit-Smoke und reale Pipeline
+      (Chunk: 6, Dedup: 5 Unit-Tests);
+      beide `Cargo.lock`-Dateien sind Teil des Quellbaums. Der Chunker nutzt
+      den Tokenizer, wenn vorhanden, und hat ohne Tokenizer einen
+      deterministischen Whitespace-Fallback. Nur wenn das Rust-Binary nicht
+      gebaut werden kann, wird der sichere Python-Fallback im Run-Report
+      protokolliert; der direkte Rust-Wrapper schaltet nie still um.
 - [x] Deterministische Pipeline: scan bis train, fail-closed Fehlerpfade,
       Review-Filter sowie Resume mit DB-/Input-/Export-Hashen sind getestet.
 - [x] Lokales Qwen-2.5-3B-Training mit explizitem Real-Training (1 Epoche,
       3 Schritte, lokales Modell, GPU, Adapter- und Report-Erzeugung).
 - [x] llama.cpp CLI und Python-Binding mit kleinem GGUF-Smoke; CUDA-, CPU-
-      und GLIBC-Grenzen separat dokumentieren.
+      und GLIBC-Grenzen separat dokumentieren. Der Installer akzeptiert die
+      legitimen internen Symlink-Ketten des gepinnten Archivs, weist absolute
+      und externe/traversierende Links aber weiterhin fail-closed ab.
+- [x] Diagnostics meldet llama.cpp nur dann als verwendbaren Adapter, wenn
+      `llama-cli`, `main` oder `llama` tatsaechlich aufloesbar ist; ein bloss
+      importierbares Python-Binding wird separat ausgewiesen.
 - [x] Synthetischer Video-Smoke mit ffmpeg/ffprobe, Audio-Preextract,
       faster-whisper und Resume-/Qualitätsmetadaten; niedrige Decoder-
       Konfidenz wird als `review` markiert und nicht als semantischer Beweis
@@ -103,7 +125,7 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - [x] README, Benutzer-, Entwickler- und Help-Dokumentation beschreiben den
       tatsaechlichen Standardpfad.
 - [x] Installer-/Backend-Voraussetzungen und optionale Grenzen sind explizit.
-- [x] Release-Metadaten, Versionsnummer, Changelog und Audit-Bundle stimmen
+- [ ] Release-Metadaten, Versionsnummer, Changelog und Audit-Bundle stimmen
       im finalen Public-Staging ueberein; der Export schreibt den exakten
       Quellcommit und SHA-256-Dateiinventar in die Manifestdateien.
 - [x] Der Arbeitsbaum enthaelt ausser den bekannten, bewusst nicht exportierten
@@ -115,8 +137,8 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Die QA-Härtungen sind in den lokalen QA-Commits enthalten; der Public-
   Exporter liest genau den Git-Tree und schreibt den exakten Commit in sein
   Manifest.
-- Aktueller QA-Lauf: Root-Suite `503 passed, 1 skipped`, `testsuite.py`
-  `435 passed` und Curator-Suite `68 passed`.
+- Aktueller QA-Lauf: Root-Suite `521 passed, 1 skipped`, `testsuite.py`
+  `453 passed` und Curator-Suite `68 passed`.
 - Ein PDF-End-to-End-Lauf meldete `diagnostics=4`, `recoveries=4`,
   `failures=0`; echte unreparierte Extraktionsfehler führen jetzt zu Exit 1.
 - Das Gold-Set `quality_fixtures/example_run_intro.*` läuft mit vollständiger
@@ -127,6 +149,11 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
   Extractor-Dateien bleiben nur als private Archivspur und werden vom Public-
   Export ausgeschlossen. Der lokale 3B-Transformer-Pfad und llama.cpp sind
   getrennte, geprüfte optionale Pfade.
+- Die Basisanforderungen installieren keine GPU-/Transformers-LLM-Extras und
+  ziehen dadurch nicht ungefragt PyTorch nach; `.[llm]` bleibt ein explizites
+  Zusatzprofil. Der Basis-Installer baut dennoch die deterministischen Rust-
+  Engines. Diagnostics melden Cargo/Rustc, Rust-Binaries, CUDA und optionale
+  LLM-Faehigkeiten getrennt.
 - Die frühere Legacy-Ollama-Extractor-Option ist auch aus dem öffentlichen
   CLI-Argumentparser entfernt; der Standardpfad ist ausschließlich der
   deterministische Builder.
@@ -163,6 +190,23 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
   Bewertungsartefakt liegt unter
   `quality_fixtures/broad_v6_manual_review.example.json`; es ist ausdrücklich
   keine Zwei-Reviewer-/200-Unit-Goldstandard-Abnahme.
+- Die erste lokale Qwen-3B-Triage des 200er-Packets ist als
+  `automated-qwen-a-v2` vollständig durchgelaufen: 53 formal gespeicherte
+  automatisierte Reviews (21 `accept`, 32 `reject`) und 147 `pending`; sie
+  bindet Packet-/JSONL-Hashes und bleibt bei unbekannten Dimensionen,
+  abgeschnittenen Modellantworten oder GPU-OOM fail-closed. Ein skeptischer
+  Vollversuch mit `automated-qwen-b-v2` konnte wegen der 6-GB-GPU nur 118
+  Items als technische `pending`-Fehler checkpointen und wurde kontrolliert
+  beendet. Eine separate 12-Unit-Stichprobe (`automated-qwen-b-ai-sample`)
+  blieb ebenfalls vollständig `pending`. Beide Spuren sind Diagnose- und
+  Belastbarkeitstests, keine menschlichen Reviewer und kein Ersatz fuer den
+  offenen 200er-Goldstandard.
+- Die ignorierten Laufzeitdateien unter
+  `work/quality_master_20261101_final/` sind historische Arbeitsberichte und
+  kein Release-Artefakt. Ihr mechanischer `FINAL-COMPLETION`-Status bedeutet
+  nicht semantische oder menschliche Freigabe und darf nicht gegen den
+  kanonischen, aktuellen Review-Bericht mit `promotion: blocked` gelesen
+  werden. Der Public-Exporter liest diesen `work/`-Baum nicht.
 - Aus dem Quality-Gate-Lauf wurde ein reproduzierbares Review-Paket mit 1.788
   markierten Units und ausstehender Rubrik erzeugt. Die Paketvalidierung meldet
   1.788 `pending` und `promotion: blocked`; der Review-Pfad hat keine
@@ -181,16 +225,18 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
   Review-Entscheidung bleiben fail-closed außerhalb des Trainingssets.
 - Der aktuelle Arbeitsbaum enthaelt bewusst getrennte, nicht exportierte
   Nutzerarbeitsdateien; sie gehoeren nicht in automatische Release-Commits.
-- Der zuletzt aufgezeichnete Source-only-Public-Export des QA-Kandidaten
-  enthielt 586 Quelldateien und schloss 33 bewusst interne/private Pfade aus,
-  davon 7 historische Legacy-Ollama-Dateien; der exakte Quellcommit und die
-  nach jedem weiteren Commit neu zu prüfende Dateizahl stehen im
-  Public-Manifest. Das zugehörige Staging bestand mit
-  `pytest` `485 passed, 7 skipped`, `testsuite.py` `425 passed, 1 skipped`,
-  Curator-Tests `60 passed, 5 skipped`, Python-Kompilierung, Gitleaks,
-  Installer-Dry-Run, beiden Rust-Crates mit je 5 Unit-Tests, Release-Builds,
-  Wheel-Bau und einem realen tmux-CLI-Start/Exit. Diese lokale Bilanz ist noch
-  kein GitHub-Release; Push/Tag bleibt benutzerfreigabepflichtig.
+- Der Public-Exporter normalisiert `source_ref` jetzt auf eine Commit-SHA,
+  auch wenn versehentlich eine `^{tree}`-Referenz angegeben wird; das Manifest
+  bleibt dadurch mit dem tatsächlich archivierten Git-Tree gebunden.
+- Der zuletzt verifizierte Source-only-Public-Export des QA-Kandidaten
+  enthielt 591 Quelldateien und schloss 33 bewusst interne/private Pfade aus,
+  davon 7 historische Legacy-Ollama-Dateien; mit dem abschließenden
+  Audit-Commit wird dieses Staging nochmals aus `HEAD` neu erzeugt. Das
+  bisherige Staging bestand mit `pytest` `498 passed, 7 skipped`,
+  `testsuite.py` `438 passed, 1 skipped`, Curator-Tests `60 passed, 5 skipped`,
+  Python-Kompilierung, Installer-Dry-Run, beiden Rust-Crates mit je 5
+  Unit-Tests, Release-Builds, Wheel-Bau und realen tmux-Smokes. Diese lokale
+  Bilanz ist noch kein GitHub-Release; Push/Tag bleibt benutzerfreigabepflichtig.
 
 ## Entscheidungsregel
 
