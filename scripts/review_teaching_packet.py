@@ -69,6 +69,17 @@ def _load_reviews(path: Path, reviewer: str, packet_sha256: str) -> dict[str, di
     reviews = payload.get("reviews", payload)
     if not isinstance(reviews, dict):
         raise ValueError(f"Review output must contain an object named 'reviews': {path}")
+    reviewer_kind = str(payload.get("reviewer_kind") or "").strip()
+    if reviewer_kind and reviewer_kind != "human_independent":
+        raise ValueError(
+            "An automated or unknown review file cannot be resumed by the interactive reviewer; "
+            f"start a new output file: {path}"
+        )
+    if reviews and reviewer_kind != "human_independent":
+        raise ValueError(
+            "A non-human or legacy review file cannot be resumed by the interactive reviewer; "
+            f"start a new output file: {path}"
+        )
     normalized: dict[str, dict[str, Any]] = {}
     for record_id, review in reviews.items():
         clean_id = str(record_id).strip()
@@ -95,6 +106,9 @@ def _write_reviews(
     payload = {
         "schema": "teaching-unit-review-v1",
         "reviewer": reviewer,
+        "reviewer_kind": "human_independent",
+        "role": "review",
+        "rubric_version": "teaching-unit-rubric-v1",
         "packet": str(packet_path),
         "packet_sha256": packet_sha256,
         "updated_at": datetime.now(timezone.utc).isoformat(),

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -85,3 +86,48 @@ def test_interactive_reviewer_persists_empty_checkpoint_on_quit(tmp_path: Path) 
     assert payload["reviewed_items"] == 0
     assert payload["pending_items"] == 2
     assert payload["reviews"] == {}
+
+
+def test_interactive_reviewer_refuses_automated_checkpoint(tmp_path: Path) -> None:
+    packet = tmp_path / "packet.json"
+    output = tmp_path / "review.json"
+    _packet(packet)
+    output.write_text(
+        json.dumps({
+            "schema": "teaching-unit-review-v1",
+            "reviewer": "reviewer-a",
+            "reviewer_kind": "automated_llm",
+            "packet_sha256": hashlib.sha256(packet.read_bytes()).hexdigest(),
+            "reviews": {
+                "u1": {
+                    "decision": "accept",
+                    "dimensions": {
+                        name: "pass"
+                        for name in (
+                            "source_faithfulness",
+                            "specificity",
+                            "completeness",
+                            "no_invented_claims",
+                            "duplicate_free",
+                        )
+                    },
+                },
+            },
+        }) + "\n",
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            "scripts/review_teaching_packet.py",
+            "--input", str(packet),
+            "--output", str(output),
+            "--reviewer", "reviewer-a",
+        ],
+        input="q\n",
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert "cannot be resumed" in result.stderr

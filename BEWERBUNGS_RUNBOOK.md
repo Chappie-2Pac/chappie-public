@@ -163,6 +163,22 @@ Quellenstützung, Quellen-/Ausgabedeckung, Kürzungen, Provenienzform,
 Quality-Flags und Duplikatrisiken. Ihr Report bleibt immer
 `promotion: blocked` und ersetzt keine menschliche Semantikprüfung.
 
+Für eine lokale Modellvorprüfung kann zusätzlich dieser unterbrechbare,
+hash-gebundene Lauf verwendet werden:
+
+    python3 scripts/llm_review_teaching_packet.py \
+      --input <gold_packet.json> \
+      --output <automated_review_a.json> \
+      --reviewer automated-qwen-a \
+      --profile faithful \
+      --records <quality_units.jsonl>
+
+Für eine zweite technische Gegenprobe kann derselbe Befehl mit einer anderen
+Reviewer-ID und dem Profil skeptical laufen. Unsichere, gekürzte oder
+nicht parsebare Fälle bleiben pending. Beide Modellspuren sind als
+automated_llm markiert und bleiben promotion: blocked; auch perfekte
+Übereinstimmung ersetzt keine menschliche Semantikprüfung.
+
 ## 6. Ehrliche Gesprächsformulierung
 
 > Chappie ist ein technisch weit fortgeschrittener, lokaler Release Candidate

@@ -181,6 +181,14 @@ ebenfalls lesbar dargestellt; Kürzungen werden markiert. `validate_review_packe
 Review-Auswerter blockiert zusätzlich fehlende unabhängige Reviewer, einen
 fremden Packet-Hash und ungeklärte Rubrikdifferenzen.
 
+Eine lokale, nicht-promotende Modellvorprüfung kann mit
+scripts/llm_review_teaching_packet.py erfolgen. Mit --records werden gekürzte
+Packetfelder durch vollständige JSONL-Quell-/Ausgabefelder ersetzt. Die Ausgabe
+trägt automated_llm sowie Modell-, Prompt- und Packet-Hash-Metadaten, wird nach
+jeder Unit atomar gespeichert und lässt Unsicherheit oder fehlende Evidenz
+pending. Diese Spur ist ein diagnostischer Hinweis und kein Ersatz für zwei
+unabhängige menschliche Bewertungen.
+
 Der LLM-Extractor akzeptiert eine Einheit nur, wenn `type`, `topic`, `core_idea`,
 `why_it_matters` und mindestens ein `key_points`-Eintrag nichtleer vorhanden
 sind. Das ist ein Mindestvertrag gegen leere Modellobjekte, keine fachliche

@@ -420,6 +420,10 @@ Teaching-unit audit:
   complete while still routing encoding, noise, duplicate, and semantic-review
   cases to the fail-closed review path; both limits can be overridden explicitly.
 
+Automated Teaching-Unit triage:
+- scripts/llm_review_teaching_packet.py can run a checkpointed local-model review against the full JSONL records. It writes reviewer_kind=automated_llm, human_review_required=true, and promotion=blocked.
+- evaluate_review_agreement.py supports a diagnostics mode and a human-gate mode. Automated agreement is useful evidence but cannot unlock a release; human-gate requires reviewer_kind=human_independent for the submitted reviewer files.
+
 Download cap:
 - `--pipeline-download-max-bytes 0` disables the per-file cap (unlimited).
 - Default can be set in `storage/settings.json` (`pipeline_defaults.download_max_bytes`).

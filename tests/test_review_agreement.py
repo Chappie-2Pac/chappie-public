@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from scripts.evaluate_review_agreement import evaluate
+from scripts.evaluate_review_agreement import evaluate, load_reviews
 
 
 def _review(decision: str = "accept", *, failed: str | None = None) -> dict:
@@ -23,9 +23,27 @@ def _review(decision: str = "accept", *, failed: str | None = None) -> dict:
     return {"decision": decision, "dimensions": dimensions}
 
 
+def _varied_reviews() -> dict[str, dict]:
+    dimensions = (
+        "source_faithfulness",
+        "specificity",
+        "completeness",
+        "no_invented_claims",
+        "duplicate_free",
+    )
+    return {
+        f"u{i}": (
+            _review("reject", failed=dimensions[i])
+            if i < len(dimensions)
+            else _review()
+        )
+        for i in range(10)
+    }
+
+
 def test_two_complete_reviewers_pass_with_perfect_agreement() -> None:
-    left = {f"u{i}": _review() for i in range(4)}
-    right = {f"u{i}": _review() for i in range(4)}
+    left = _varied_reviews()
+    right = _varied_reviews()
 
     report = evaluate(left, right, min_items=4, min_kappa=0.8)
 
@@ -51,7 +69,7 @@ def test_disagreement_requires_adjudication_and_does_not_fake_a_pass() -> None:
         min_items=4,
         min_kappa=0.0,
     )
-    assert resolved["status"] == "pass"
+    assert resolved["status"] == "review_pending"
     assert resolved["metrics"]["adjudicated_disagreements"] == 1
 
 
@@ -61,20 +79,20 @@ def test_missing_reviewer_and_dimensions_remain_blocked() -> None:
 
     report = evaluate(left, right, min_items=1, min_kappa=0.0)
 
-    assert report["status"] == "review_pending"
+    assert report["status"] == "fail"
     assert report["promotion"] == "blocked"
     assert report["missing_ids"]["from_a"] == ["u2"]
     assert report["metrics"]["comparable_items"] == 0
 
 
 def test_packet_identity_and_control_count_are_part_of_the_gate() -> None:
-    left = {f"u{i}": _review() for i in range(4)}
-    right = {f"u{i}": _review() for i in range(4)}
+    left = _varied_reviews()
+    right = _varied_reviews()
 
     passing = evaluate(
         left,
         right,
-        expected_ids={"u0", "u1", "u2", "u3"},
+        expected_ids=set(left),
         expected_control_ids={"u0"},
         min_items=4,
         min_controls=1,
@@ -87,7 +105,7 @@ def test_packet_identity_and_control_count_are_part_of_the_gate() -> None:
     wrong_packet = evaluate(
         left,
         right,
-        expected_ids={"other-0", "other-1", "other-2", "other-3"},
+        expected_ids={f"other-{i}" for i in range(10)},
         expected_control_ids={"other-0"},
         min_items=4,
         min_controls=1,
@@ -99,7 +117,7 @@ def test_packet_identity_and_control_count_are_part_of_the_gate() -> None:
 
 def test_dimension_disagreement_requires_dimension_adjudication() -> None:
     left = {"u0": _review("reject", failed="specificity")}
-    right = {"u0": _review("reject")}
+    right = {"u0": _review("reject", failed="completeness")}
 
     pending = evaluate(left, right, min_items=1, min_kappa=0.0)
     assert pending["status"] == "review_pending"
@@ -110,12 +128,16 @@ def test_dimension_disagreement_requires_dimension_adjudication() -> None:
     resolved = evaluate(
         left,
         right,
-        adjudication={"u0": {"decision": "reject", "dimensions": {"specificity": "fail"}}},
+        adjudication={"u0": {"decision": "reject", "dimensions": {
+            "specificity": "fail",
+            "completeness": "fail",
+        }}},
         min_items=1,
         min_kappa=0.0,
     )
-    assert resolved["status"] == "pass"
+    assert resolved["status"] == "review_pending"
     assert resolved["metrics"]["adjudicated_dimension_disagreements"] == 1
+    assert resolved["metrics"]["unresolved_dimension_disagreements"] == 0
 
 
 def test_accept_with_failed_dimension_is_a_contract_error() -> None:
@@ -127,6 +149,154 @@ def test_accept_with_failed_dimension_is_a_contract_error() -> None:
     )
     assert report["status"] == "fail"
     assert any(error["kind"] == "accept_with_failed_dimension" for error in report["errors"])
+
+
+def test_partial_accept_adjudication_is_a_contract_error() -> None:
+    left = {"u0": _review("reject", failed="specificity")}
+    right = {"u0": _review("reject", failed="completeness")}
+    report = evaluate(
+        left,
+        right,
+        adjudication={"u0": {"decision": "accept", "dimensions": {"specificity": "pass"}}},
+        min_items=1,
+        min_kappa=0.0,
+    )
+    assert report["status"] == "fail"
+    assert any(
+        error["kind"] == "accept_with_incomplete_dimensions"
+        for error in report["errors"]
+    )
+
+
+def test_duplicate_json_keys_are_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "review.json"
+    path.write_text(
+        '{"schema":"teaching-unit-review-v1","reviews":{"u0":{}, "u0":{}}}\n',
+        encoding="utf-8",
+    )
+    _, errors, _ = load_reviews(path)
+    assert errors[0]["kind"] == "duplicate_json_key"
+
+
+def test_packet_style_review_dimensions_are_normalized(tmp_path: Path) -> None:
+    path = tmp_path / "packet-style.json"
+    path.write_text(
+        json.dumps({
+            "schema": "teaching-unit-review-v1",
+            "items": [{
+                "id": "u0",
+                "review_decision": "retain",
+                "review_dimensions": {
+                    name: "pass"
+                    for name in (
+                        "source_faithfulness",
+                        "specificity",
+                        "completeness",
+                        "no_invented_claims",
+                        "duplicate_free",
+                    )
+                },
+            }],
+        }) + "\n",
+        encoding="utf-8",
+    )
+    reviews, errors, _ = load_reviews(path)
+    assert not errors
+    assert reviews["u0"]["decision"] == "accept"
+    assert all(value == "pass" for value in reviews["u0"]["dimensions"].values())
+
+
+def test_explicit_pending_review_is_pending_not_malformed(tmp_path: Path) -> None:
+    path = tmp_path / "pending.json"
+    path.write_text(
+        json.dumps({
+            "schema": "teaching-unit-review-v1",
+            "items": [{
+                "id": "u0",
+                "review_decision": "pending",
+                "review_dimensions": {
+                    name: "pending"
+                    for name in (
+                        "source_faithfulness",
+                        "specificity",
+                        "completeness",
+                        "no_invented_claims",
+                        "duplicate_free",
+                    )
+                },
+            }],
+        }) + "\n",
+        encoding="utf-8",
+    )
+    reviews, errors, _ = load_reviews(path)
+    assert not errors
+    assert reviews["u0"]["decision"] is None
+
+
+def test_automated_agreement_never_unlocks_human_gate(tmp_path: Path) -> None:
+    packet = tmp_path / "packet.json"
+    packet.write_text(
+        json.dumps({
+            "schema": "teaching-unit-review-v1",
+            "items": [
+                {"id": f"u{i}", "control": i == 0}
+                for i in range(10)
+            ],
+        }) + "\n",
+        encoding="utf-8",
+    )
+    packet_hash = hashlib.sha256(packet.read_bytes()).hexdigest()
+    def write_review(path: Path, reviewer: str) -> None:
+        path.write_text(
+            json.dumps({
+                "schema": "teaching-unit-review-v1",
+                "reviewer": reviewer,
+                "reviewer_kind": "automated_llm",
+                "packet_sha256": packet_hash,
+                "reviews": {
+                    record_id: review
+                    for record_id, review in _varied_reviews().items()
+                },
+            }) + "\n",
+            encoding="utf-8",
+        )
+
+    review_a = tmp_path / "a.json"
+    review_b = tmp_path / "b.json"
+    report = tmp_path / "report.json"
+    write_review(review_a, "automated-a")
+    write_review(review_b, "automated-b")
+    command = [
+        sys.executable,
+        "scripts/evaluate_review_agreement.py",
+        "--packet", str(packet),
+        "--review-a", str(review_a),
+        "--review-b", str(review_b),
+        "--report", str(report),
+        "--min-items", "1",
+        "--min-controls", "1",
+        "--min-kappa", "0",
+    ]
+    diagnostics = subprocess.run(command, check=False, capture_output=True, text=True)
+    assert diagnostics.returncode == 0
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert data["status"] == "pass"
+    assert data["human_gate"] == "blocked"
+    assert data["promotion"] == "blocked"
+
+    human_gate = subprocess.run(
+        [*command, "--mode", "human-gate"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert human_gate.returncode == 1
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert data["status"] == "fail"
+    assert any(
+        error["kind"] == "reviewer_not_human_independent"
+        for error in data["errors"]
+    )
 
 
 def test_cli_requires_independent_reviewers_and_packet_binding(tmp_path: Path) -> None:

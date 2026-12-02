@@ -37,6 +37,27 @@ _DECISION_ALIASES = {
 }
 
 
+class DuplicateJSONKeyError(ValueError):
+    """Raised when a review or packet JSON object repeats a key."""
+
+    def __init__(self, key: object) -> None:
+        self.key = str(key)
+        super().__init__(f"duplicate JSON key: {self.key}")
+
+
+def _reject_duplicate_json_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise DuplicateJSONKeyError(key)
+        result[key] = value
+    return result
+
+
+def _loads_review_json(raw: str) -> object:
+    return json.loads(raw, object_pairs_hook=_reject_duplicate_json_keys)
+
+
 def _canonical_decision(value: object) -> str | None:
     raw = str(value or "").strip().casefold()
     return _DECISION_ALIASES.get(raw)
@@ -79,15 +100,27 @@ def load_reviews(
     """Load one reviewer map, normalized records, errors, and top-level metadata."""
 
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        payload = _loads_review_json(path.read_text(encoding="utf-8"))
+    except DuplicateJSONKeyError as exc:
+        return {}, [{"kind": "duplicate_json_key", "path": str(path), "error": str(exc)}], {}
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         return {}, [{"kind": "invalid_json", "path": str(path), "error": str(exc)}], {}
 
     records: dict[str, dict[str, Any]] = {}
     errors: list[dict[str, Any]] = []
     metadata = {
         key: payload.get(key)
-        for key in ("schema", "reviewer", "packet", "packet_sha256")
+        for key in (
+            "schema",
+            "reviewer",
+            "packet",
+            "packet_sha256",
+            "reviewer_kind",
+            "role",
+            "rubric_version",
+            "model_id",
+            "prompt_version",
+        )
     } if isinstance(payload, dict) else {}
     for record_id, raw in _iter_review_items(payload):
         record_id = str(record_id).strip()
@@ -101,7 +134,7 @@ def load_reviews(
             errors.append({"kind": "review_not_object", "id": record_id})
             continue
         decision = _canonical_decision(raw.get("decision", raw.get("review_decision")))
-        dimensions_raw = raw.get("dimensions")
+        dimensions_raw = raw.get("dimensions", raw.get("review_dimensions"))
         dimensions = {
             name: _canonical_dimension(dimensions_raw.get(name))
             for name in REVIEW_DIMENSIONS
@@ -112,7 +145,8 @@ def load_reviews(
             "dimensions": dimensions,
             "notes": str(raw.get("notes") or raw.get("review_notes") or ""),
         }
-        if decision is None:
+        raw_decision = str(raw.get("decision", raw.get("review_decision")) or "").strip().casefold()
+        if decision is None and raw_decision != "pending":
             errors.append({"kind": "invalid_decision", "id": record_id})
     return records, errors, metadata
 
@@ -132,11 +166,27 @@ def _review_contract_errors(reviews: dict[str, dict[str, Any]]) -> list[dict[str
             name for name in REVIEW_DIMENSIONS
             if _canonical_dimension(dimensions.get(name)) == "fail"
         ]
-        if decision == "accept" and failed_dimensions:
+        if decision == "accept":
+            incomplete_dimensions = [
+                name for name in REVIEW_DIMENSIONS
+                if _canonical_dimension(dimensions.get(name)) is None
+            ]
+            if incomplete_dimensions:
+                errors.append({
+                    "kind": "accept_with_incomplete_dimensions",
+                    "id": record_id,
+                    "dimensions": incomplete_dimensions,
+                })
+            if failed_dimensions:
+                errors.append({
+                    "kind": "accept_with_failed_dimension",
+                    "id": record_id,
+                    "dimensions": failed_dimensions,
+                })
+        elif decision == "reject" and not failed_dimensions:
             errors.append({
-                "kind": "accept_with_failed_dimension",
+                "kind": "reject_without_failed_dimension",
                 "id": record_id,
-                "dimensions": failed_dimensions,
             })
     return errors
 
@@ -154,7 +204,9 @@ def _cohen_kappa(left: list[str], right: list[str]) -> float | None:
         for label in labels
     )
     if expected >= 1.0:
-        return 1.0 if observed >= 1.0 else 0.0
+        # Cohen's kappa is undefined when both reviewers use one label only.
+        # Do not turn prevalence-induced constant agreement into a release pass.
+        return None
     return (observed - expected) / (1.0 - expected)
 
 
@@ -178,6 +230,10 @@ def evaluate(
         *(extra_errors or []),
         *[dict(error, reviewer="a") for error in _review_contract_errors(reviewer_a)],
         *[dict(error, reviewer="b") for error in _review_contract_errors(reviewer_b)],
+        *[
+            dict(error, reviewer="adjudication")
+            for error in _review_contract_errors(adjudication or {})
+        ],
     ]
     ids_a = set(reviewer_a)
     ids_b = set(reviewer_b)
@@ -354,6 +410,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-items", type=int, default=200)
     parser.add_argument("--min-kappa", type=float, default=0.8)
     parser.add_argument("--min-controls", type=int, default=20)
+    parser.add_argument(
+        "--mode",
+        choices=("diagnostics", "human-gate"),
+        default="diagnostics",
+        help=(
+            "diagnostics reports agreement without asserting human provenance; "
+            "human-gate additionally requires reviewer_kind=human_independent"
+        ),
+    )
     args = parser.parse_args(argv)
     if args.min_items < 0 or args.min_controls < 0 or not 0.0 <= args.min_kappa <= 1.0:
         parser.error("--min-items and --min-controls must be non-negative; --min-kappa must be between 0 and 1")
@@ -378,10 +443,18 @@ def main(argv: list[str] | None = None) -> int:
     if reviewer_a and reviewer_b and reviewer_a == reviewer_b:
         extra_errors.append({"kind": "reviewer_identity_not_independent", "reviewer": reviewer_a})
 
+    packet_sha256 = ""
+    packet_payload: object | None = None
     try:
-        packet_sha256 = hashlib.sha256(args.packet.read_bytes()).hexdigest()
+        packet_bytes = args.packet.read_bytes()
+        packet_sha256 = hashlib.sha256(packet_bytes).hexdigest()
+        try:
+            packet_payload = _loads_review_json(packet_bytes.decode("utf-8"))
+        except DuplicateJSONKeyError as exc:
+            extra_errors.append({"kind": "duplicate_json_key", "reviewer": "packet", "error": str(exc)})
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            extra_errors.append({"kind": "invalid_packet_json", "reviewer": "packet", "error": str(exc)})
     except OSError as exc:
-        packet_sha256 = ""
         extra_errors.append({"kind": "packet_read_error", "reviewer": "packet", "error": str(exc)})
 
     for label, metadata in (("a", metadata_a), ("b", metadata_b)):
@@ -389,16 +462,18 @@ def main(argv: list[str] | None = None) -> int:
             extra_errors.append({"kind": "invalid_reviewer_schema", "reviewer": label})
         if not metadata.get("packet_sha256"):
             extra_errors.append({"kind": "missing_packet_hash", "reviewer": label})
-        elif metadata.get("packet_sha256") != packet_sha256:
+        elif packet_sha256 and metadata.get("packet_sha256") != packet_sha256:
             extra_errors.append({"kind": "packet_hash_mismatch", "reviewer": label})
+        if args.mode == "human-gate" and metadata.get("reviewer_kind") != "human_independent":
+            extra_errors.append({
+                "kind": "reviewer_not_human_independent",
+                "reviewer": label,
+                "reviewer_kind": metadata.get("reviewer_kind"),
+            })
 
     if args.adjudication:
         adjudication, adjudication_errors, adjudication_metadata = load_reviews(args.adjudication)
         extra_errors.extend(dict(error, reviewer="adjudication") for error in adjudication_errors)
-        extra_errors.extend(
-            dict(error, reviewer="adjudication")
-            for error in _review_contract_errors(adjudication)
-        )
         if adjudication_metadata.get("schema") != "teaching-unit-review-v1":
             extra_errors.append({"kind": "invalid_reviewer_schema", "reviewer": "adjudication"})
         adjudicator = str(adjudication_metadata.get("reviewer") or "").strip()
@@ -408,30 +483,43 @@ def main(argv: list[str] | None = None) -> int:
             extra_errors.append({"kind": "adjudicator_not_independent", "reviewer": adjudicator})
         if not adjudication_metadata.get("packet_sha256"):
             extra_errors.append({"kind": "missing_packet_hash", "reviewer": "adjudication"})
-        elif adjudication_metadata.get("packet_sha256") != packet_sha256:
+        elif packet_sha256 and adjudication_metadata.get("packet_sha256") != packet_sha256:
             extra_errors.append({"kind": "packet_hash_mismatch", "reviewer": "adjudication"})
+        if args.mode == "human-gate" and adjudication_metadata.get("reviewer_kind") != "human_independent":
+            extra_errors.append({
+                "kind": "reviewer_not_human_independent",
+                "reviewer": "adjudication",
+                "reviewer_kind": adjudication_metadata.get("reviewer_kind"),
+            })
     expected_ids: set[str] | None = None
     expected_control_ids: set[str] | None = None
-    try:
-        packet_payload = json.loads(args.packet.read_text(encoding="utf-8"))
-        if not isinstance(packet_payload, dict) or packet_payload.get("schema") != "teaching-unit-review-v1":
-            raise ValueError("packet has unsupported or missing schema")
-        packet_items = packet_payload.get("items") if isinstance(packet_payload, dict) else None
-        if not isinstance(packet_items, list):
-            raise ValueError("packet must contain an items list")
-        if any(not isinstance(item, dict) for item in packet_items):
-            raise ValueError("packet contains a non-object item")
-        packet_ids = [str(item.get("id") or item.get("unit_id") or "").strip() for item in packet_items]
-        if any(not record_id for record_id in packet_ids) or len(set(packet_ids)) != len(packet_ids):
-            raise ValueError("packet contains missing or duplicate ids")
-        expected_ids = set(packet_ids)
-        expected_control_ids = {
-            str(item.get("id") or item.get("unit_id") or "").strip()
-            for item in packet_items
-            if isinstance(item, dict) and item.get("control") is True
-        }
-    except (OSError, json.JSONDecodeError, AttributeError, TypeError, ValueError) as exc:
-        extra_errors.append({"kind": "invalid_packet", "reviewer": "packet", "error": str(exc)})
+    if packet_payload is None:
+        if packet_sha256:
+            extra_errors.append({
+                "kind": "invalid_packet",
+                "reviewer": "packet",
+                "error": "packet bytes could not be decoded",
+            })
+    else:
+        try:
+            if not isinstance(packet_payload, dict) or packet_payload.get("schema") != "teaching-unit-review-v1":
+                raise ValueError("packet has unsupported or missing schema")
+            packet_items = packet_payload.get("items") if isinstance(packet_payload, dict) else None
+            if not isinstance(packet_items, list):
+                raise ValueError("packet must contain an items list")
+            if any(not isinstance(item, dict) for item in packet_items):
+                raise ValueError("packet contains a non-object item")
+            packet_ids = [str(item.get("id") or item.get("unit_id") or "").strip() for item in packet_items]
+            if any(not record_id for record_id in packet_ids) or len(set(packet_ids)) != len(packet_ids):
+                raise ValueError("packet contains missing or duplicate ids")
+            expected_ids = set(packet_ids)
+            expected_control_ids = {
+                str(item.get("id") or item.get("unit_id") or "").strip()
+                for item in packet_items
+                if isinstance(item, dict) and item.get("control") is True
+            }
+        except (AttributeError, TypeError, ValueError) as exc:
+            extra_errors.append({"kind": "invalid_packet", "reviewer": "packet", "error": str(exc)})
     report = evaluate(
         reviews_a,
         reviews_b,
@@ -451,11 +539,21 @@ def main(argv: list[str] | None = None) -> int:
             "reviewer": reviewer_a or None,
             "schema": metadata_a.get("schema"),
             "packet_sha256": metadata_a.get("packet_sha256"),
+            "reviewer_kind": metadata_a.get("reviewer_kind"),
+            "role": metadata_a.get("role"),
+            "rubric_version": metadata_a.get("rubric_version"),
+            "model_id": metadata_a.get("model_id"),
+            "prompt_version": metadata_a.get("prompt_version"),
         },
         "b": {
             "reviewer": reviewer_b or None,
             "schema": metadata_b.get("schema"),
             "packet_sha256": metadata_b.get("packet_sha256"),
+            "reviewer_kind": metadata_b.get("reviewer_kind"),
+            "role": metadata_b.get("role"),
+            "rubric_version": metadata_b.get("rubric_version"),
+            "model_id": metadata_b.get("model_id"),
+            "prompt_version": metadata_b.get("prompt_version"),
         },
     }
     if args.adjudication:
@@ -463,7 +561,27 @@ def main(argv: list[str] | None = None) -> int:
             "reviewer": str(adjudication_metadata.get("reviewer") or "").strip() or None,
             "schema": adjudication_metadata.get("schema"),
             "packet_sha256": adjudication_metadata.get("packet_sha256"),
+            "reviewer_kind": adjudication_metadata.get("reviewer_kind"),
+            "role": adjudication_metadata.get("role"),
+            "rubric_version": adjudication_metadata.get("rubric_version"),
+            "model_id": adjudication_metadata.get("model_id"),
+            "prompt_version": adjudication_metadata.get("prompt_version"),
         }
+    reviewer_kinds = {
+        label: metadata.get("reviewer_kind")
+        for label, metadata in (("a", metadata_a), ("b", metadata_b))
+    }
+    if args.adjudication:
+        reviewer_kinds["adjudication"] = adjudication_metadata.get("reviewer_kind")
+    report["human_gate"] = (
+        "pass"
+        if report["status"] == "pass"
+        and all(kind == "human_independent" for kind in reviewer_kinds.values())
+        else "blocked"
+    )
+    report["review_mode"] = args.mode
+    if report["human_gate"] != "pass":
+        report["promotion"] = "blocked"
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"status": report["status"], "metrics": report["metrics"]}, ensure_ascii=False))

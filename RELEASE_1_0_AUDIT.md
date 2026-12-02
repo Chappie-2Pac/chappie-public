@@ -87,6 +87,11 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - [x] Eine deterministische, nicht-promotende Packet-Vorprüfung misst
       Quellenstützung, Quellen-/Ausgabedeckung, Kürzungen, Provenienzform,
       Quality-Flags und Duplikatrisiken; ihr Ergebnis bleibt immer `blocked`.
+- [x] Eine lokale, checkpoint-fähige LLM-Triage hydratisiert vollständige
+      JSONL-Evidenz, bindet Packet- und Quellen-Datei-Hashes, bleibt bei
+      Unsicherheit pending und kennzeichnet ihre Ergebnisse als
+      `automated_llm`; ein eigener `human-gate` verhindert die
+      Verwechslung mit unabhängiger menschlicher Abnahme.
 - [ ] Der semantische Goldstandard mit 200 realen Units, 20 Kontrollfällen,
       zwei unabhängigen Reviewern, Tiebreaker und gemessenen Release-Metriken
       ist noch nicht abgeschlossen.
@@ -110,8 +115,8 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Die QA-Härtungen sind in den lokalen QA-Commits enthalten; der Public-
   Exporter liest genau den Git-Tree und schreibt den exakten Commit in sein
   Manifest.
-- Aktueller QA-Lauf: Root-Suite `494 passed, 1 skipped`, `testsuite.py`
-  `426 passed` und Curator-Suite `68 passed`.
+- Aktueller QA-Lauf: Root-Suite `501 passed, 1 skipped`, `testsuite.py`
+  `433 passed` und Curator-Suite `68 passed`.
 - Ein PDF-End-to-End-Lauf meldete `diagnostics=4`, `recoveries=4`,
   `failures=0`; echte unreparierte Extraktionsfehler führen jetzt zu Exit 1.
 - Das Gold-Set `quality_fixtures/example_run_intro.*` läuft mit vollständiger
@@ -148,7 +153,7 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
   erstellt die kanonische Trainingsdatei erst nach einem nichtleeren Accepted-
   Nachweis. Das Training filtert `quality_status`, Provenienz und Reject-
   Entscheidungen zentral; `--include-review` kann diese Sperre nicht umgehen.
-- Die unabhängige Fidelity-Stichprobe erfasste 12 vollständige
+- Die reproduzierbare Fidelity-Fixture-Stichprobe erfasste 12 vollständige
   Rubrikentscheidungen (4 accept, 8 reject, 0 pending). Inhaltsverzeichnisse,
   Kursabschluss-Boilerplate, Duplikate, beschädigte Formeln und unvollständige
   Ein-Satz-/Outline-Ausgaben wurden verworfen; vollständige quelltreue
