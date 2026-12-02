@@ -110,8 +110,8 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Die QA-Härtungen sind in den lokalen QA-Commits enthalten; der Public-
   Exporter liest genau den Git-Tree und schreibt den exakten Commit in sein
   Manifest.
-- Aktueller QA-Lauf: Root-Suite `492 passed, 1 skipped`, `testsuite.py`
-  `424 passed` und Curator-Suite `68 passed`.
+- Aktueller QA-Lauf: Root-Suite `494 passed, 1 skipped`, `testsuite.py`
+  `426 passed` und Curator-Suite `68 passed`.
 - Ein PDF-End-to-End-Lauf meldete `diagnostics=4`, `recoveries=4`,
   `failures=0`; echte unreparierte Extraktionsfehler führen jetzt zu Exit 1.
 - Das Gold-Set `quality_fixtures/example_run_intro.*` läuft mit vollständiger
@@ -169,11 +169,11 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Der aktuelle Arbeitsbaum enthaelt bewusst getrennte, nicht exportierte
   Nutzerarbeitsdateien; sie gehoeren nicht in automatische Release-Commits.
 - Der zuletzt aufgezeichnete Source-only-Public-Export des QA-Kandidaten
-  enthielt 583 Quelldateien und schloss 33 bewusst interne/private Pfade aus,
+  enthielt 586 Quelldateien und schloss 33 bewusst interne/private Pfade aus,
   davon 7 historische Legacy-Ollama-Dateien; der exakte Quellcommit und die
   nach jedem weiteren Commit neu zu prüfende Dateizahl stehen im
   Public-Manifest. Das zugehörige Staging bestand mit
-  `pytest` `483 passed, 7 skipped`, `testsuite.py` `423 passed, 1 skipped`,
+  `pytest` `485 passed, 7 skipped`, `testsuite.py` `425 passed, 1 skipped`,
   Curator-Tests `60 passed, 5 skipped`, Python-Kompilierung, Gitleaks,
   Installer-Dry-Run, beiden Rust-Crates mit je 5 Unit-Tests, Release-Builds,
   Wheel-Bau und einem realen tmux-CLI-Start/Exit. Diese lokale Bilanz ist noch
