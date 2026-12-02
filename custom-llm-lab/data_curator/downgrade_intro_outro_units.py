@@ -76,6 +76,9 @@ def main():
             SELECT decision
             FROM teaching_unit_reviews
             WHERE unit_id = ?
+            ORDER BY created_at DESC NULLS LAST,
+                     CAST(review_id AS VARCHAR) DESC NULLS LAST
+            LIMIT 1
             """,
             (unit_id,),
         ).fetchone()

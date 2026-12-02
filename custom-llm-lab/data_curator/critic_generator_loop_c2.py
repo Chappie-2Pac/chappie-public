@@ -10,12 +10,18 @@ def main():
     con = duckdb.connect(DB_PATH)
 
     units = con.execute("""
+        WITH latest_reviews AS (
+            SELECT unit_id, decision
+            FROM teaching_unit_reviews
+            QUALIFY ROW_NUMBER() OVER (
+                PARTITION BY unit_id
+                ORDER BY created_at DESC NULLS LAST,
+                         CAST(review_id AS VARCHAR) DESC NULLS LAST
+            ) = 1
+        )
         SELECT unit_id, content
         FROM teaching_units
-        WHERE unit_id IN (
-            SELECT unit_id FROM teaching_unit_reviews
-            WHERE decision = 'revise'
-        )
+        WHERE unit_id IN (SELECT unit_id FROM latest_reviews WHERE decision = 'revise')
         LIMIT 10
     """).fetchall()
 

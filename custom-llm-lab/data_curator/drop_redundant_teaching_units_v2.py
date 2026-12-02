@@ -45,9 +45,18 @@ def main():
 
     rows = con.execute(
         """
+        WITH latest_reviews AS (
+            SELECT unit_id, decision
+            FROM teaching_unit_reviews
+            QUALIFY ROW_NUMBER() OVER (
+                PARTITION BY unit_id
+                ORDER BY created_at DESC NULLS LAST,
+                         CAST(review_id AS VARCHAR) DESC NULLS LAST
+            ) = 1
+        )
         SELECT u.unit_id, u.content
         FROM teaching_units u
-        LEFT JOIN teaching_unit_reviews r USING(unit_id)
+        LEFT JOIN latest_reviews r USING(unit_id)
         WHERE u.unit_type = 'curated'
           AND (r.decision IS NULL OR r.decision != 'drop')
         """
