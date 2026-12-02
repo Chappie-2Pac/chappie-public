@@ -88,6 +88,44 @@ def test_teaching_unit_audit_records_explicit_rubric_review(tmp_path: Path):
     assert report["manual_review_sample"][0]["review_status"] == "accept"
 
 
+def test_teaching_unit_audit_accounts_for_short_course_stubs(tmp_path: Path):
+    source_root = tmp_path / "sources"
+    source_root.mkdir()
+    (source_root / "coming-soon.txt").write_text("# Coming Soon", encoding="utf-8")
+    (source_root / "resource-pointer.txt").write_text(
+        "Download the code files from resources", encoding="utf-8"
+    )
+    (source_root / "question-stub.txt").write_text(
+        "What is the primary benefit of this lecture?", encoding="utf-8"
+    )
+    (source_root / "short-unknown.txt").write_text(
+        "A video model learns features from data.", encoding="utf-8"
+    )
+    units = tmp_path / "units.jsonl"
+    units.write_text("", encoding="utf-8")
+
+    report = audit(units, source_root, sample_size=0)
+
+    inventory = report["source_inventory"]
+    assert inventory["status_reasons"] == {
+        "below_min_chars": 1,
+        "intentional_non_teaching_stub": 3,
+    }
+    assert inventory["intentional_non_teaching_sources"] == 3
+    assert inventory["content_sources"] == 1
+    assert inventory["content_coverage"] == 0.0
+    classifications = {
+        item["content_classification"]
+        for item in inventory["sources"]
+    }
+    assert classifications == {
+        "course_placeholder",
+        "resource_pointer",
+        "question_stub",
+        None,
+    }
+
+
 def test_teaching_unit_audit_does_not_guess_duplicate_basenames(tmp_path: Path):
     source_root = tmp_path / "sources"
     first = source_root / "one" / "lesson.txt"
@@ -129,3 +167,14 @@ def test_broad_fidelity_evidence_artifact_is_explicitly_partial() -> None:
     assert artifact["snapshot"]["rejected"] == 8
     assert artifact["snapshot"]["pending"] == 0
     assert "not an independent two-reviewer gold standard" in artifact["reviewer_model"]
+
+    coverage = json.loads(
+        (Path(__file__).resolve().parents[1] / "quality_fixtures" / "broad_v6_source_coverage.example.json")
+        .read_text(encoding="utf-8")
+    )
+    assert coverage["snapshot"]["source_inventory"] == 2627
+    assert coverage["snapshot"]["represented_teaching_sources"] == 2598
+    assert coverage["snapshot"]["intentional_non_teaching_sources"] == 29
+    assert coverage["snapshot"]["content_coverage"] == 1.0
+    assert len(coverage["excluded_non_teaching_sources"]) == 29
+    assert coverage["snapshot"]["unclassified_unrepresented_sources"] == 0

@@ -6,9 +6,11 @@ and keep everything traceable. It is GPU-first, layered, and non-autonomous by d
 the complete public source tree; runtime data, model weights, caches, and
 private working notes are intentionally excluded. Interfaces and pipelines
 remain extensible. This is an unpublished local 1.0.0 release candidate:
-technical acceptance is still blocked by historical source coverage, semantic
-Teaching-Unit review, and the final end-to-end training promotion gate. No
-GitHub tag or release has been published.
+the current broad source snapshot has deterministic content coverage 1.0 with
+29 explicit non-teaching stubs documented separately, while technical
+acceptance remains blocked by semantic Teaching-Unit review and the final
+end-to-end training promotion gate. No GitHub tag or release has been
+published.
 
 ## What Chappie does
 

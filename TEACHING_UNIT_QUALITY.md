@@ -127,6 +127,11 @@ Die lokalen Artefakte zeigen, warum diese Trennung notwendig ist:
   als `quality_fixtures/broad_v6_manual_review.example.json` abgelegt. Sie
   umfasst 12 explizite Einzelentscheidungen (4 accept, 8 reject, 0 pending),
   ist aber ausdrücklich keine Zwei-Reviewer-/200-Unit-Goldstandard-Abnahme.
+- Die zugehörige Quellenbilanz ist als
+  `quality_fixtures/broad_v6_source_coverage.example.json` versioniert. Sie
+  weist 2.598 vertretene Inhaltsquellen und 29 explizit klassifizierte
+  Nicht-Lehrinhalt-Stubs aus; die deterministische Inhaltsabdeckung beträgt
+  1.0. Das ist eine Abdeckungsbilanz, kein semantischer Qualitätsnachweis.
 
 Diese Zahlen dürfen nicht als Qualitätsquote des finalen Modells interpretiert
 werden. Besonders die 1.845 fehlenden Entscheidungen zeigen, dass der Bestand

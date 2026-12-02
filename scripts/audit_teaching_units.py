@@ -165,6 +165,42 @@ def _file_metadata(path: Path, source_root: Path) -> dict[str, Any]:
     }
 
 
+def _classify_short_non_teaching_source(text: str) -> str | None:
+    """Classify short files that are explicit course/platform stubs.
+
+    These files must remain visible in the audit, but generating a teaching
+    unit from a link, a ``Coming Soon`` marker, or a platform housekeeping
+    sentence would add noise rather than recover source content.  The
+    classifier is intentionally narrow and only runs after the normal
+    minimum-length check; unknown short files remain ``below_min_chars``.
+    """
+
+    normalized = " ".join(text.split()).casefold()
+    if not normalized:
+        return None
+    if "coming soon" in normalized:
+        return "course_placeholder"
+    if "filled out due to udemy not allowing deleting" in normalized:
+        return "platform_metadata"
+    if normalized.endswith("?"):
+        return "question_stub"
+    pointer_markers = (
+        "click here to view the instructional course lab",
+        "there is a direct link to access the video",
+        "pdf attached to this lecture as a resource",
+        "download the code files from resources",
+        "please find the resources for section",
+        "the excel working file is attached in this section",
+        "see the pdf attached in the resources-section",
+        "you can download project files from this lecture",
+        "please download \"project 4 - marketing campaign app\" source code from this section",
+        "source code - downloadable",
+    )
+    if any(marker in normalized for marker in pointer_markers):
+        return "resource_pointer"
+    return None
+
+
 def audit(
     units_path: Path,
     source_root: Path,
@@ -219,6 +255,7 @@ def audit(
     for path in inventory:
         record = _file_metadata(path, source_root)
         relative = record["relative_path"]
+        content_classification: str | None = None
         if relative in unit_counts:
             status = "represented"
             reason = "at_least_one_unit_emitted"
@@ -240,7 +277,12 @@ def audit(
             if not text:
                 reason = "empty_source"
             elif len(text) < min_chars:
-                reason = "below_min_chars"
+                content_classification = _classify_short_non_teaching_source(text)
+                reason = (
+                    "intentional_non_teaching_stub"
+                    if content_classification
+                    else "below_min_chars"
+                )
             else:
                 reason = "no_unit_emitted_after_section_rules"
         record.update(
@@ -249,6 +291,7 @@ def audit(
                 "reason": reason,
                 "unit_count": unit_counts.get(relative, 0),
                 "unit_statuses": dict(sorted(unit_statuses.get(relative, {}).items())),
+                "content_classification": content_classification,
             }
         )
         status_counts[reason] += 1
@@ -278,6 +321,10 @@ def audit(
     )
     represented = sum(1 for item in source_records if item["status"] == "represented")
     total_sources = len(source_records)
+    intentional_non_teaching = sum(
+        1 for item in source_records if item["reason"] == "intentional_non_teaching_stub"
+    )
+    content_sources = total_sources - intentional_non_teaching
     sample = _sample_units(units, sample_size)
     manual_review = manual_review if isinstance(manual_review, dict) else {}
     manual_reviewed = 0
@@ -328,6 +375,9 @@ def audit(
             "total_sources": total_sources,
             "represented_sources": represented,
             "coverage": round(represented / total_sources, 6) if total_sources else None,
+            "intentional_non_teaching_sources": intentional_non_teaching,
+            "content_sources": content_sources,
+            "content_coverage": round(represented / content_sources, 6) if content_sources else None,
             "status_reasons": dict(sorted(status_counts.items())),
             "unit_reference_issues": dict(sorted(source_reference_issues.items())),
             "unit_reference_issue_examples": source_reference_examples,
