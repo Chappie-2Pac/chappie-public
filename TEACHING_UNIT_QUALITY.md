@@ -24,27 +24,41 @@ erforderlich.
 
 ## Realistischer Goldstandard- und Metrikplan
 
-Vor einer 1.0-Freigabe wird ein versionierter, kleiner Goldstandard außerhalb
-der Laufzeitdaten angelegt:
+Für eine belastbare 1.0-Freigabe wird ein versionierter, kleiner Goldstandard
+außerhalb der Laufzeitdaten benötigt. Der operative Review-Pfad ist inzwischen
+konkret definiert:
 
 - 200 reale Einheiten, stratifiziert nach strukturiertem Schema und
   `instruction/input/output`, Unit-Typ, Quelle/Sprache, Länge, Reparaturstatus
   und Review-Status.
-- 20 absichtlich schwierige Kontrollfälle: Halluzination mit einem gemeinsamen
+- 20 deterministische Kontrollfälle aus bereits akzeptierten Units. Diese
+  Kontrollen prüfen die Reproduzierbarkeit der Reviewer, sind aber **keine
+  unabhängigen semantischen Goldlabels**. Zusätzlich werden schwierige Fälle
+  gesucht, etwa Halluzination mit einem gemeinsamen
   Schlüsselwort, Negationswechsel, fehlende Quelle, Kurs-Boilerplate,
   Übersetzung/Sprachwechsel und Near-Duplicate.
-- Zwei unabhängige fachkundige Bewertungen pro Einheit, bei Uneinigkeit eine
-  dritte Entscheidung. Die automatische Bewertung wird den Personen bei der
-  Annotation nicht angezeigt.
+- Zwei unabhängige fachkundige Bewertungen pro Einheit, bei Uneinigkeit und bei
+  jeder Rubrikdifferenz eine dritte Adjudication. Die automatische Bewertung,
+  Qualitätsflags und die Control-Rolle werden im Reviewer-Frontend nicht
+  angezeigt. Reviewer-Dateien tragen außerdem ihre Identität und den SHA-256-
+  Hash des exakt bewerteten Packets.
 
-Jede Einheit erhält mindestens diese Goldfelder:
+Der derzeit implementierte Rubrikvertrag ist bewusst binär und fail-closed:
 
-- `source_entailment`: 0 = nicht belegt, 1 = teilweise/unklar, 2 = vollständig
-  aus der Quelle ableitbar.
-- `factual_correctness`: 0/1/2 für falsch, gemischt/unklar, korrekt.
-- `completeness`, `clarity`, `pedagogical_usefulness`: jeweils 0/1/2.
-- `boilerplate_or_noise`, `provenance_ok` und die endgültige Entscheidung
-  `accept`, `review` oder `reject`.
+- `source_faithfulness`, `specificity`, `completeness`, `no_invented_claims`
+  und `duplicate_free`, jeweils `pass` oder `fail`.
+- Die Entscheidung lautet `accept` oder `reject`. `accept` ist nur mit fünfmal
+  `pass` gültig; eine offene oder fehlende Dimension bleibt gesperrt.
+- Der Reviewer-Auswerter verlangt mindestens 200 gemeinsame Units, 20 Controls,
+  getrennte Reviewer-Identitäten, identische Packet-ID-Mengen, den passenden
+  Packet-Hash, vollständige Dimensionen und Cohen-Kappa mindestens 0,80 für
+  Entscheidung und Rubriken. Entscheidungs- und Rubrikdifferenzen müssen
+  separat adjudiziert werden.
+
+Die früheren 0/1/2-Felder (`source_entailment`, `factual_correctness`,
+`clarity`, `pedagogical_usefulness`) bleiben ein möglicher fachlicher Ausbau,
+sind aber nicht der aktuelle Release-Gate-Vertrag und dürfen nicht als bereits
+gemessene 1.0-Metrik ausgegeben werden.
 
 Die Release-Metriken werden auf einem Kalibrierungsteil und einem unangetasteten
 Prüfteil getrennt ausgewiesen:
@@ -56,8 +70,10 @@ Prüfteil getrennt ausgewiesen:
   `accepted`.
 - **Review-Rate und Coverage:** Wie viele Einheiten werden geprüft bzw. wie
   viel Material bleibt nach dem Gate nutzbar.
-- **Interrater-Übereinstimmung:** gewichtetes Kappa oder Krippendorffs Alpha;
-  Zielwert mindestens 0,70 vor einer Promotion.
+- **Interrater-Übereinstimmung:** beobachtete Übereinstimmung und Cohen-Kappa
+  je Entscheidung und Rubrik; der aktuelle technische Gate-Wert ist mindestens
+  0,80 bei mindestens 200 gemeinsamen Units. Ein bestandenes Agreement-Gate
+  beweist keine fachliche Wahrheit.
 - **Idempotenz und Textverlust:** zwei identische Durchläufe, Hash-/Segment-
   Vergleich und 0 unbegründete Textverluste.
 
@@ -154,8 +170,11 @@ Richtigkeit.
 
 Für die verbleibenden Fälle erzeugt `scripts/build_teaching_review_packet.py`
 ein begrenztes JSON-Paket mit Quellen-/Evidenz-Ausschnitten und fünf offenen
-Rubrikdimensionen. `validate_review_packet.py --require-resolved` blockiert
-solange eine Entscheidung `pending` ist.
+Rubrikdimensionen. Strukturierte `core_idea`-/`key_points`-Units werden dabei
+ebenfalls lesbar dargestellt; Kürzungen werden markiert. `validate_review_packet.py
+--require-resolved` blockiert solange eine Entscheidung `pending` ist. Der
+Review-Auswerter blockiert zusätzlich fehlende unabhängige Reviewer, einen
+fremden Packet-Hash und ungeklärte Rubrikdifferenzen.
 
 Der LLM-Extractor akzeptiert eine Einheit nur, wenn `type`, `topic`, `core_idea`,
 `why_it_matters` und mindestens ein `key_points`-Eintrag nichtleer vorhanden

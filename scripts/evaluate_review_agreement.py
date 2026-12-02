@@ -11,6 +11,7 @@ size, low Cohen's kappa, and unresolved disagreements keep promotion blocked.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from collections import Counter
 from pathlib import Path
@@ -72,17 +73,24 @@ def _iter_review_items(payload: object) -> Iterable[tuple[str, object]]:
                 yield "", item
 
 
-def load_reviews(path: Path) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
-    """Load one reviewer map and return normalized records plus structural errors."""
+def load_reviews(
+    path: Path,
+) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    """Load one reviewer map, normalized records, errors, and top-level metadata."""
 
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        return {}, [{"kind": "invalid_json", "path": str(path), "error": str(exc)}]
+        return {}, [{"kind": "invalid_json", "path": str(path), "error": str(exc)}], {}
 
     records: dict[str, dict[str, Any]] = {}
     errors: list[dict[str, Any]] = []
+    metadata = {
+        key: payload.get(key)
+        for key in ("schema", "reviewer", "packet", "packet_sha256")
+    } if isinstance(payload, dict) else {}
     for record_id, raw in _iter_review_items(payload):
+        record_id = str(record_id).strip()
         if not record_id:
             errors.append({"kind": "missing_id"})
             continue
@@ -106,7 +114,31 @@ def load_reviews(path: Path) -> tuple[dict[str, dict[str, Any]], list[dict[str, 
         }
         if decision is None:
             errors.append({"kind": "invalid_decision", "id": record_id})
-    return records, errors
+    return records, errors, metadata
+
+
+def _review_contract_errors(reviews: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return semantic contract errors that a loader cannot infer from labels alone."""
+
+    errors: list[dict[str, Any]] = []
+    for record_id, review in reviews.items():
+        if not isinstance(review, dict):
+            errors.append({"kind": "review_not_object", "id": record_id})
+            continue
+        decision = _canonical_decision(review.get("decision", review.get("review_decision")))
+        dimensions_raw = review.get("dimensions", review.get("review_dimensions"))
+        dimensions = dimensions_raw if isinstance(dimensions_raw, dict) else {}
+        failed_dimensions = [
+            name for name in REVIEW_DIMENSIONS
+            if _canonical_dimension(dimensions.get(name)) == "fail"
+        ]
+        if decision == "accept" and failed_dimensions:
+            errors.append({
+                "kind": "accept_with_failed_dimension",
+                "id": record_id,
+                "dimensions": failed_dimensions,
+            })
+    return errors
 
 
 def _cohen_kappa(left: list[str], right: list[str]) -> float | None:
@@ -134,19 +166,28 @@ def evaluate(
     errors_b: list[dict[str, Any]] | None = None,
     extra_errors: list[dict[str, Any]] | None = None,
     adjudication: dict[str, dict[str, Any]] | None = None,
+    expected_ids: set[str] | None = None,
+    expected_control_ids: set[str] | None = None,
     min_items: int = 200,
     min_kappa: float = 0.8,
+    min_controls: int = 20,
 ) -> dict[str, Any]:
     errors = [
         *[dict(error, reviewer="a") for error in (errors_a or [])],
         *[dict(error, reviewer="b") for error in (errors_b or [])],
         *(extra_errors or []),
+        *[dict(error, reviewer="a") for error in _review_contract_errors(reviewer_a)],
+        *[dict(error, reviewer="b") for error in _review_contract_errors(reviewer_b)],
     ]
     ids_a = set(reviewer_a)
     ids_b = set(reviewer_b)
     common = sorted(ids_a & ids_b)
     missing_a = sorted(ids_b - ids_a)
     missing_b = sorted(ids_a - ids_b)
+    expected_missing_a = sorted((expected_ids or set()) - ids_a)
+    expected_missing_b = sorted((expected_ids or set()) - ids_b)
+    unexpected_a = sorted(ids_a - expected_ids) if expected_ids is not None else []
+    unexpected_b = sorted(ids_b - expected_ids) if expected_ids is not None else []
     comparable = [
         record_id
         for record_id in common
@@ -201,6 +242,25 @@ def evaluate(
     unresolved_disagreements = [
         record_id for record_id in disagreements if record_id not in adjudicated_disagreements
     ]
+    dimension_disagreements_by_record: dict[str, list[str]] = {}
+    for dimension, record_ids in dimension_disagreements.items():
+        for record_id in record_ids:
+            dimension_disagreements_by_record.setdefault(record_id, []).append(dimension)
+    adjudicated_dimension_disagreements = [
+        record_id
+        for record_id, dimensions in sorted(dimension_disagreements_by_record.items())
+        if isinstance(adjudication.get(record_id), dict)
+        and isinstance(adjudication[record_id].get("dimensions"), dict)
+        and all(
+            _canonical_dimension(adjudication[record_id]["dimensions"].get(dimension)) is not None
+            for dimension in dimensions
+        )
+    ]
+    unresolved_dimension_disagreements = [
+        record_id
+        for record_id in sorted(dimension_disagreements_by_record)
+        if record_id not in adjudicated_dimension_disagreements
+    ]
     incomplete_dimensions = sorted(
         record_id
         for record_id in common
@@ -210,17 +270,30 @@ def evaluate(
             for name in REVIEW_DIMENSIONS
         )
     )
+    comparable_set = set(comparable)
+    control_items = len((expected_control_ids or set()) & comparable_set)
 
     criteria = {
         "minimum_items": len(comparable) >= max(0, min_items),
         "same_item_set": not missing_a and not missing_b,
+        "packet_item_set": (
+            expected_ids is None
+            or (ids_a == expected_ids and ids_b == expected_ids)
+        ),
+        "minimum_controls": (
+            expected_control_ids is None
+            or control_items >= max(0, min_controls)
+        ),
         "complete_dimensions": not incomplete_dimensions,
         "decision_kappa": decision_kappa is not None and decision_kappa >= min_kappa,
         "dimension_kappa": all(
             metric["cohen_kappa"] is not None and metric["cohen_kappa"] >= min_kappa
             for metric in dimension_report.values()
         ),
-        "disagreements_adjudicated": not unresolved_disagreements,
+        "decision_disagreements_adjudicated": not unresolved_disagreements,
+        "dimension_disagreements_adjudicated": not unresolved_dimension_disagreements,
+        "disagreements_adjudicated": not unresolved_disagreements
+        and not unresolved_dimension_disagreements,
     }
     status = "fail" if errors else ("pass" if all(criteria.values()) else "review_pending")
     return {
@@ -230,8 +303,17 @@ def evaluate(
         "errors": errors[:100],
         "reviewer_counts": {"a": len(reviewer_a), "b": len(reviewer_b)},
         "missing_ids": {"from_a": missing_a[:100], "from_b": missing_b[:100]},
+        "packet_ids": {
+            "expected_count": len(expected_ids) if expected_ids is not None else None,
+            "controls_expected": len(expected_control_ids) if expected_control_ids is not None else None,
+            "missing_from_a": expected_missing_a[:100],
+            "missing_from_b": expected_missing_b[:100],
+            "unexpected_in_a": unexpected_a[:100],
+            "unexpected_in_b": unexpected_b[:100],
+        },
         "metrics": {
             "comparable_items": len(comparable),
+            "control_items": control_items,
             "decision_observed_agreement": (
                 round(decision_agreement, 6) if decision_agreement is not None else None
             ),
@@ -239,11 +321,18 @@ def evaluate(
             "decision_disagreements": len(disagreements),
             "adjudicated_disagreements": len(adjudicated_disagreements),
             "unresolved_disagreements": len(unresolved_disagreements),
+            "dimension_disagreements": sum(
+                len(record_ids) for record_ids in dimension_disagreements.values()
+            ),
+            "adjudicated_dimension_disagreements": len(adjudicated_dimension_disagreements),
+            "unresolved_dimension_disagreements": len(unresolved_dimension_disagreements),
             "incomplete_dimension_items": len(incomplete_dimensions),
             "dimension_agreement": dimension_report,
         },
         "criteria": criteria,
         "disagreement_ids": disagreements[:100],
+        "unresolved_disagreement_ids": unresolved_disagreements[:100],
+        "unresolved_dimension_disagreement_ids": unresolved_dimension_disagreements[:100],
         "dimension_disagreement_ids": {
             key: values[:100] for key, values in dimension_disagreements.items()
         },
@@ -259,20 +348,90 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--review-a", type=Path, required=True)
     parser.add_argument("--review-b", type=Path, required=True)
+    parser.add_argument("--packet", type=Path, required=True, help="The exact packet both reviewers must cover")
     parser.add_argument("--adjudication", type=Path)
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--min-items", type=int, default=200)
     parser.add_argument("--min-kappa", type=float, default=0.8)
+    parser.add_argument("--min-controls", type=int, default=20)
     args = parser.parse_args(argv)
-    if args.min_items < 0 or not 0.0 <= args.min_kappa <= 1.0:
-        parser.error("--min-items must be non-negative and --min-kappa must be between 0 and 1")
-    reviews_a, errors_a = load_reviews(args.review_a)
-    reviews_b, errors_b = load_reviews(args.review_b)
+    if args.min_items < 0 or args.min_controls < 0 or not 0.0 <= args.min_kappa <= 1.0:
+        parser.error("--min-items and --min-controls must be non-negative; --min-kappa must be between 0 and 1")
+    reviews_a, errors_a, metadata_a = load_reviews(args.review_a)
+    reviews_b, errors_b, metadata_b = load_reviews(args.review_b)
     adjudication: dict[str, dict[str, Any]] | None = None
     extra_errors: list[dict[str, Any]] = []
+    try:
+        review_a_path = args.review_a.expanduser().resolve()
+        review_b_path = args.review_b.expanduser().resolve()
+        if review_a_path == review_b_path:
+            extra_errors.append({"kind": "same_reviewer_file", "reviewer": "metadata"})
+    except OSError as exc:
+        extra_errors.append({"kind": "review_path_error", "reviewer": "metadata", "error": str(exc)})
+
+    reviewer_a = str(metadata_a.get("reviewer") or "").strip()
+    reviewer_b = str(metadata_b.get("reviewer") or "").strip()
+    if not reviewer_a:
+        extra_errors.append({"kind": "missing_reviewer_identity", "reviewer": "a"})
+    if not reviewer_b:
+        extra_errors.append({"kind": "missing_reviewer_identity", "reviewer": "b"})
+    if reviewer_a and reviewer_b and reviewer_a == reviewer_b:
+        extra_errors.append({"kind": "reviewer_identity_not_independent", "reviewer": reviewer_a})
+
+    try:
+        packet_sha256 = hashlib.sha256(args.packet.read_bytes()).hexdigest()
+    except OSError as exc:
+        packet_sha256 = ""
+        extra_errors.append({"kind": "packet_read_error", "reviewer": "packet", "error": str(exc)})
+
+    for label, metadata in (("a", metadata_a), ("b", metadata_b)):
+        if metadata.get("schema") != "teaching-unit-review-v1":
+            extra_errors.append({"kind": "invalid_reviewer_schema", "reviewer": label})
+        if not metadata.get("packet_sha256"):
+            extra_errors.append({"kind": "missing_packet_hash", "reviewer": label})
+        elif metadata.get("packet_sha256") != packet_sha256:
+            extra_errors.append({"kind": "packet_hash_mismatch", "reviewer": label})
+
     if args.adjudication:
-        adjudication, adjudication_errors = load_reviews(args.adjudication)
+        adjudication, adjudication_errors, adjudication_metadata = load_reviews(args.adjudication)
         extra_errors.extend(dict(error, reviewer="adjudication") for error in adjudication_errors)
+        extra_errors.extend(
+            dict(error, reviewer="adjudication")
+            for error in _review_contract_errors(adjudication)
+        )
+        if adjudication_metadata.get("schema") != "teaching-unit-review-v1":
+            extra_errors.append({"kind": "invalid_reviewer_schema", "reviewer": "adjudication"})
+        adjudicator = str(adjudication_metadata.get("reviewer") or "").strip()
+        if not adjudicator:
+            extra_errors.append({"kind": "missing_reviewer_identity", "reviewer": "adjudication"})
+        elif adjudicator in {reviewer_a, reviewer_b}:
+            extra_errors.append({"kind": "adjudicator_not_independent", "reviewer": adjudicator})
+        if not adjudication_metadata.get("packet_sha256"):
+            extra_errors.append({"kind": "missing_packet_hash", "reviewer": "adjudication"})
+        elif adjudication_metadata.get("packet_sha256") != packet_sha256:
+            extra_errors.append({"kind": "packet_hash_mismatch", "reviewer": "adjudication"})
+    expected_ids: set[str] | None = None
+    expected_control_ids: set[str] | None = None
+    try:
+        packet_payload = json.loads(args.packet.read_text(encoding="utf-8"))
+        if not isinstance(packet_payload, dict) or packet_payload.get("schema") != "teaching-unit-review-v1":
+            raise ValueError("packet has unsupported or missing schema")
+        packet_items = packet_payload.get("items") if isinstance(packet_payload, dict) else None
+        if not isinstance(packet_items, list):
+            raise ValueError("packet must contain an items list")
+        if any(not isinstance(item, dict) for item in packet_items):
+            raise ValueError("packet contains a non-object item")
+        packet_ids = [str(item.get("id") or item.get("unit_id") or "").strip() for item in packet_items]
+        if any(not record_id for record_id in packet_ids) or len(set(packet_ids)) != len(packet_ids):
+            raise ValueError("packet contains missing or duplicate ids")
+        expected_ids = set(packet_ids)
+        expected_control_ids = {
+            str(item.get("id") or item.get("unit_id") or "").strip()
+            for item in packet_items
+            if isinstance(item, dict) and item.get("control") is True
+        }
+    except (OSError, json.JSONDecodeError, AttributeError, TypeError, ValueError) as exc:
+        extra_errors.append({"kind": "invalid_packet", "reviewer": "packet", "error": str(exc)})
     report = evaluate(
         reviews_a,
         reviews_b,
@@ -280,9 +439,31 @@ def main(argv: list[str] | None = None) -> int:
         errors_b=errors_b,
         extra_errors=extra_errors,
         adjudication=adjudication,
+        expected_ids=expected_ids,
+        expected_control_ids=expected_control_ids,
         min_items=args.min_items,
         min_kappa=args.min_kappa,
+        min_controls=args.min_controls,
     )
+    report["packet_sha256"] = packet_sha256 or None
+    report["reviewer_metadata"] = {
+        "a": {
+            "reviewer": reviewer_a or None,
+            "schema": metadata_a.get("schema"),
+            "packet_sha256": metadata_a.get("packet_sha256"),
+        },
+        "b": {
+            "reviewer": reviewer_b or None,
+            "schema": metadata_b.get("schema"),
+            "packet_sha256": metadata_b.get("packet_sha256"),
+        },
+    }
+    if args.adjudication:
+        report["reviewer_metadata"]["adjudication"] = {
+            "reviewer": str(adjudication_metadata.get("reviewer") or "").strip() or None,
+            "schema": adjudication_metadata.get("schema"),
+            "packet_sha256": adjudication_metadata.get("packet_sha256"),
+        }
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"status": report["status"], "metrics": report["metrics"]}, ensure_ascii=False))

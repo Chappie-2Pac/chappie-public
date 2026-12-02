@@ -1,6 +1,13 @@
+from __future__ import annotations
+
 import json
 import subprocess
 import sys
+from pathlib import Path
+
+import pytest
+
+from scripts.build_teaching_review_packet import build
 
 
 def test_teaching_review_packet_is_bounded_and_pending(tmp_path):
@@ -95,3 +102,78 @@ def test_stratified_packet_reserves_explicit_controls(tmp_path):
         "review_short",
         "review_source_noise",
     }
+def _write_records(path: Path, records: list[dict]) -> None:
+    path.write_text("".join(json.dumps(record) + "\n" for record in records), encoding="utf-8")
+
+
+def test_builder_uses_structured_unit_fields_and_marks_truncation(tmp_path: Path) -> None:
+    source = tmp_path / "quality.jsonl"
+    output = tmp_path / "packet.json"
+    _write_records(
+        source,
+        [
+            {
+                "unit_id": "accepted-1",
+                "quality_status": "accepted",
+                "source_excerpt": "source text that is longer",
+                "core_idea": "unit text that is longer",
+            },
+            {
+                "unit_id": "review-1",
+                "quality_status": "review",
+                "source_text": "review source text",
+                "key_points": ["first point", "second point"],
+                "quality_flags": ["review_short"],
+            },
+        ],
+    )
+
+    report = build(
+        source,
+        output,
+        excerpt_chars=8,
+        limit=2,
+        include_accepted=True,
+        control_count=1,
+    )
+
+    assert report["control_items"] == 1
+    assert report["packet_items"] == 2
+    accepted, review = report["items"]
+    assert accepted["source_excerpt"] == "source t"
+    assert accepted["unit_output"] == "unit tex"
+    assert accepted["source_truncated"] is True
+    assert accepted["unit_truncated"] is True
+    assert review["source_excerpt"] == "review s"
+    assert review["unit_output"] == "first po"
+    assert review["control"] is False
+
+
+def test_builder_fails_closed_for_duplicate_ids_and_control_shortfall(tmp_path: Path) -> None:
+    source = tmp_path / "quality.jsonl"
+    output = tmp_path / "packet.json"
+    _write_records(
+        source,
+        [
+            {"unit_id": "same", "quality_status": "review", "input": "a", "output": "b"},
+            {"unit_id": "same", "quality_status": "review", "input": "c", "output": "d"},
+        ],
+    )
+    with pytest.raises(ValueError, match="duplicate ids"):
+        build(source, output)
+
+    _write_records(
+        source,
+        [{"unit_id": "only-review", "quality_status": "review", "input": "a", "output": "b"}],
+    )
+    with pytest.raises(ValueError, match="accepted controls"):
+        build(source, output, limit=1, include_accepted=True, control_count=1)
+
+
+def test_builder_rejects_selected_records_without_stable_ids(tmp_path: Path) -> None:
+    source = tmp_path / "quality.jsonl"
+    output = tmp_path / "packet.json"
+    _write_records(source, [{"quality_status": "review", "input": "a", "output": "b"}])
+
+    with pytest.raises(ValueError, match="stable id"):
+        build(source, output)

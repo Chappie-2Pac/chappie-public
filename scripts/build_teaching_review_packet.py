@@ -36,9 +36,31 @@ def _records(path: Path) -> Iterable[dict[str, Any]]:
             yield value
 
 
+def _text_value(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "\n".join(str(item) for item in value if isinstance(item, (str, int, float)))
+    return ""
+
+
+def _first_text(record: dict[str, Any], fields: tuple[str, ...]) -> str:
+    for field in fields:
+        text = _text_value(record.get(field)).strip()
+        if text:
+            return text
+    return ""
+
+
 def _bounded(value: Any, limit: int) -> str:
-    text = value if isinstance(value, str) else ""
-    return text if limit <= 0 else text[:limit]
+    return _bounded_with_flag(value, limit)[0]
+
+
+def _bounded_with_flag(value: Any, limit: int) -> tuple[str, bool]:
+    text = _text_value(value)
+    if limit <= 0 or len(text) <= limit:
+        return text, False
+    return text[:limit], True
 
 
 def _severity(flags: list[str]) -> int:
@@ -63,7 +85,7 @@ def _record_key(record: dict[str, Any]) -> str:
         or record.get("source_path")
         or record.get("source_file")
         or ""
-    )
+    ).strip()
 
 
 def _stratified_select(records: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
@@ -134,6 +156,10 @@ def build(
             )
         )
         control_records = accepted[:control_count]
+        if len(control_records) < control_count:
+            raise ValueError(
+                f"Requested {control_count} accepted controls, found only {len(control_records)}"
+            )
     control_ids = {_record_key(record) for record in control_records}
     if control_count:
         # A gold packet gets the requested controls plus non-accepted strata;
@@ -156,9 +182,18 @@ def build(
     seen_ids: Counter[str] = Counter()
     for record in selected:
         record_id = _record_key(record)
-        if record_id:
-            seen_ids[record_id] += 1
+        if not record_id:
+            raise ValueError("Selected teaching-unit record has no stable id")
+        seen_ids[record_id] += 1
         flags = [str(flag) for flag in record.get("quality_flags", []) if flag]
+        source_text, source_truncated = _bounded_with_flag(
+            _first_text(record, ("input", "source_excerpt", "source_text", "text")),
+            excerpt_chars,
+        )
+        unit_text, unit_truncated = _bounded_with_flag(
+            _first_text(record, ("output", "core_idea", "why_it_matters", "key_points", "facts", "text")),
+            excerpt_chars,
+        )
         items.append(
             {
                 "id": record_id,
@@ -170,8 +205,10 @@ def build(
                 "quality_status": record.get("quality_status"),
                 "quality_flags": flags,
                 "provenance_flags": record.get("provenance_flags", []),
-                "source_excerpt": _bounded(record.get("input"), excerpt_chars),
-                "unit_output": _bounded(record.get("output"), excerpt_chars),
+                "source_excerpt": source_text,
+                "unit_output": unit_text,
+                "source_truncated": source_truncated,
+                "unit_truncated": unit_truncated,
                 "extractive_evidence": record.get("teaching_unit_extractive_evidence"),
                 "lexical_evidence": record.get("teaching_unit_evidence"),
                 "review_decision": "pending",
@@ -183,6 +220,8 @@ def build(
         )
 
     duplicate_ids = sorted(record_id for record_id, count in seen_ids.items() if count > 1)
+    if duplicate_ids:
+        raise ValueError(f"Selected packet contains duplicate ids: {duplicate_ids[:5]}")
     report = {
         "schema": "teaching-unit-review-v1",
         "input": str(input_path),
@@ -233,15 +272,18 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--control-count requires a positive --limit")
     if args.control_count > args.limit:
         parser.error("--control-count cannot exceed --limit")
-    report = build(
-        args.input,
-        args.output,
-        excerpt_chars=args.excerpt_chars,
-        limit=args.limit,
-        include_accepted=args.include_accepted,
-        stratified=args.stratified,
-        control_count=args.control_count,
-    )
+    try:
+        report = build(
+            args.input,
+            args.output,
+            excerpt_chars=args.excerpt_chars,
+            limit=args.limit,
+            include_accepted=args.include_accepted,
+            stratified=args.stratified,
+            control_count=args.control_count,
+        )
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
     print(json.dumps({key: report[key] for key in ("total_records", "flagged_records", "packet_items")}, ensure_ascii=False))
     return 0
 

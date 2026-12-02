@@ -10,6 +10,7 @@ def _packet(path: Path) -> None:
     path.write_text(
         json.dumps(
             {
+                "schema": "teaching-unit-review-v1",
                 "items": [
                     {
                         "id": "u1",

@@ -10,6 +10,7 @@ passed directly to ``evaluate_review_agreement.py``.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from datetime import datetime, timezone
@@ -38,28 +39,47 @@ def _complete_review(review: object) -> bool:
     dimensions = review.get("dimensions")
     return isinstance(dimensions, dict) and all(
         dimensions.get(name) in {"pass", "fail"} for name in REVIEW_DIMENSIONS
-    )
+    ) and (review["decision"] != "accept" or all(
+        dimensions.get(name) == "pass" for name in REVIEW_DIMENSIONS
+    ))
 
 
-def _load_reviews(path: Path, reviewer: str) -> dict[str, dict[str, Any]]:
+def _packet_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _load_reviews(path: Path, reviewer: str, packet_sha256: str) -> dict[str, dict[str, Any]]:
     if not path.exists():
         return {}
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
         raise ValueError(f"Review output must be a JSON object: {path}")
+    if payload.get("schema") != "teaching-unit-review-v1":
+        raise ValueError(f"Review output has an unsupported schema: {path}")
     stored_reviewer = payload.get("reviewer")
-    if stored_reviewer and str(stored_reviewer) != reviewer:
+    if not str(stored_reviewer or "").strip():
+        raise ValueError(f"Review output has no reviewer identity: {path}")
+    if str(stored_reviewer).strip() != reviewer:
         raise ValueError(
             f"Review file belongs to reviewer {stored_reviewer!r}, not {reviewer!r}: {path}"
         )
+    stored_packet_sha256 = payload.get("packet_sha256")
+    if stored_packet_sha256 != packet_sha256:
+        raise ValueError(f"Review output is bound to a different packet: {path}")
     reviews = payload.get("reviews", payload)
     if not isinstance(reviews, dict):
         raise ValueError(f"Review output must contain an object named 'reviews': {path}")
-    return {
-        str(record_id): review
-        for record_id, review in reviews.items()
-        if isinstance(review, dict)
-    }
+    normalized: dict[str, dict[str, Any]] = {}
+    for record_id, review in reviews.items():
+        clean_id = str(record_id).strip()
+        if not clean_id:
+            raise ValueError(f"Review output contains an empty id: {path}")
+        if clean_id in normalized:
+            raise ValueError(f"Review output contains duplicate normalized ids: {path}")
+        if not isinstance(review, dict):
+            raise ValueError(f"Review output contains a non-object review: {path}")
+        normalized[clean_id] = review
+    return normalized
 
 
 def _write_reviews(
@@ -67,6 +87,7 @@ def _write_reviews(
     *,
     packet_path: Path,
     reviewer: str,
+    packet_sha256: str,
     reviews: dict[str, dict[str, Any]],
     packet_count: int,
 ) -> None:
@@ -75,6 +96,7 @@ def _write_reviews(
         "schema": "teaching-unit-review-v1",
         "reviewer": reviewer,
         "packet": str(packet_path),
+        "packet_sha256": packet_sha256,
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "packet_items": packet_count,
         "reviewed_items": completed,
@@ -91,7 +113,7 @@ def _write_reviews(
 def _ask(prompt: str) -> str | None:
     try:
         return input(prompt).strip()
-    except EOFError:
+    except (EOFError, KeyboardInterrupt):
         print("\n[Eingabe beendet; Zwischenstand bleibt gespeichert.]", file=sys.stderr)
         return None
 
@@ -99,11 +121,11 @@ def _ask(prompt: str) -> str | None:
 def _display_item(index: int, total: int, item: dict[str, Any]) -> None:
     print("\n" + "=" * 78)
     print(f"Unit {index}/{total}: {_record_id(item)}")
-    print(f"Rolle: {item.get('sample_role', 'review')} | Quelle: {item.get('source_file') or item.get('source_path') or '-'}")
-    flags = item.get("quality_flags") or []
-    print(f"Flags: {', '.join(str(flag) for flag in flags) if flags else '-'}")
-    print("\n[Quelle/Auszug]\n" + str(item.get("source_excerpt") or ""))
-    print("\n[Teaching Unit]\n" + str(item.get("unit_output") or ""))
+    print(f"Quelle: {item.get('source_file') or item.get('source_path') or '-'}")
+    source_marker = " [Auszug gekürzt]" if item.get("source_truncated") else ""
+    unit_marker = " [Ausgabe gekürzt]" if item.get("unit_truncated") else ""
+    print("\n[Quelle/Auszug]" + source_marker + "\n" + str(item.get("source_excerpt") or ""))
+    print("\n[Teaching Unit]" + unit_marker + "\n" + str(item.get("unit_output") or ""))
 
 
 def review_packet(
@@ -114,16 +136,21 @@ def review_packet(
     limit: int = 0,
 ) -> dict[str, Any]:
     packet = json.loads(packet_path.read_text(encoding="utf-8"))
-    if not isinstance(packet, dict) or not isinstance(packet.get("items"), list):
+    if not isinstance(packet, dict) or packet.get("schema") != "teaching-unit-review-v1":
+        raise ValueError("Packet must use schema teaching-unit-review-v1")
+    if not isinstance(packet.get("items"), list):
         raise ValueError("Packet must be a JSON object with an 'items' list")
-    items = [item for item in packet["items"] if isinstance(item, dict)]
+    if any(not isinstance(item, dict) for item in packet["items"]):
+        raise ValueError("Packet contains a non-object item")
+    items = list(packet["items"])
     ids = [_record_id(item) for item in items]
     if any(not record_id for record_id in ids):
         raise ValueError("Every packet item needs an id")
     if len(set(ids)) != len(ids):
         raise ValueError("Packet contains duplicate ids")
 
-    reviews = _load_reviews(output_path, reviewer)
+    packet_sha256 = _packet_sha256(packet_path)
+    reviews = _load_reviews(output_path, reviewer, packet_sha256)
     unknown = sorted(set(reviews) - set(ids))
     if unknown:
         raise ValueError(f"Review output contains ids not present in packet: {unknown[:5]}")
@@ -131,6 +158,7 @@ def review_packet(
         output_path,
         packet_path=packet_path,
         reviewer=reviewer,
+        packet_sha256=packet_sha256,
         reviews=reviews,
         packet_count=len(items),
     )
@@ -176,9 +204,23 @@ def review_packet(
                 break
         if interrupted:
             break
+        if decision == "accept" and any(value == "fail" for value in dimensions.values()):
+            print("Accept ist mit einer fehlgeschlagenen Rubrikdimension nicht zulässig.")
+            while True:
+                correction = _ask("Bitte r=reject oder q=save+quit eingeben: ")
+                if correction is None or correction.casefold() == "q":
+                    interrupted = True
+                    break
+                if correction.casefold() == "r":
+                    decision = "reject"
+                    break
+                print("Ungültig: bitte r oder q eingeben.")
+        if interrupted:
+            break
         notes = _ask("Notiz (optional): ")
-        if notes is None:
-            notes = ""
+        if notes is None or notes.casefold() == "q":
+            interrupted = True
+            break
         reviews[record_id] = {
             "decision": decision,
             "dimensions": dimensions,
@@ -191,6 +233,7 @@ def review_packet(
             output_path,
             packet_path=packet_path,
             reviewer=reviewer,
+            packet_sha256=packet_sha256,
             reviews=reviews,
             packet_count=len(items),
         )
@@ -200,6 +243,7 @@ def review_packet(
         output_path,
         packet_path=packet_path,
         reviewer=reviewer,
+        packet_sha256=packet_sha256,
         reviews=reviews,
         packet_count=len(items),
     )
@@ -227,10 +271,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.limit < 0:
         parser.error("--limit must be non-negative")
     try:
+        if args.input.expanduser().resolve() == args.output.expanduser().resolve():
+            parser.error("--input and --output must be different files")
+    except OSError:
+        parser.error("--input and --output paths could not be resolved")
+    try:
         review_packet(args.input, args.output, reviewer=args.reviewer.strip(), limit=args.limit)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"review_teaching_packet: {exc}", file=sys.stderr)
         return 2
+    except KeyboardInterrupt:
+        print("review_teaching_packet: interrupted; saved checkpoint remains valid", file=sys.stderr)
+        return 130
     return 0
 
 

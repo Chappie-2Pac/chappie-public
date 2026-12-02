@@ -125,10 +125,13 @@ SHA-256-Manifest. GitHub-Push, Tag und Release sind davon getrennte Schritte
 und benötigen eine ausdrückliche Freigabe.
 
 Für die noch offene semantische Abnahme werden zwei unabhängige Review-Dateien
-mit identischen `unit_id`-Schlüsseln benötigt. Jede Datei enthält pro Unit
-`decision` (`accept`/`reject`) und die fünf Rubrikdimensionen. Der Auswerter
-bleibt standardmäßig bei weniger als 200 gemeinsamen Units, fehlenden
-Dimensionen, Cohen-Kappa unter 0,8 oder ungeklärten Differenzen blockiert:
+mit identischen Unit-IDs benötigt. Jede Datei muss das Schema
+`teaching-unit-review-v1`, eine eigene Reviewer-ID und den SHA-256-Hash des
+exakt bewerteten Packets tragen. Pro Unit stehen `decision`
+(`accept`/`reject`) und alle fünf Rubrikdimensionen. Der Auswerter bleibt
+standardmäßig bei weniger als 200 gemeinsamen Units, weniger als 20 Controls,
+fehlenden Dimensionen, falschem Packet-Hash, Cohen-Kappa unter 0,8 oder
+ungeklärten Entscheidungs- bzw. Rubrikdifferenzen blockiert:
 
 ```bash
 python3 scripts/build_teaching_review_packet.py \
@@ -141,13 +144,16 @@ python3 scripts/review_teaching_packet.py \
   --input <gold_packet.json> --output <review_b.json> --reviewer reviewer-b
 
 python3 scripts/evaluate_review_agreement.py \
+  --packet <gold_packet.json> \
   --review-a <review_a.json> --review-b <review_b.json> \
   --report <agreement.json>
 ```
 
 Der Packet-Befehl erzeugt nur eine nachvollziehbare Stichprobe: alle 200
-Entscheidungen bleiben zunächst `pending`. Erst zwei echte, unabhängige
-Review-Mappings und gegebenenfalls ein Tiebreaker können dieses Gate lösen.
+Entscheidungen bleiben zunächst `pending`. Die 20 Controls sind akzeptierte
+Vergleichsfälle, keine unabhängigen semantischen Goldlabels. Erst zwei echte,
+unabhängige Review-Mappings und gegebenenfalls ein separat gebundener Tiebreaker
+können dieses Gate lösen.
 
 ## 6. Ehrliche Gesprächsformulierung
 
