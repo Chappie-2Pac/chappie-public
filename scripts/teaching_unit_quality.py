@@ -57,6 +57,26 @@ DEFAULT_MIN_OUTPUT_SUPPORT = 0.5
 # mention of a course or a certification is not enough on its own; routing is
 # review-only and never deletes the record.
 COURSE_META_PATTERNS = (
+    (
+        "course_completion_boilerplate",
+        re.compile(r"\bcongratulations(?: again)? on completing\b", re.I),
+    ),
+    (
+        "course_enrollment_boilerplate",
+        re.compile(r"\b(?:thank you|thanks|congratulations) for enrolling\b", re.I),
+    ),
+    (
+        "course_review_request",
+        re.compile(r"\b(?:please )?(?:leave|write) (?:a )?review\b", re.I),
+    ),
+    (
+        "course_cross_sell",
+        re.compile(r"\b(?:my|our) (?:other|popular) courses\b", re.I),
+    ),
+    (
+        "course_certificate_boilerplate",
+        re.compile(r"\bcertificate of completion\b", re.I),
+    ),
     ("course_overview_or_conclusion", re.compile(r"\bcourse (?:overview|conclusion)\b", re.I)),
     ("enrollment_boilerplate", re.compile(r"\bthank you for enrolling\b", re.I)),
     (
@@ -211,9 +231,10 @@ def course_meta_flags(text: str) -> list[str]:
 
     if not isinstance(text, str) or not text.strip():
         return []
-    return [
-        "review_course_meta"
-        for _name, pattern in COURSE_META_PATTERNS
+    details = [
+        f"review_course_meta_{name}"
+        for name, pattern in COURSE_META_PATTERNS
         if pattern.search(text)
-    ][:1]
+    ]
+    return ["review_course_meta", *details] if details else []
 

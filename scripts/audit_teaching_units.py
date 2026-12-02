@@ -23,7 +23,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.evaluate_teaching_units import _sample_units  # noqa: E402
+from scripts.evaluate_teaching_units import (  # noqa: E402
+    MANUAL_REVIEW_RUBRIC,
+    _sample_units,
+)
 from scripts.validate_teaching_units import validate  # noqa: E402
 
 
@@ -39,6 +42,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--max-file-bytes", type=int, default=DEFAULT_MAX_FILE_BYTES)
     parser.add_argument("--min-chars", type=int, default=120)
     parser.add_argument("--sample-size", type=int, default=12)
+    parser.add_argument(
+        "--manual-review",
+        type=Path,
+        help="Optional JSON map of sampled unit_id -> decision/dimensions/notes",
+    )
     parser.add_argument(
         "--allow-ext",
         action="append",
@@ -117,6 +125,7 @@ def audit(
     min_chars: int = 120,
     allowed_extensions: set[str] | None = None,
     sample_size: int = 12,
+    manual_review: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     units, parse_errors = _iter_units(units_path)
     allowed = allowed_extensions or set(DEFAULT_EXTENSIONS)
@@ -199,6 +208,47 @@ def audit(
     represented = sum(1 for item in source_records if item["status"] == "represented")
     total_sources = len(source_records)
     sample = _sample_units(units, sample_size)
+    manual_review = manual_review if isinstance(manual_review, dict) else {}
+    manual_reviewed = 0
+    manual_rejected = 0
+    manual_pending = 0
+    for item in sample:
+        decision = manual_review.get(str(item["unit_id"]))
+        if not isinstance(decision, dict):
+            manual_pending += 1
+            continue
+        normalized_decision = str(decision.get("decision") or "").strip().lower()
+        if normalized_decision not in {"accept", "reject"}:
+            manual_pending += 1
+            continue
+        dimensions = decision.get("dimensions")
+        dimension_values = {
+            name: str(dimensions.get(name) or "").strip().lower()
+            for name in MANUAL_REVIEW_RUBRIC
+        } if isinstance(dimensions, dict) else {}
+        missing_dimensions = [
+            name
+            for name in MANUAL_REVIEW_RUBRIC
+            if dimension_values.get(name) not in {"pass", "passed", "ok", "fail", "failed", "reject", "rejected"}
+        ]
+        failed_dimensions = [
+            name
+            for name in MANUAL_REVIEW_RUBRIC
+            if dimension_values.get(name) in {"fail", "failed", "reject", "rejected"}
+        ]
+        item["review_notes"] = str(decision.get("notes") or "")
+        item["review_dimensions"] = dimensions if isinstance(dimensions, dict) else {}
+        item["review_missing_dimensions"] = missing_dimensions
+        if missing_dimensions:
+            item["review_status"] = "pending_dimensions"
+            manual_pending += 1
+        elif failed_dimensions or normalized_decision == "reject":
+            item["review_status"] = "reject"
+            manual_rejected += 1
+            manual_reviewed += 1
+        else:
+            item["review_status"] = "accept"
+            manual_reviewed += 1
     return {
         "schema_version": 1,
         "input": str(units_path),
@@ -220,16 +270,25 @@ def audit(
         },
         "validation": validation_report,
         "manual_review_sample": sample,
+        "manual_sample_reviewed": manual_reviewed,
+        "manual_sample_rejected": manual_rejected,
+        "manual_sample_pending": manual_pending,
+        "manual_review_dimensions_required": list(MANUAL_REVIEW_RUBRIC),
+        "manual_review_pass": bool(sample) and manual_reviewed == len(sample) and manual_rejected == 0
+        if sample
+        else True,
         "interpretation": (
             "Source coverage and structural/provenance metrics are deterministic. "
-            "The manual sample is pending human review; no metric here proves "
-            "open-ended semantic correctness."
+            "The optional review map records explicit rubric decisions for the "
+            "sample; no metric or automated decision proves open-ended semantic "
+            "correctness."
         ),
         "status": "review" if (
             parse_errors
             or represented < total_sources
             or validation_report.get("status") != "ok"
-            or (sample and any(item.get("review_status") == "pending_human_review" for item in sample))
+            or manual_pending
+            or manual_rejected
         ) else "ok",
     }
 
@@ -243,6 +302,11 @@ def main(argv: list[str] | None = None) -> int:
         min_chars=args.min_chars,
         allowed_extensions=_extensions(args),
         sample_size=max(0, args.sample_size),
+        manual_review=(
+            json.loads(args.manual_review.read_text(encoding="utf-8"))
+            if args.manual_review
+            else None
+        ),
     )
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

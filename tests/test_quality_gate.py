@@ -162,3 +162,41 @@ def test_quality_gate_reviews_weak_teaching_output_grounding(tmp_path):
     assert summary["teaching_unit_evidence_checked"] == 2
     assert summary["teaching_unit_evidence_review"] == 1
     assert summary["semantic_validation"]["performed"] is False
+
+
+def test_quality_gate_routes_course_marketing_units_to_review(tmp_path):
+    source = tmp_path / "input.jsonl"
+    output = tmp_path / "output.jsonl"
+    report = tmp_path / "report.json"
+    source.write_text(
+        json.dumps(
+            {
+                "id": "marketing",
+                "instruction": "Extract facts.",
+                "input": "Congratulations on completing this course! Please leave a review.",
+                "output": "- Congratulations on completing this course!\n- Please leave a review.",
+                "source_excerpt": "Congratulations on completing this course! Please leave a review.",
+                "source_path": "lesson.txt",
+                "input_boundary_safe": True,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    subprocess.run(
+        [
+            sys.executable,
+            "scripts/quality_gate.py",
+            "--input", str(source),
+            "--output", str(output),
+            "--report", str(report),
+            "--min-chars", "1",
+        ],
+        check=True,
+    )
+
+    row = json.loads(output.read_text(encoding="utf-8"))
+    assert row["quality_status"] == "review"
+    assert "review_course_meta_course_completion_boilerplate" in row["quality_flags"]
+    assert "review_course_meta_course_review_request" in row["quality_flags"]

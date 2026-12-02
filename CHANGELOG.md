@@ -28,6 +28,10 @@ been published.
 - Added stable source/unit provenance, deterministic quality gates, curriculum
   and RKC metadata, gold fixtures, manual-review decisions, and regression
   evaluation reports.
+- The deterministic builder no longer mistakes Markdown horizontal rules for
+  a complete bullet list. Course completion/marketing boilerplate is routed to
+  explicit review flags, and `audit_teaching_units.py` can record rubric
+  decisions by stable unit ID.
 - The lexical quality checks are deliberately not presented as semantic proof;
   human review remains required for claims of factual or semantic perfection.
 

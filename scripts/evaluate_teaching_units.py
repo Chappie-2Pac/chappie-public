@@ -483,17 +483,19 @@ def evaluate(units: list[dict[str, Any]], gold: dict[str, Any], *, manual_review
             if isinstance(decision, dict) and str(decision.get("decision") or "").lower() in {"accept", "reject"}:
                 normalized_decision = str(decision["decision"]).lower()
                 dimensions = decision.get("dimensions")
+                dimension_values = {
+                    name: str(dimensions.get(name) or "").strip().lower()
+                    for name in MANUAL_REVIEW_RUBRIC
+                } if isinstance(dimensions, dict) else {}
                 missing_dimensions = [
                     name
                     for name in required_review_dimensions
-                    if not isinstance(dimensions, dict)
-                    or str(dimensions.get(name) or "").strip().lower() not in {"pass", "passed", "ok"}
+                    if dimension_values.get(name) not in {"pass", "passed", "ok", "fail", "failed", "reject", "rejected"}
                 ]
                 failed_dimensions = [
                     name
                     for name in required_review_dimensions
-                    if isinstance(dimensions, dict)
-                    and str(dimensions.get(name) or "").strip().lower() in {"fail", "failed", "reject", "rejected"}
+                    if dimension_values.get(name) in {"fail", "failed", "reject", "rejected"}
                 ]
                 if missing_dimensions:
                     item["review_status"] = "pending_dimensions"

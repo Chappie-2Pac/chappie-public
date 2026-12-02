@@ -17,12 +17,14 @@ from typing import Iterable, Optional
 try:  # direct script execution
     from teaching_unit_quality import (
         DEFAULT_MIN_OUTPUT_SUPPORT,
+        course_meta_flags,
         output_grounding_flags,
         quality_text_for_record,
     )
 except ImportError:  # package import from the repository root
     from .teaching_unit_quality import (
         DEFAULT_MIN_OUTPUT_SUPPORT,
+        course_meta_flags,
         output_grounding_flags,
         quality_text_for_record,
     )
@@ -296,6 +298,7 @@ def _review_flags(
     )
     if item.get("output_truncated") is True or boundary_metadata_missing:
         flags.append("review_boundary")
+    flags.extend(course_meta_flags(text))
     if any(marker in text for marker in ("\ufffd", "\x00")):
         flags.append("review_encoding")
     if language and args.lang:

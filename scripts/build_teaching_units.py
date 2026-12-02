@@ -229,8 +229,9 @@ def _extract_bullets(text: str) -> List[str]:
     bullets = []
     for line in text.splitlines():
         stripped = line.strip()
-        if stripped.startswith(("-", "*")):
-            bullets.append(stripped.lstrip("-* ").strip())
+        match = re.match(r"^(?:[-*+]\s+|•\s+|\d+[.)]\s+)(.+)$", stripped)
+        if match:
+            bullets.append(match.group(1).strip())
     return [b for b in bullets if b]
 
 

@@ -97,3 +97,29 @@ def test_long_output_is_marked_when_safely_bounded(tmp_path):
     assert record["output_truncated"] is True
     assert record["output_truncation_reason"] == "max_output_chars"
     assert not record["output"].endswith(("Important", "fact", "is"))
+
+
+def test_horizontal_rules_do_not_hide_the_rest_of_a_plain_text_source(tmp_path):
+    sample = tmp_path / "horizontal-rule.txt"
+    sample.write_text(
+        "--- Onehack.us e-Learning Platform ---\n\n"
+        "Hello everyone. Welcome to prompt engineering.\n\n"
+        "The course explains how clear prompts guide language models.",
+        encoding="utf-8",
+    )
+    output = tmp_path / "teaching_units.jsonl"
+
+    subprocess.run(
+        [
+            sys.executable,
+            str(Path("scripts") / "build_teaching_units.py"),
+            "--source", str(sample),
+            "--output", str(output),
+            "--min-chars", "10",
+        ],
+        check=True,
+    )
+
+    record = json.loads(output.read_text(encoding="utf-8").splitlines()[0])
+    assert "Hello everyone." in record["output"]
+    assert "clear prompts guide language models." in record["output"]

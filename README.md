@@ -404,7 +404,7 @@ Teach-LLM refinement:
 - Control retries with `--pipeline-teach-llm-max-retries 2` and quote length with `--pipeline-teach-llm-quote-min-words 4`.
 
 Teaching-unit audit:
-- `python scripts/audit_teaching_units.py --units <units.jsonl> --source-root <sources> --report <audit.json>` reports source coverage, skip reasons, provenance, structural quality, and a deterministic human-review sample.
+- `python scripts/audit_teaching_units.py --units <units.jsonl> --source-root <sources> --report <audit.json>` reports source coverage, skip reasons, provenance, structural quality, and a deterministic human-review sample; `--manual-review <review.json>` records explicit rubric decisions.
 
 Download cap:
 - `--pipeline-download-max-bytes 0` disables the per-file cap (unlimited).

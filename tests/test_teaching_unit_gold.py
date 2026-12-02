@@ -134,6 +134,32 @@ def test_gold_evaluator_keeps_missing_review_dimensions_pending():
     assert report["manual_sample"][0]["review_status"] == "pending_dimensions"
 
 
+def test_gold_evaluator_treats_failed_dimensions_as_rejection():
+    unit = _unit("- Rust engine preserves source provenance.")
+    gold = _gold(sample_size=1)
+    gold["manual_review_dimensions"] = ["source_faithfulness", "completeness"]
+
+    report = evaluate(
+        [unit],
+        gold,
+        manual_review={
+            "u1": {
+                "decision": "accept",
+                "dimensions": {
+                    "source_faithfulness": "pass",
+                    "completeness": "fail",
+                },
+            }
+        },
+    )
+
+    assert report["status"] == "fail"
+    assert report["manual_sample_reviewed"] == 1
+    assert report["manual_sample_rejected"] == 1
+    assert report["manual_review_dimension_failures"] == 1
+    assert report["manual_sample"][0]["review_status"] == "reject"
+
+
 def test_example_gold_fixture_is_valid_json():
     payload = json.loads(Path("quality_fixtures/teaching_gold.example.json").read_text())
     assert payload["schema_version"] == 1

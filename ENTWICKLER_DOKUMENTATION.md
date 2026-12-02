@@ -228,7 +228,9 @@ Teach-LLM Refinement:
 - `scripts/refine_teaching_units.py` verwendet standardmaessig strikte Quote-Validierung (mind. ein direkter Auszug aus `source_excerpt`).
 - `scripts/audit_teaching_units.py` prueft einen breiten Quellenbestand auf
   emittierte/uebersprungene Quellen, Provenienz und strukturelle Qualitaet und
-  schreibt eine deterministische Stichprobe fuer die menschliche Abnahme.
+  schreibt eine deterministische Stichprobe fuer die menschliche Abnahme;
+  `--manual-review <review.json>` verknuepft explizite Rubrik-Entscheidungen
+  mit stabilen Unit-IDs.
 - Pipeline-Flags: `--pipeline-teach-llm-require-quote`, `--pipeline-teach-llm-quote-min-words`, `--pipeline-teach-llm-max-retries`.
 
 Scan-Filter + Inbox:

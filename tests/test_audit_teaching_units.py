@@ -41,3 +41,48 @@ def test_teaching_unit_audit_reports_coverage_and_skip_reasons(tmp_path: Path):
     assert report["source_inventory"]["status_reasons"]["unsupported_extension"] == 1
     assert report["units"]["provenance_complete_ratio"] == 1.0
     assert report["status"] == "review"
+
+
+def test_teaching_unit_audit_records_explicit_rubric_review(tmp_path: Path):
+    source_root = tmp_path / "sources"
+    source_root.mkdir()
+    source = source_root / "lesson.txt"
+    source.write_text("Python uses indentation to define blocks and scopes.", encoding="utf-8")
+    units = tmp_path / "units.jsonl"
+    units.write_text(
+        json.dumps(
+            {
+                "unit_id": "u1",
+                "source_id": "src1",
+                "source_file": source.name,
+                "source_path": str(source),
+                "source_sha256": "a" * 64,
+                "extraction_method": "local_text",
+                "citation": "lesson.txt",
+                "input": source.read_text(encoding="utf-8"),
+                "output": "- Python uses indentation to define blocks and scopes.",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    dimensions = {name: "pass" for name in (
+        "source_faithfulness",
+        "specificity",
+        "completeness",
+        "no_invented_claims",
+        "duplicate_free",
+    )}
+
+    report = audit(
+        units,
+        source_root,
+        sample_size=1,
+        manual_review={"u1": {"decision": "accept", "dimensions": dimensions}},
+    )
+
+    assert report["manual_sample_reviewed"] == 1
+    assert report["manual_sample_rejected"] == 0
+    assert report["manual_sample_pending"] == 0
+    assert report["manual_review_pass"] is True
+    assert report["manual_review_sample"][0]["review_status"] == "accept"
