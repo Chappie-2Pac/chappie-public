@@ -2484,20 +2484,52 @@ class DataCurationPipeline:
             if not builder.exists():
                 raise FileNotFoundError(f"Missing teaching unit builder: {builder}")
 
-            input_jsonls: List[Path] = []
-            for extracted in self._resolve_extracted_inputs():
-                if extracted.exists() and self._count_jsonl(extracted) > 0:
-                    input_jsonls.append(extracted)
-            for candidate in self._resolve_transcribed_inputs():
-                if candidate.exists() and self._count_jsonl(candidate) > 0:
-                    input_jsonls.append(candidate)
+            extracted_inputs = [
+                path
+                for path in self._resolve_extracted_inputs()
+                if path.exists() and self._count_jsonl(path) > 0
+            ]
+            transcribed_inputs = [
+                path
+                for path in self._resolve_transcribed_inputs()
+                if path.exists() and self._count_jsonl(path) > 0
+            ]
+
+            # ``extract`` is the canonical teaching input.  Synchronous and
+            # resumed runs merge transcription records into that output before
+            # reaching this step.  Feeding the raw transcript a second time
+            # creates duplicate windows and, when OCR/transcription differs,
+            # conflicting records with the same stable unit id.  Use the raw
+            # transcript only when no extracted output exists at all.
+            if extracted_inputs:
+                input_jsonls = extracted_inputs
+                if transcribed_inputs:
+                    self.stats["teach_input_selection"] = {
+                        "mode": "extracted_canonical",
+                        "extracted_inputs": [str(path) for path in extracted_inputs],
+                        "transcribed_inputs_ignored": [
+                            str(path) for path in transcribed_inputs
+                        ],
+                        "reason": "transcriptions_are_merged_into_extract_output",
+                    }
+            else:
+                input_jsonls = transcribed_inputs
+                if input_jsonls:
+                    self.stats["teach_input_selection"] = {
+                        "mode": "transcribed_fallback",
+                        "transcribed_inputs": [str(path) for path in input_jsonls],
+                    }
 
             scan_index = self.workspace / "scan_index.jsonl"
             if not input_jsonls and not scan_index.exists():
                 raise FileNotFoundError("No input for teaching units (missing scan_index.jsonl).")
 
             tmp_outputs: List[Path] = []
-            if scan_index.exists():
+            # The scan index is the fallback when neither extraction path
+            # produced records.  Combining it with extracted JSONL would
+            # process the same source twice through different extraction
+            # boundaries and produce unstable/duplicate teaching units.
+            if not input_jsonls and scan_index.exists():
                 scan_output = self.workspace / "teaching_units_scan.jsonl"
                 self._run_script(
                     builder,
@@ -4364,6 +4396,9 @@ class DataCurationPipeline:
         if candidate:
             path = Path(candidate)
             if path.is_dir():
+                merged_path = self.workspace / "extracted_text_merged.jsonl"
+                if merged_path.exists() and self._count_jsonl(merged_path) > 0:
+                    return [merged_path]
                 return sorted(path.glob("*.jsonl"))
             if path.exists():
                 return [path]
@@ -4372,6 +4407,9 @@ class DataCurationPipeline:
             return [file_path]
         dir_path = self._extracted_output_dir()
         if dir_path.exists():
+            merged_path = self.workspace / "extracted_text_merged.jsonl"
+            if merged_path.exists() and self._count_jsonl(merged_path) > 0:
+                return [merged_path]
             return sorted(dir_path.glob("*.jsonl"))
         return []
 
@@ -6938,35 +6976,122 @@ class DataCurationPipeline:
         if not transcribed_inputs:
             return False
         merged = True
+        normalized_transcriptions = self._normalized_transcription_lines(transcribed_inputs)
+        if not normalized_transcriptions:
+            if extracted_target.is_dir():
+                extracted_target.mkdir(parents=True, exist_ok=True)
+            elif not extracted_target.exists():
+                extracted_target.parent.mkdir(parents=True, exist_ok=True)
+                extracted_target.write_text("", encoding="utf-8")
+            return True
+
         if extracted_target.is_dir():
             extracted_target.mkdir(parents=True, exist_ok=True)
-            for transcribed_path in transcribed_inputs:
-                target_path = extracted_target / transcribed_path.name
-                with target_path.open("a", encoding="utf-8") as out:
-                    with transcribed_path.open("r", encoding="utf-8", errors="ignore") as inp:
-                        for line in self._iter_transcription_lines(inp):
-                            out.write(line + "\n")
-            self._merge_jsonl_dir(extracted_target, "extracted_text.jsonl")
-            self._update_extract_stats(extracted_target)
+            # Per-file extraction output is uncommon for small runs, but it
+            # must obey the same replacement rule as the single JSONL path.
+            # Keep one canonical merged file and let the next teach step use
+            # that file instead of mixing the original parts with transcripts.
+            merged_path = self.workspace / "extracted_text_merged.jsonl"
+            existing_lines: list[str] = []
+            for part in sorted(extracted_target.glob("*.jsonl")):
+                existing_lines.extend(
+                    line.strip()
+                    for line in part.read_text(encoding="utf-8", errors="replace").splitlines()
+                    if line.strip()
+                )
+            self._write_transcription_merged_file(
+                merged_path,
+                existing_lines,
+                normalized_transcriptions,
+            )
+            self.outputs["extracted_text"] = str(merged_path)
+            self._update_extract_stats(merged_path)
             return merged
 
-        if not extracted_target.exists():
-            extracted_target.parent.mkdir(parents=True, exist_ok=True)
-            with extracted_target.open("w", encoding="utf-8") as out:
-                for transcribed_path in transcribed_inputs:
-                    with transcribed_path.open("r", encoding="utf-8", errors="ignore") as inp:
-                        for line in self._iter_transcription_lines(inp):
-                            out.write(line + "\n")
-            self._update_extract_stats(extracted_target)
-            return merged
-
-        with extracted_target.open("a", encoding="utf-8") as out:
-            for transcribed_path in transcribed_inputs:
-                with transcribed_path.open("r", encoding="utf-8", errors="ignore") as inp:
-                    for line in self._iter_transcription_lines(inp):
-                        out.write(line + "\n")
+        existing_lines = []
+        if extracted_target.exists():
+            existing_lines = [
+                line.strip()
+                for line in extracted_target.read_text(
+                    encoding="utf-8", errors="replace"
+                ).splitlines()
+                if line.strip()
+            ]
+        self._write_transcription_merged_file(
+            extracted_target,
+            existing_lines,
+            normalized_transcriptions,
+        )
         self._update_extract_stats(extracted_target)
         return merged
+
+    @staticmethod
+    def _record_source_key(record: object) -> Optional[str]:
+        if not isinstance(record, dict):
+            return None
+        source_hash = str(record.get("source_sha256") or "").strip()
+        if source_hash:
+            return f"sha256:{source_hash}"
+        for field in ("source_path", "path"):
+            value = str(record.get(field) or "").strip()
+            if value:
+                return f"path:{os.path.normpath(value)}"
+        source_file = str(record.get("source_file") or "").strip()
+        return f"file:{source_file}" if source_file else None
+
+    def _normalized_transcription_lines(self, paths: Iterable[Path]) -> list[str]:
+        lines: list[str] = []
+        seen: set[str] = set()
+        for transcribed_path in paths:
+            with transcribed_path.open("r", encoding="utf-8", errors="ignore") as inp:
+                for line in self._iter_transcription_lines(inp):
+                    if not line.strip():
+                        continue
+                    fingerprint = hashlib.sha256(line.encode("utf-8")).hexdigest()
+                    if fingerprint in seen:
+                        continue
+                    seen.add(fingerprint)
+                    lines.append(line)
+        return lines
+
+    def _write_transcription_merged_file(
+        self,
+        output_path: Path,
+        existing_lines: Iterable[str],
+        transcription_lines: Iterable[str],
+    ) -> None:
+        transcription_lines = list(transcription_lines)
+        replacement_keys: set[str] = set()
+        for raw in transcription_lines:
+            try:
+                record = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+            key = self._record_source_key(record)
+            if key:
+                replacement_keys.add(key)
+
+        retained: list[str] = []
+        for raw in existing_lines:
+            line = raw.strip()
+            if not line:
+                continue
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                # Preserve malformed extraction output for diagnostics; it is
+                # still rejected by the downstream builder/validator.
+                retained.append(line)
+                continue
+            key = self._record_source_key(record)
+            if key and key in replacement_keys:
+                continue
+            retained.append(line)
+
+        payload = "".join(f"{line}\n" for line in [*retained, *transcription_lines])
+        temporary = output_path.with_name(f".{output_path.name}.{uuid.uuid4().hex}.tmp")
+        temporary.write_text(payload, encoding="utf-8")
+        temporary.replace(output_path)
 
     def _iter_transcription_lines(self, handle: Iterable[str]) -> Iterable[str]:
         """Yield all transcript records while completing their provenance.

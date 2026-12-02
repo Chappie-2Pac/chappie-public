@@ -61,12 +61,20 @@ Praxis-Kurs (6 Projekte):
 11) Automatisierung | Ziel: todo runner nutzen | Chappie: chappie_todo | Aufgabe: kleine Todo-Plan Datei ausfuehren
 12) Deploy Grundlagen | Ziel: Jetson Vorbereitung verstehen | Chappie: jetson_deploy | Aufgabe: Deploy-Plan erzeugen (print plan)
 
-## Beispiel für einen kompletten Funktionsaufruf: 
-.venv/chappie/
-``` 
-scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-run-id 20251228_145225_batch01 --pipeline-resume --pipeline-step transcribe --pipeline-transcribe --pipeline-transcribe-ocr-pdf --no-run-settings
+## Beispiel für einen kompletten Funktionsaufruf
+
+Eine frische, lokale PDF-Transkription startet über den Standard-Launcher;
+die Run-ID wird automatisch erzeugt und steht anschließend im Pipeline-
+Workspace:
+
+```bash
+python3 scripts/run_chappie_tmux.py -- --mode llm-pipeline \
+  --pipeline-task "PDF-Demo" \
+  --pipeline-source example_input/Beispiel.pdf \
+  --pipeline-auto-verify \
+  --pipeline-transcribe --pipeline-transcribe-ocr-pdf \
+  --no-run-settings
 ```
-um PDF Dokumente zu transkribieren.
 
 ## Wichtige Modi
 ### CLI
@@ -579,7 +587,7 @@ python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
 ```
 Inbox (gezieltes Curating):
 ```
-python scripts/curation_inbox.py --source /home/christoph/Downloads --allow "*.pdf" --inbox storage/inbox
+python scripts/curation_inbox.py --source <SOURCE_DIR> --allow "*.pdf" --inbox storage/inbox
 python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-inbox storage/inbox --pipeline-inbox-only
 ```
 
@@ -617,7 +625,7 @@ python scripts/cleanup_sources.py --manifest storage/inbox/inbox_manifest.json -
 ```
 Allow/Deny Filter beim Scannen:
 ```
-python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-source /home/christoph/Downloads \
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-source <SOURCE_DIR> \
   --pipeline-allow "*.pdf" --pipeline-deny "*_tmp*"
 ```
 Resume nach Abbruch:

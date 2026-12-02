@@ -146,6 +146,7 @@ matrix.
 - CHAPPIE_10_10_MANIFEST.md: full manifest (vision)
 - CHAPPIE_DOMINANCE_BLUEPRINT.md: strategy blueprint
 - PROJECT_GLOSSARY.md: public project glossary and terminology
+- BEWERBUNGS_RUNBOOK.md: reproducible local demo and QA handoff
 
 ## Main modes
 

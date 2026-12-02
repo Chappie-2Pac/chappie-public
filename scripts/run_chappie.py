@@ -1250,15 +1250,6 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         help="Enable full pipeline (external data_curator scripts)",
     )
     pipeline.add_argument(
-        "--pipeline-external-teach-extractor",
-        action="store_true",
-        help=(
-            "Use the private, unsupported historical Ollama extractor only "
-            "when its archived files are supplied; default teaching is "
-            "deterministic and the archive is not shipped"
-        ),
-    )
-    pipeline.add_argument(
         "--pipeline-lite",
         action="store_true",
         help="Run internal-only steps (skip external data_curator scripts)",
@@ -5143,7 +5134,6 @@ def _run_llm_pipeline(
                 "The run may fail or fall back to CPU."
             )
     spec.teach_llm_enabled = args.pipeline_teach_llm
-    spec.external_teach_extractor = bool(args.pipeline_external_teach_extractor)
     if spec.teach_llm_enabled:
         spec.teach_llm_provider = args.pipeline_teach_llm_provider or config.llm.provider
         spec.teach_llm_model_path = (

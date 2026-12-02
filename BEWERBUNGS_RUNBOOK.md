@@ -1,0 +1,137 @@
+# Chappie – Bewerbungs- und Demo-Runbook
+
+Dieses Dokument beschreibt einen reproduzierbaren lokalen Vorführpfad für den
+aktuellen Chappie-Release-Kandidaten. Es ist kein Beweis für eine bereits
+freigegebene 1.0: Die semantische Teaching-Unit-Abnahme und die vollständige
+Quellen-/Human-Review bleiben bewusst sichtbare Release-Gates.
+
+## 1. In fünf Minuten startklar
+
+Im Repository-Verzeichnis:
+
+```bash
+python3 scripts/bootstrap_chappie.py
+source .venv/bin/activate
+python3 scripts/diagnostics.py --json
+```
+
+Für die Rust-Standard-Engines müssen `cargo` und `rustc` zusätzlich im
+`PATH` liegen:
+
+```bash
+cargo --version
+rustc --version
+```
+
+Die Engines liegen als Quellcode unter `rust_tools/`; Runtime-Daten, Modelle,
+Caches und die lokale virtuelle Umgebung gehören nicht in den Public-Export.
+
+## 2. Der sichtbare Chappie-Start
+
+Der einzige Benutzer-Startpfad ist:
+
+```bash
+python3 scripts/run_chappie_tmux.py -- --mode cli
+```
+
+Im CLI `start` eingeben. Für eine kurze Vorführung eignen sich:
+
+- Startmenü und `help`/`settings` zeigen;
+- `q` zum kontrollierten Beenden;
+- die Status-Seite im zweiten tmux-Fenster beobachten.
+
+Der Dispatcher `scripts/run_chappie.py` ist ein interner Prozess des
+Launchers, kein zweiter Produktstart.
+
+## 3. Reproduzierbarer Offline-Pipeline-Smoke
+
+Dieser Lauf verwendet nur die kleine, öffentliche Markdown-Beispieldatei,
+keine Suche und keinen externen Dienst. Die Run-ID wird automatisch erzeugt;
+das Ergebnis steht danach unter `storage/pipelines/<run_id>/`.
+
+```bash
+python3 scripts/run_chappie_tmux.py -- --mode llm-pipeline \
+  --pipeline-task "Bewerbungsdemo" \
+  --pipeline-source example_input/example_notes.md \
+  --pipeline-auto-verify \
+  --pipeline-stop-after teach \
+  --pipeline-no-curriculum \
+  --pipeline-no-rkc \
+  --pipeline-no-progressive \
+  --no-run-settings
+```
+
+Wichtige Artefakte:
+
+- `pipeline_summary.json`: Endstatus und Fehlerdetails;
+- `pipeline_manifest.json`: Schritte, Outputs und Resume-Informationen;
+- `pipeline_events.jsonl`: zeitliche Schrittspur;
+- `teaching_units.jsonl`: erzeugte Units mit Quellenprovenienz;
+- `pipeline_quality_report.json`: Coverage und Schrittqualität.
+
+Der Smoke endet absichtlich nach `teach` und muss mit Exit-Code `0` enden.
+Der vollständige Export-/Trainingspfad wird separat fail-closed geprüft:
+
+```bash
+python3 scripts/run_chappie_tmux.py -- --mode llm-pipeline \
+  --pipeline-task "Bewerbungsdemo Full Gate" \
+  --pipeline-source example_input/example_notes.md \
+  --pipeline-auto-verify --pipeline-train-engine stub \
+  --pipeline-no-curriculum --pipeline-no-rkc --pipeline-no-progressive \
+  --no-run-settings
+```
+
+Ohne explizite menschliche Review darf dieser zweite Lauf beim
+`export_ready`-Schritt mit einer verständlichen Review-/Exit-1-Meldung
+stoppen. Ein erfolgreicher Exit trotz ausstehender Review wäre ein Fehler.
+
+PDF-, Audio- und Videoquellen aktivieren zusätzliche Transkriptions-/OCR-
+Schritte und können je nach Modell und GPU deutlich länger dauern. Für einen
+kurzen Bewerbungstermin sollte deshalb der Markdown-Smoke verwendet werden.
+
+## 4. Was technisch gezeigt werden kann
+
+Chappie ist eine GPU-first, nicht-autonome Orchestrierung für Scan,
+Provenienz, Chunking, Deduplizierung, Teaching Units, Quality Gates und
+Training. Chunking und Deduplizierung verwenden standardmäßig die Rust-Engines;
+Python ist nur ein explizit protokollierter Fallback.
+
+Unterstützte optionale LLM-Pfade sind lokale `llama.cpp`- und
+Transformers-Backends sowie ein expliziter OpenAI/API-Pfad. Ollama ist kein
+Bestandteil der unterstützten oder ausgelieferten Chappie-Produktpfade; alte
+Ollama-Dateien bleiben ausschließlich private Archivspuren.
+
+Der deterministische LLM-Interface-Modus benötigt kein Modell:
+
+```bash
+python3 scripts/run_chappie_tmux.py -- --mode llm-interface \
+  --llm-prompt "Status?"
+```
+
+## 5. QA-Nachweis vor einem Gespräch
+
+Die wichtigsten lokalen Prüfungen sind:
+
+```bash
+python3 -m pytest -q
+python3 testsuite.py
+python3 -m pytest -q custom-llm-lab/data_curator/tests
+python3 scripts/prepare_public_release.py --source-ref HEAD \
+  --version 1.0.0 --dry-run
+```
+
+Der Public-Exporter liest ausschließlich den Git-Tree und erzeugt ein
+SHA-256-Manifest. GitHub-Push, Tag und Release sind davon getrennte Schritte
+und benötigen eine ausdrückliche Freigabe.
+
+## 6. Ehrliche Gesprächsformulierung
+
+> Chappie ist ein technisch weit fortgeschrittener, lokaler Release Candidate
+> für nachvollziehbare LLM-Datenpipelines. Die Runtime, Rust-Engines,
+> Installer und fail-closed Trainingspfade sind getestet. Die noch offene
+> Arbeit liegt bewusst sichtbar in der semantischen Human-Review eines großen
+> Teaching-Unit-Bestands; das System trainiert solche Review-Daten nicht
+> stillschweigend.
+
+Damit wird die Stärke des Projekts gezeigt, ohne die offenen Datenqualitäts-
+und Freigabegrenzen als gelöst auszugeben.

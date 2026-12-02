@@ -82,9 +82,8 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - [x] Release-Metadaten, Versionsnummer, Changelog und Audit-Bundle stimmen
       im finalen Public-Staging ueberein; der Export schreibt den exakten
       Quellcommit und SHA-256-Dateiinventar in die Manifestdateien.
-- [x] Git-Status enthaelt ausser den bekannten Nutzer-Aenderungen in
-      `LEARN_BOOK.md` und `LEARN_NOTICES.md` keine unbeabsichtigten Runtime-
-      Artefakte.
+- [x] Der Arbeitsbaum enthaelt ausser den bekannten, bewusst nicht exportierten
+      Nutzerdateien keine unbeabsichtigten Runtime-Artefakte.
 - [ ] GitHub-Release/Push erfolgt erst nach separater Benutzerfreigabe.
 
 ## Aktueller belastbarer Stand
@@ -92,8 +91,8 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Die QA-Härtungen sind in den lokalen QA-Commits enthalten; der Public-
   Exporter liest genau den Git-Tree und schreibt den exakten Commit in sein
   Manifest.
-- Aktueller QA-Lauf: Root-Suite `470 passed, 1 skipped`, `testsuite.py`
-  `402 passed` und Curator-Suite `68 passed`. Diese Zahlen gehören zum
+- Aktueller QA-Lauf: Root-Suite `472 passed, 1 skipped`, `testsuite.py`
+  `404 passed` und Curator-Suite `68 passed`. Diese Zahlen gehören zum
   aktuellen Kandidatenstand vor dem nächsten frischen Public-Export.
 - Ein PDF-End-to-End-Lauf meldete `diagnostics=4`, `recoveries=4`,
   `failures=0`; echte unreparierte Extraktionsfehler führen jetzt zu Exit 1.
@@ -105,6 +104,9 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
   Extractor-Dateien bleiben nur als private Archivspur und werden vom Public-
   Export ausgeschlossen. Der lokale 3B-Transformer-Pfad und llama.cpp sind
   getrennte, geprüfte optionale Pfade.
+- Die frühere Legacy-Ollama-Extractor-Option ist auch aus dem öffentlichen
+  CLI-Argumentparser entfernt; der Standardpfad ist ausschließlich der
+  deterministische Builder.
 - Der breite deterministische Builder-Lauf verwendet jetzt standardmaessig
   4.000-Zeichen-Quellenfenster und 6.000 Zeichen Ausgabebudget. Er erzeugte
   5.085 provenance-vollstaendige Units aus 2.598 von 2.627 Quellen. Das
@@ -143,14 +145,13 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Der Curator-Export des historischen DB-Bestands ergab 66 akzeptierte,
   1.959 Review- und 2 verworfene Records. Die 1.879 Quellen ohne explizite
   Review-Entscheidung bleiben fail-closed außerhalb des Trainingssets.
-- Der aktuelle Arbeitsbaum enthaelt die bestehenden Nutzer-Aenderungen in
-  `LEARN_BOOK.md` und `LEARN_NOTICES.md`; sie gehoeren nicht in automatische
-  Release-Commits.
+- Der aktuelle Arbeitsbaum enthaelt bewusst getrennte, nicht exportierte
+  Nutzerarbeitsdateien; sie gehoeren nicht in automatische Release-Commits.
 - Der aktuelle frische Source-only-Public-Export des QA-Kandidaten enthält
   576 Quelldateien und 33 bewusst ausgeschlossene interne/private Pfade, davon
   7 historische Legacy-Ollama-Dateien; der exakte Quellcommit steht im
   Public-Manifest. Das zugehörige Staging bestand mit
-  `pytest` `461 passed, 7 skipped`, `testsuite.py` `402 passed, 1 skipped`,
+  `pytest` `463 passed, 7 skipped`, `testsuite.py` `403 passed, 1 skipped`,
   Curator-Tests `60 passed, 5 skipped`, Python-Kompilierung, Gitleaks,
   Installer-Dry-Run, beiden Rust-Crates mit je 5 Unit-Tests, Release-Builds,
   Wheel-Bau und einem realen tmux-CLI-Start/Exit. Diese lokale Bilanz ist noch

@@ -121,16 +121,15 @@ def test_pipeline_quality_fallback_is_explicit() -> None:
     assert args.pipeline_teach_quality_allow_fallback is True
 
 
-def test_external_ollama_teach_extractor_is_explicit() -> None:
-    args = run_chappie.parse_args(
-        [
-            "--mode",
-            "llm-pipeline",
-            "--pipeline-external-teach-extractor",
-        ]
-    )
-
-    assert args.pipeline_external_teach_extractor is True
+def test_legacy_ollama_teach_extractor_is_not_a_supported_cli_option() -> None:
+    with pytest.raises(SystemExit):
+        run_chappie.parse_args(
+            [
+                "--mode",
+                "llm-pipeline",
+                "--pipeline-external-teach-extractor",
+            ]
+        )
 
 
 def test_pipeline_full_and_lite_are_mutually_exclusive() -> None:

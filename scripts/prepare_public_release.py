@@ -67,9 +67,9 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--output",
-        required=True,
+        required=False,
         type=Path,
-        help="New output directory; it must not already exist.",
+        help="New output directory; required unless --dry-run is used.",
     )
     parser.add_argument(
         "--source-ref",
@@ -86,7 +86,10 @@ def _parse_args() -> argparse.Namespace:
         action="store_true",
         help="Report the export without creating the output directory.",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if not args.dry_run and args.output is None:
+        parser.error("--output is required unless --dry-run is used")
+    return args
 
 
 def _git(*args: str) -> str:

@@ -87,11 +87,11 @@
     (done: AccessGuardCA issue/verify/revoke + hub cert enforcement).
   - ~~A2.3 Network-Policy Default-Profile + Allowlist-UI.~~
     (done: network policy profiles + CLI UI in interfaces/cli.py).
-  - ~~A2.4 Access Guard + Network-Policy fuer alle externen Scripts mit Netzwerkzugriff~~
-    (done: mistral_download, model_manager download_from_url, refine_teaching_units openai/ollama,
-    custom-llm-lab teaching_unit_extractor/teaching_unit_critic/validate_llm/llm_instruction_builder).
-  - ~~A2.5 Localhost-Policy definieren (Ollama/HTTP): explizite User-Intent Gate + Logging.~~
-    (done: network policy checks + Access Guard in refine_teaching_units + custom-llm-lab LLM scripts)
+  - ~~A2.4 Access Guard + Network-Policy fuer alle unterstuetzten externen Scripts mit Netzwerkzugriff~~
+    (done: mistral_download, model_manager download_from_url and supported refinement providers).
+    Historical Ollama scripts remain private archive material and are not a supported product path.
+  - ~~A2.5 Localhost-Policy fuer unterstuetzte HTTP-Backends: explizite User-Intent Gate + Logging.~~
+    (done: network policy checks + Access Guard in supported refinement paths; Ollama is not supported)
   - ~~A2.6 Auto-Install (apt/pip in batch_curation) nur mit explizitem Flag + Security-Log.~~
     (done: auto-install opt-in + security log in batch_curation)
 - A3 Observability + Recovery
@@ -352,7 +352,7 @@ Offen (naechste Schritte):
 12) ~~Transcribe-Qualitaet fuer Video bestaetigen (garbled retry + Resume-Run).~~ (done: code support; tests deferred)
 13) ~~Audit aller Netzwerkpfade ausserhalb der Pipeline (mistral_download, model_manager,
     refine_teaching_units, custom-llm-lab LLM-Skripte) + Access Guard/Policy.~~ (done: A2.4)
-14) ~~Localhost/Ollama Policy klar definieren (explizite Zustimmung + Logging).~~ (done: A2.5)
+14) ~~Localhost-Policy fuer unterstuetzte HTTP-Backends klar definieren (explizite Zustimmung + Logging).~~ (done: A2.5; Ollama excluded)
 15) ~~Auto-Install in batch_curation (apt/pip) nur explizit + Security-Log.~~ (done: A2.6)
 
 ## Minimaler Ausfuehrungsplan (Reihenfolge)

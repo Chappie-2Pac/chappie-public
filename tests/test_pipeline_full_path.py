@@ -68,6 +68,50 @@ def test_transcript_merge_handles_empty_input_without_unbound_local(tmp_path: Pa
     assert extracted.read_text(encoding="utf-8") == ""
 
 
+def test_transcript_merge_replaces_existing_records_for_same_source(tmp_path: Path) -> None:
+    pipeline = _pipeline(tmp_path)
+    pipeline.workspace.mkdir(parents=True, exist_ok=True)
+
+    source = tmp_path / "lesson.pdf"
+    source.write_bytes(b"source")
+    expected_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+    extracted = pipeline.workspace / "extracted_text.jsonl"
+    extracted.write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "source_path": str(source),
+                        "source_sha256": expected_hash,
+                        "text": "native extraction",
+                    }
+                ),
+                json.dumps(
+                    {
+                        "source_path": str(tmp_path / "other.md"),
+                        "text": "unrelated extraction",
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    transcript = pipeline.workspace / "transcribed_text.jsonl"
+    transcript.write_text(
+        json.dumps({"path": str(source), "text": "preferred OCR"}) + "\n",
+        encoding="utf-8",
+    )
+    pipeline.outputs["extracted_text"] = str(extracted)
+    pipeline.outputs["transcribed_text"] = str(transcript)
+
+    assert pipeline._merge_transcriptions() is True
+
+    rows = [json.loads(line) for line in extracted.read_text(encoding="utf-8").splitlines()]
+    assert [row["text"] for row in rows] == ["unrelated extraction", "preferred OCR"]
+    assert rows[-1]["source_sha256"] == expected_hash
+
+
 def test_full_export_materializes_canonical_training_ready_units(tmp_path: Path) -> None:
     curator_root = tmp_path / "curator"
     curator_root.mkdir()
@@ -414,6 +458,47 @@ def test_full_pipeline_uses_deterministic_teach_by_default(tmp_path: Path) -> No
     assert calls
     assert calls[0].name == "build_teaching_units.py"
     assert pipeline.stats["teach_backend"] == "deterministic_builder"
+
+
+def test_deterministic_teach_uses_extracted_output_as_canonical_input(
+    tmp_path: Path,
+) -> None:
+    pipeline = _pipeline(tmp_path)
+    pipeline.workspace.mkdir(parents=True, exist_ok=True)
+    extracted = pipeline.workspace / "extracted_text.jsonl"
+    transcribed = pipeline.workspace / "transcribed_text.jsonl"
+    scan_index = pipeline.workspace / "scan_index.jsonl"
+    row = {"source_path": "lesson.pdf", "text": "canonical extracted text"}
+    extracted.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    transcribed.write_text(
+        json.dumps({"source_path": "lesson.pdf", "text": "raw transcript text"})
+        + "\n",
+        encoding="utf-8",
+    )
+    scan_index.write_text(json.dumps({"path": "lesson.pdf"}) + "\n", encoding="utf-8")
+    pipeline.outputs["extracted_text"] = str(extracted)
+    pipeline.outputs["transcribed_text"] = str(transcribed)
+    calls: list[list[str]] = []
+
+    def fake_run_script(script: Path, *, extra_args=None, **_kwargs) -> None:
+        calls.append(list(extra_args or []))
+        output = Path(extra_args[extra_args.index("--output") + 1])
+        output.write_text(json.dumps({"id": "unit-1"}) + "\n", encoding="utf-8")
+
+    pipeline._run_script = fake_run_script  # type: ignore[method-assign]
+    pipeline._split_teaching_units = lambda *_args, **_kwargs: None  # type: ignore[method-assign]
+
+    pipeline.step_teach()
+
+    assert calls == [
+        [
+            "--output",
+            str(pipeline.workspace / "teaching_units_input_1.jsonl"),
+            "--input-jsonl",
+            str(extracted),
+        ]
+    ]
+    assert pipeline.stats["teach_input_selection"]["mode"] == "extracted_canonical"
 
 
 def test_teach_merge_removes_duplicate_stable_units_and_rejects_conflicts(tmp_path: Path) -> None:
