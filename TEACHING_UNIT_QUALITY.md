@@ -67,6 +67,11 @@ eine dokumentierte menschliche Abnahme der verbleibenden Reviews. Das sind
 Releasekriterien für einen begrenzten Datensatz, kein Beweis absolut perfekter
 Qualität.
 
+Diese Schwellenwerte sind vorgeschlagene 1.0-Gate-Kriterien, keine bereits
+erreichten Messwerte. Sie dürfen erst als erfüllt gelten, wenn der versionierte
+Goldstandard, zwei unabhängige Bewertungen und die Auswertung tatsächlich
+vorliegen.
+
 Für reproduzierbare, quellenbezogene Regressionen ist im Projekt zusätzlich
 `scripts/evaluate_teaching_units.py` mit dem Beispiel
 `quality_fixtures/teaching_gold.example.json` vorhanden. Dieser Evaluator prüft
@@ -75,6 +80,11 @@ Provenienz; eine offene semantische Bewertung bleibt absichtlich ein manueller
 Schritt.
 
 ## Befund am vorhandenen Bestand
+
+Die folgenden Zahlen stammen aus unterschiedlichen lokalen Snapshots und sind
+nicht zu einer gemeinsamen Qualitätsquote zusammenzurechnen. Der historische
+Curator-DB-Export umfasst 2.027 Kandidaten; der breite deterministische
+Builder-Lauf erzeugte 5.085 Units aus 2.627 Quellen.
 
 Die lokalen Artefakte zeigen, warum diese Trennung notwendig ist:
 
@@ -97,6 +107,10 @@ Die lokalen Artefakte zeigen, warum diese Trennung notwendig ist:
 - `final_train.repair-report.json` dokumentiert 3.117 verlustfreie
   Segmentierungen und drei Endmarker zur Prüfung. Auch das belegt nur
   Form-/Reparaturtreue, nicht fachliche Richtigkeit.
+- Die nachvollziehbare Fidelity-Stichprobe des breiten Builder-Snapshots ist
+  als `quality_fixtures/broad_v6_manual_review.example.json` abgelegt. Sie
+  umfasst 12 explizite Einzelentscheidungen (4 accept, 8 reject, 0 pending),
+  ist aber ausdrücklich keine Zwei-Reviewer-/200-Unit-Goldstandard-Abnahme.
 
 Diese Zahlen dürfen nicht als Qualitätsquote des finalen Modells interpretiert
 werden. Besonders die 1.845 fehlenden Entscheidungen zeigen, dass der Bestand
@@ -137,6 +151,11 @@ python3 scripts/quality_gate.py \
 `teaching_unit_extractive_evidence` ist ein nachvollziehbarer Nachweis gegen
 erfundene oder stark verkürzte Extractive-Ausgaben, aber kein Beweis fachlicher
 Richtigkeit.
+
+Für die verbleibenden Fälle erzeugt `scripts/build_teaching_review_packet.py`
+ein begrenztes JSON-Paket mit Quellen-/Evidenz-Ausschnitten und fünf offenen
+Rubrikdimensionen. `validate_review_packet.py --require-resolved` blockiert
+solange eine Entscheidung `pending` ist.
 
 Der LLM-Extractor akzeptiert eine Einheit nur, wenn `type`, `topic`, `core_idea`,
 `why_it_matters` und mindestens ein `key_points`-Eintrag nichtleer vorhanden
@@ -204,7 +223,11 @@ Die Prüfung lädt weder Modelle noch Tokenizer und führt kein Training aus.
 
 `custom-llm-lab/data_curator/export_training_ready_units.py` akzeptiert
 unkuratierte oder ausdrücklich verworfene Einheiten nicht mehr stillschweigend.
+Historische Review-Zeilen werden auf die neueste Entscheidung reduziert;
 Einheiten ohne `keep`-/`revise`-Entscheidung landen in `review`, `drop` landet in
-`rejected`. Erkennbare Kurs-Intro-/Outro-Texte werden ebenfalls nur markiert.
-Das Gate verhindert damit eine falsche Promotion, ersetzt aber weder den
-Goldstandard noch die menschliche Abnahme.
+`rejected`, und exakte Textduplikate werden fail-closed nach `review` verschoben.
+Erkennbare Kurs-Intro-/Outro-Texte werden ebenfalls nur markiert. Vor jedem
+Trainer filtert der Trainingsvertrag zusätzlich `quality_status != accepted`,
+Review-Provenienz und Reject-Entscheidungen. Das Gate verhindert damit eine
+stille Promotion, ersetzt aber weder den Goldstandard noch die menschliche
+Abnahme.

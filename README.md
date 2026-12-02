@@ -5,8 +5,10 @@ Chappie is a modular orchestration system for LLM work: harvest data, curate, tr
 and keep everything traceable. It is GPU-first, layered, and non-autonomous by design. This 1.0 release candidate contains
 the complete public source tree; runtime data, model weights, caches, and
 private working notes are intentionally excluded. Interfaces and pipelines
-remain extensible. This is the 1.0.0 release candidate; no GitHub tag or
-release has been published yet.
+remain extensible. This is an unpublished local 1.0.0 release candidate:
+technical acceptance is still blocked by historical source coverage, semantic
+Teaching-Unit review, and the final end-to-end training promotion gate. No
+GitHub tag or release has been published.
 
 ## What Chappie does
 
@@ -233,7 +235,7 @@ helper processes; they are not alternative ways to start the Chappie runtime.
 
 `custom-llm-lab/data_curator/` is an integrated part of the Chappie source tree. It provides the deeper full-mode curation path: source extraction, provenance-aware chunking, teaching-unit generation, quality review, validation, and export for training. It is not a separate product or repository dependency.
 
-The training path continues from those curated units into GPU-first fine-tuning. Chappie can select `scripts/train_unsloth.py` for Unsloth/QLoRA training, while the deterministic stub and Transformers/Nemo-compatible paths remain available for testing and controlled environments. Model weights, datasets, run outputs, and caches stay in local runtime storage and are not part of the source release.
+The training path continues from those curated units into GPU-first fine-tuning. Chappie can select `scripts/train_unsloth.py` for Unsloth/QLoRA training, while the deterministic stub and Transformers/Nemo-compatible paths remain available for testing and controlled environments. Quality-gate output may retain `review` rows for inspection, but the pipeline and every shipped trainer accept only explicit `quality_status: accepted` records with non-review provenance; the deprecated wrapper flag cannot override this. Model weights, datasets, run outputs, and caches stay in local runtime storage and are not part of the source release.
 
 ## Dataset lineage index
 
@@ -405,6 +407,7 @@ Teach-LLM refinement:
 
 Teaching-unit audit:
 - `python scripts/audit_teaching_units.py --units <units.jsonl> --source-root <sources> --report <audit.json>` reports source coverage, skip reasons, provenance, structural quality, and a deterministic human-review sample; `--manual-review <review.json>` records explicit rubric decisions.
+- `python scripts/build_teaching_review_packet.py --input <quality.jsonl> --output <review.json>` creates a bounded, pending-only review packet from flagged Units; it never promotes records.
 - The deterministic builder defaults to 4,000-character source windows and a
   6,000-character extractive output budget. This keeps ordinary long sources
   complete while still routing encoding, noise, duplicate, and semantic-review
@@ -421,7 +424,7 @@ Pipeline status + resume:
 - `pipeline_quality_report.json`: coverage + missing/skipped sources per step.
 - Teaching units per source: `teaching_units_by_source/` + `teaching_units_completeness.json` (includes filename mapping).
 - Code sources: extract_content handles common code/config files; chunking preserves context via line overlap (tunable via `--pipeline-code-max-lines` / `--pipeline-code-overlap-lines`).
-- Auto-resume: if `--pipeline-run-id` points to an existing manifest, Chappie resumes unless `--pipeline-no-auto-resume` is set.
+- Auto-resume: if `--pipeline-run-id` points to an existing manifest, Chappie resumes unless `--pipeline-no-auto-resume` is set. Ingest and full export markers are revalidated against input/database/export hashes; stale or empty artifacts are not accepted as completed.
 
 ## Performance benchmarking
 
@@ -570,7 +573,7 @@ Safe first run (no network):
 - Workflow engine for repeatable YAML tasks
 - Clear storage structure for artifacts, logs, and pipelines
 - Jetson deploy helper with SSH or USB/local transport
-- Alpha-stage architecture designed for modular growth
+- Release-candidate architecture; semantic and curation gates remain open
 
 ## Glossary (quick)
 

@@ -1,0 +1,84 @@
+{
+  "schema": 1,
+  "artifact_type": "fidelity_sample_evidence",
+  "scope": "broad local builder snapshot, not a public source corpus",
+  "snapshot": {
+    "source_inventory": 2627,
+    "builder_units": 5085,
+    "manual_sample_size": 12,
+    "reviewed": 12,
+    "accepted": 4,
+    "rejected": 8,
+    "pending": 0
+  },
+  "reviewer_model": "single explicit local QA review; not an independent two-reviewer gold standard",
+  "dimensions": [
+    "source_faithfulness",
+    "specificity",
+    "completeness",
+    "no_invented_claims",
+    "duplicate_free"
+  ],
+  "units": {
+    "unit_934eec8f0ea59405b7b36ab8814b8a0d": {
+      "decision": "accept",
+      "dimensions": {"source_faithfulness": "pass", "specificity": "pass", "completeness": "pass", "no_invented_claims": "pass", "duplicate_free": "pass"},
+      "notes": "Nearly complete source-faithful bulletization; no invented content."
+    },
+    "unit_163d775780c34ee7eadda7fa22eb5118": {
+      "decision": "reject",
+      "dimensions": {"source_faithfulness": "pass", "specificity": "fail", "completeness": "pass", "no_invented_claims": "pass", "duplicate_free": "pass"},
+      "notes": "Table of contents with placeholders and page numbers, without substantive teaching content."
+    },
+    "unit_3d1e6a02bf4f46ef37e1cce10ecb4948": {
+      "decision": "reject",
+      "dimensions": {"source_faithfulness": "pass", "specificity": "fail", "completeness": "pass", "no_invented_claims": "pass", "duplicate_free": "pass"},
+      "notes": "Course-completion, rating, and certificate boilerplate instead of teaching content."
+    },
+    "unit_0ba02b65730c202a0a2f7c0df5187978": {
+      "decision": "reject",
+      "dimensions": {"source_faithfulness": "pass", "specificity": "pass", "completeness": "pass", "no_invented_claims": "pass", "duplicate_free": "fail"},
+      "notes": "Duplicates another unit from the neural-network corpus."
+    },
+    "unit_602aa4a3d3ae9201f62e70c46a24a044": {
+      "decision": "reject",
+      "dimensions": {"source_faithfulness": "pass", "specificity": "pass", "completeness": "pass", "no_invented_claims": "pass", "duplicate_free": "fail"},
+      "notes": "The same Gemini prompt occurs twice in the source and is duplicated."
+    },
+    "unit_8af71915c0ba602aaad1e8e083824266": {
+      "decision": "reject",
+      "dimensions": {"source_faithfulness": "pass", "specificity": "fail", "completeness": "fail", "no_invented_claims": "pass", "duplicate_free": "pass"},
+      "notes": "Formula and OCR characters are unreliable; the mathematical section is reduced to incomplete fragments."
+    },
+    "unit_20afed270638ba0b0d99fbf2db7e69dc": {
+      "decision": "reject",
+      "dimensions": {"source_faithfulness": "pass", "specificity": "pass", "completeness": "pass", "no_invented_claims": "pass", "duplicate_free": "fail"},
+      "notes": "Near-identical duplicate of another language variant."
+    },
+    "unit_1572c1d97978b4ec8a76a0e705a0a42f": {
+      "decision": "reject",
+      "dimensions": {"source_faithfulness": "pass", "specificity": "pass", "completeness": "fail", "no_invented_claims": "pass", "duplicate_free": "pass"},
+      "notes": "Only the first sentence is present; almost the entire source section is missing."
+    },
+    "unit_0e56aef061ed005ab1f538df7bec6c3b": {
+      "decision": "reject",
+      "dimensions": {"source_faithfulness": "pass", "specificity": "pass", "completeness": "fail", "no_invented_claims": "pass", "duplicate_free": "pass"},
+      "notes": "Only bullet sections are copied; description, completion text, and relevant context are missing."
+    },
+    "unit_045f2b12a98cee0012ea2cd41e389cc9": {
+      "decision": "accept",
+      "dimensions": {"source_faithfulness": "pass", "specificity": "pass", "completeness": "pass", "no_invented_claims": "pass", "duplicate_free": "pass"},
+      "notes": "Complete source-faithful transfer despite visible transcription/language errors."
+    },
+    "unit_4f5b263d0f740df0f1ad6046ff18b0c0": {
+      "decision": "accept",
+      "dimensions": {"source_faithfulness": "pass", "specificity": "pass", "completeness": "pass", "no_invented_claims": "pass", "duplicate_free": "pass"},
+      "notes": "Complete and source-faithful, without additions or duplicates."
+    },
+    "unit_0d5f9fecc2f8a5aec51cffee3029e776": {
+      "decision": "accept",
+      "dimensions": {"source_faithfulness": "pass", "specificity": "pass", "completeness": "pass", "no_invented_claims": "pass", "duplicate_free": "pass"},
+      "notes": "Complete and source-faithful."
+    }
+  }
+}

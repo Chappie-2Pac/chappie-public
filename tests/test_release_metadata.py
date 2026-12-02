@@ -17,7 +17,7 @@ def test_release_metadata_is_synchronized() -> None:
     )
 
     assert re.search(r'^version\s*=\s*"1\.0\.0"$', pyproject, re.MULTILINE)
-    assert "Development Status :: 5 - Production/Stable" in pyproject
+    assert "Development Status :: 4 - Beta" in pyproject
     assert readme.startswith("# Chappie 1.0\nChappie_1.0")
     assert 'system_version: str = "1.0.0"' in config
     assert '"version": "1.0.0"' in self_description

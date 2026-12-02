@@ -657,8 +657,18 @@ def main() -> None:
     decision_dropped = 0
     if "decision" in dataset.column_names:
         before = len(dataset)
-        dataset = dataset.filter(lambda x: (x.get("decision") or "keep") == "keep")
+        dataset = dataset.filter(
+            lambda x: (x.get("decision") or "keep") in {"keep", "revise"}
+        )
         decision_dropped = before - len(dataset)
+    quality_status_dropped = 0
+    if "quality_status" in dataset.column_names:
+        before = len(dataset)
+        dataset = dataset.filter(
+            lambda x: x.get("quality_status") == "accepted"
+            and x.get("provenance_status", "verified") != "review"
+        )
+        quality_status_dropped = before - len(dataset)
 
     if args.curriculum_mode in {"difficulty", "topic-difficulty"} and "difficulty" not in dataset.column_names:
         print(
@@ -855,6 +865,7 @@ def main() -> None:
         "records": len(dataset),
         "records_raw": raw_records,
         "records_decision_dropped": decision_dropped,
+        "records_quality_status_dropped": quality_status_dropped,
         "records_min_text_chars_dropped": min_text_chars_dropped,
         "records_dedup_dropped": dedup_dropped,
         "max_seq_length": args.max_seq_length,

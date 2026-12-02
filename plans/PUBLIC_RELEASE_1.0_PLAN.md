@@ -13,13 +13,19 @@ Dokumentation.
 
 ## Aktueller Bestand
 
+Die Zahlen in diesem Plan sind als benannte Snapshot-Werte zu lesen. Nach
+weiteren QA-Commits werden sie im Release-Audit und im frisch erzeugten
+`PUBLIC_RELEASE_MANIFEST.json` neu gezählt; ein älteres Staging darf nicht als
+Nachweis für einen späteren Arbeitsbaum verwendet werden.
+
 - Die 1.0-Härtungen sind in den lokalen QA-Commits enthalten; der Public-
   Exporter liest den Git-Tree und schreibt den exakten Quellcommit in sein
   Manifest. Die beiden bestehenden Nutzerdateien `LEARN_BOOK.md` und
   `LEARN_NOTICES.md` bleiben bewusst ausserhalb des Release-Commits.
-- Der aktuelle Git-Bestand umfasst 595 getrackte Dateien und 318 Python-Dateien;
-  Installer-, Goldstandard-, Menu-Matrix- und Release-Testdateien sind damit
-  Teil des exportierbaren Quellstands.
+- Der frühere Plan-Snapshot umfasste 595 getrackte Dateien und 318 Python-Dateien.
+  Der aktuelle QA-Kandidat umfasst 608 getrackte Dateien und 325 Python-Dateien
+  einschließlich der Review-Packet-, Trainingssicherheits- und
+  Fidelity-Evidenztests.
 - Vollständige Pipeline: `workflows/data_curation_pipeline.py`.
 - Der frühere Public-Tag `v1.1.0` enthielt nur 198 Dateien und war deshalb kein
   vollständiger Chappie-Release.
@@ -80,11 +86,10 @@ dem normalen Geheimnisscan.
 
 ## Abnahmeprotokoll (laufender QA-Stand)
 
-- Root-Suite: `pytest` zuletzt `362 passed, 1 skipped`; `testsuite.py` zuletzt
-  `300 passed`; die explizite Curator-Suite zuletzt `62 passed, 1 skipped`.
-  Der Skip ist der modellabhängige historische
-  Generations-Smoke-Test; der Adapter importiert jetzt sicher und ist lokal
-  konfigurierbar.
+- Historischer Test-Snapshot: Root-Suite `362 passed, 1 skipped`,
+  `testsuite.py` `300 passed` und Curator-Suite `62 passed, 1 skipped`.
+- Aktueller QA-Snapshot: Root-Suite `468 passed, 1 skipped`,
+  `testsuite.py` `402 passed` und Curator-Suite `66 passed`.
 - `.venv/`, `storage/`-Runtime und der unversionierte Curator-`venv/` werden
   nicht gelesen und nicht veröffentlicht.
 - Python-3.10-Kompilierung aller getrackten Python-Dateien ist erfolgreich;
@@ -104,11 +109,11 @@ dem normalen Geheimnisscan.
 - Ein Teil-/Resume-Lauf übersprang vorhandene Marker korrekt; fehlende
   Full-Curator-Voraussetzungen und ein leerer akzeptierter Export brechen mit
   verständlicher, fail-closed Meldung ab.
-- Das finale Public-Staging enthält 569 Quelldateien und 26 bewusst
-  ausgeschlossene interne/private Pfade. Der exportierte Baum bestand die
-  Offline-Suites, Python-Kompilierung, beide Rust-Builds, den Wheel-Bau und
-  `gitleaks dir`; GitHub-Push/Tag/Release bleibt ausdrücklich
-  benutzerfreigabepflichtig.
+- Der historische Public-Staging-Snapshot enthielt 569 Quelldateien und 26
+  bewusst ausgeschlossene interne/private Pfade. Ein neuer Source-only-Export
+  muss nach den aktuellen QA-Änderungen frisch erzeugt und mit eigener
+  Manifest-/Testbilanz dokumentiert werden; GitHub-Push/Tag/Release bleibt
+  ausdrücklich benutzerfreigabepflichtig.
 
 ## Rust-Engine-Abnahme
 

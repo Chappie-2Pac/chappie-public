@@ -49,6 +49,105 @@ def _terms(text: str) -> set[str]:
     }
 
 
+def _normalized_export_text(text: object) -> str:
+    """Normalize export text for the exact-duplicate safety gate."""
+    if not isinstance(text, str):
+        return ""
+    return " ".join(text.casefold().split())
+
+
+def _review_join_sql(con) -> tuple[str, str]:
+    """Return a latest-review CTE and its join clause.
+
+    The curator database is append-only for reviews. A plain join would turn
+    one teaching unit into one export row per historical review and could keep
+    an old ``keep`` decision alive after a newer ``drop``. Prefer the newest
+    timestamp and use the review UUID as a deterministic tie breaker. Small
+    legacy/test databases may omit those columns; they still get one review
+    row per unit instead of an accidental multiplicative join.
+    """
+    columns = {
+        str(row[0])
+        for row in con.execute(
+            """
+            SELECT column_name
+            FROM information_schema.columns
+            WHERE table_name = 'teaching_unit_reviews'
+            """
+        ).fetchall()
+    }
+    order_parts = []
+    if "created_at" in columns:
+        order_parts.append("created_at DESC NULLS LAST")
+    if "review_id" in columns:
+        order_parts.append("CAST(review_id AS VARCHAR) DESC NULLS LAST")
+    if not order_parts:
+        order_parts.append("unit_id")
+    cte = f"""
+        WITH latest_reviews AS (
+            SELECT unit_id, decision, quality, engineering_value, notes
+            FROM teaching_unit_reviews
+            QUALIFY ROW_NUMBER() OVER (
+                PARTITION BY unit_id
+                ORDER BY {', '.join(order_parts)}
+            ) = 1
+        )
+    """
+    return cte, "LEFT JOIN latest_reviews r ON u.unit_id = r.unit_id"
+
+
+def _route_exact_duplicates_to_review(
+    buckets: dict[str, list[dict]],
+    report: dict,
+    output_sources: dict[str, Counter],
+) -> None:
+    """Move every accepted member of an exact-text group to review.
+
+    Exact duplicates are deliberately fail-closed. Even when two records
+    originate from different sources, choosing a winner would discard
+    provenance without a human decision. Review-only records participate in
+    the grouping so an accepted copy cannot survive beside an already flagged
+    copy.
+    """
+    groups: dict[str, list[tuple[str, int]]] = defaultdict(list)
+    for bucket_name in ("accepted", "review"):
+        for index, record in enumerate(buckets[bucket_name]):
+            normalized = _normalized_export_text(record.get("text"))
+            if normalized:
+                groups[normalized].append((bucket_name, index))
+
+    duplicate_groups = []
+    for normalized, references in groups.items():
+        accepted_refs = [ref for ref in references if ref[0] == "accepted"]
+        if not accepted_refs or len(references) < 2:
+            continue
+        ids = [str(buckets[bucket][index].get("id", "")) for bucket, index in references]
+        duplicate_groups.append(
+            {
+                "text_sha1": hashlib.sha1(normalized.encode("utf-8")).hexdigest(),
+                "ids": ids,
+            }
+        )
+        for _bucket_name, index in sorted(accepted_refs, key=lambda ref: ref[1], reverse=True):
+            record = buckets["accepted"].pop(index)
+            record["quality_status"] = "review"
+            record["quality_flags"] = list(
+                dict.fromkeys(record.get("quality_flags", []) + ["review_duplicate"])
+            )
+            buckets["review"].append(record)
+            source_file = record.get("source_file")
+            if source_file:
+                output_sources[str(source_file)]["accepted"] -= 1
+                output_sources[str(source_file)]["review"] += 1
+            report["counts"]["accepted"] -= 1
+            report["counts"]["review"] += 1
+            report["review_flags"]["review_duplicate"] = (
+                report["review_flags"].get("review_duplicate", 0) + 1
+            )
+    report["exact_duplicate_groups"] = len(duplicate_groups)
+    report["exact_duplicate_examples"] = duplicate_groups[:100]
+
+
 def _cross_language_source(unit_text: str, source_text: str) -> bool:
     """Detect likely translation/transcription mismatch before lexical checks."""
     unit_script, _, _ = classify_text(unit_text)
@@ -281,6 +380,7 @@ def main():
     )
     args = parser.parse_args()
     con = duckdb.connect(str(args.db), read_only=True)
+    review_cte, review_join = _review_join_sql(con)
 
     source_rows = con.execute(
         """
@@ -294,7 +394,8 @@ def main():
     database_sources = {str(filename): int(count) for filename, count in source_rows}
 
     rows = con.execute(
-        """
+        review_cte
+        + """
         SELECT
             u.unit_id,
             u.unit_type,
@@ -308,8 +409,9 @@ def main():
             f.filename,
             f.sha256
         FROM teaching_units u
-        LEFT JOIN teaching_unit_reviews r
-            ON u.unit_id = r.unit_id
+        """
+        + review_join
+        + """
         LEFT JOIN files f
             ON u.source_file = f.file_id
         WHERE
@@ -340,6 +442,10 @@ def main():
         "review_flags": {},
         "rejection_reasons": {},
         "original_output_preserved": True,
+        "review_selection": {
+            "strategy": "latest_created_at_then_review_id",
+            "historical_reviews_collapsed": True,
+        },
     }
     output_sources: dict[str, Counter] = defaultdict(Counter)
 
@@ -507,6 +613,10 @@ def main():
                 target = report["review_flags"] if bucket == "review" else report["rejection_reasons"]
                 for flag in flags:
                     target[flag] = target.get(flag, 0) + 1
+
+    # Exact duplicates are review-only before near-duplicate analysis. This
+    # catches identical normalized text even when IDs and source files differ.
+    _route_exact_duplicates_to_review(buckets, report, output_sources)
 
     # Near-duplicates are review-only. Move both sides out of accepted so the
     # final accepted file is reproducibly free of known duplicate candidates.

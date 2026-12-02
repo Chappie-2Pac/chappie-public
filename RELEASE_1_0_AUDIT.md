@@ -1,7 +1,7 @@
 # Chappie 1.0 Abnahme- und QA-Matrix
 
-Dieses Dokument ist der verbindliche Arbeitsstand fuer die 1.0-Abnahme. Eine
-gruenen Pytest-Lauf allein gilt nicht als Release-Freigabe.
+Dieses Dokument ist der verbindliche Arbeitsstand fuer die 1.0-Abnahme. Ein
+grüner Pytest-Lauf allein gilt nicht als Release-Freigabe.
 
 ## Release-Gate
 
@@ -38,8 +38,8 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - [x] Systemdependency-Dry-Run und bereits installierte Abhaengigkeiten.
 - [x] Diagnostics ohne falsche positive/negative Backendmeldung.
 - [x] Rust `chunk` und `dedup`: Build, Format, Unit-Smoke und reale Pipeline.
-- [x] Deterministische Pipeline: scan bis train, ein fail-closed
-      Fehlerpfad und Resume mit wiederverwendeten Step-Markern sind getestet.
+- [x] Deterministische Pipeline: scan bis train, fail-closed Fehlerpfade,
+      Review-Filter sowie Resume mit DB-/Input-/Export-Hashen sind getestet.
 - [x] Lokales Qwen-2.5-3B-Training mit explizitem Real-Training (1 Epoche,
       3 Schritte, lokales Modell, GPU, Adapter- und Report-Erzeugung).
 - [x] llama.cpp CLI und Python-Binding mit kleinem GGUF-Smoke; CUDA-, CPU-
@@ -66,8 +66,11 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
       keine erfundenen Behauptungen, ausreichende Detailtiefe, keine Duplikate.
       Das deterministische Gate misst Struktur, Evidenz und Lexik; semantische
       Wahrheit bleibt eine menschliche Abnahmegrenze und wird nicht simuliert.
-- [x] Gold-Set-Metriken und eine manuell nachvollziehbare Stichprobe sind
-      dokumentiert.
+- [x] Das Fixture-Gold-Set und eine formale 12-Unit-Fidelity-Stichprobe sind
+      mit expliziten Rubrikentscheidungen dokumentiert.
+- [ ] Der semantische Goldstandard mit 200 realen Units, 20 Kontrollfällen,
+      zwei unabhängigen Reviewern, Tiebreaker und gemessenen Release-Metriken
+      ist noch nicht abgeschlossen.
 - [x] Bekannte schlechte Einheiten werden als Regressionstest abgewiesen.
 - [x] Repair-Schritte sind nicht-destruktiv und erzeugen Vorher/Nachher-Reports.
 
@@ -89,9 +92,9 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Die QA-Härtungen sind in den lokalen QA-Commits enthalten; der Public-
   Exporter liest genau den Git-Tree und schreibt den exakten Commit in sein
   Manifest.
-- Root-Suite: `pytest` zuletzt `458 passed, 1 skipped`; `testsuite.py` zuletzt
-  `394 passed`; die explizite Curator-Suite zuletzt `64 passed, 1 skipped`.
-  Der modellabhängige Skip ist dokumentiert.
+- Aktueller QA-Lauf: Root-Suite `468 passed, 1 skipped`, `testsuite.py`
+  `402 passed` und Curator-Suite `66 passed`. Diese Zahlen gehören zum
+  aktuellen Kandidatenstand vor dem nächsten frischen Public-Export.
 - Ein PDF-End-to-End-Lauf meldete `diagnostics=4`, `recoveries=4`,
   `failures=0`; echte unreparierte Extraktionsfehler führen jetzt zu Exit 1.
 - Das Gold-Set `quality_fixtures/example_run_intro.*` läuft mit vollständiger
@@ -117,25 +120,34 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
   DuckDB. Im aktuellen Fixture-Smoke wurden 7 eindeutige Units erfolgreich
   ingestiert; ein anschliessender `export_ready`-Lauf blockierte die 12 Units
   ohne Review-Entscheidung erwartungsgemaess mit `Accepted: 0`.
-- Die unabhängige v6-Stichprobe erfasste 12 vollständige Rubrikentscheidungen
-  (6 accept, 6 reject, 0 pending). Inhaltsverzeichnisse, Kursabschluss-
-  Boilerplate, Duplikate und Ein-Satz-Ausgaben wurden verworfen; vollständige
-  quelltreue Einheiten wurden akzeptiert.
+- Der Full-Curator-Export reduziert historische Review-Zeilen auf die neueste
+  Entscheidung, verschiebt exakte Textduplikate fail-closed nach `review` und
+  erstellt die kanonische Trainingsdatei erst nach einem nichtleeren Accepted-
+  Nachweis. Das Training filtert `quality_status`, Provenienz und Reject-
+  Entscheidungen zentral; `--include-review` kann diese Sperre nicht umgehen.
+- Die unabhängige Fidelity-Stichprobe erfasste 12 vollständige
+  Rubrikentscheidungen (4 accept, 8 reject, 0 pending). Inhaltsverzeichnisse,
+  Kursabschluss-Boilerplate, Duplikate, beschädigte Formeln und unvollständige
+  Ein-Satz-/Outline-Ausgaben wurden verworfen; vollständige quelltreue
+  Einheiten wurden akzeptiert.
   Die akzeptierten Fälle sind nur formal quelltreue extraktive Ausgaben; daraus
   folgt keine fachliche, didaktische oder aktualitätsbezogene Perfektion.
+- Aus dem Quality-Gate-Lauf wurde ein reproduzierbares Review-Paket mit 1.788
+  markierten Units und ausstehender Rubrik erzeugt. Die Paketvalidierung meldet
+  1.788 `pending` und `promotion: blocked`; der Review-Pfad hat keine
+  Promotion-Semantik. Der separate Trainingsvertrag blockiert zusätzlich
+  Quality-/Provenienz-Reviews vor jedem lokalen Trainer.
 - Der Curator-Export des historischen DB-Bestands ergab 66 akzeptierte,
   1.959 Review- und 2 verworfene Records. Die 1.879 Quellen ohne explizite
   Review-Entscheidung bleiben fail-closed außerhalb des Trainingssets.
 - Der aktuelle Arbeitsbaum enthaelt die bestehenden Nutzer-Aenderungen in
   `LEARN_BOOK.md` und `LEARN_NOTICES.md`; sie gehoeren nicht in automatische
   Release-Commits.
-- Das Public-Staging des geprüften aktuellen Commit-Stands enthielt 570
+- Der bisherige Public-Export-Snapshot von Commit `b6c5389` enthielt 570
   Quelldateien und 33 bewusst ausgeschlossene interne/private Pfade, davon 7
-  historische Legacy-Ollama-Dateien. Im exportierten Baum bestanden `pytest`
-  mit `449 passed, 7 skipped`, `testsuite.py` mit `393 passed, 1 skipped`, die
-  Curator-Suite mit `56 passed, 6 skipped`, Python-Kompilierung, beide
-  Rust-Offline-Release-Builds mit je fünf Unit-Tests, ein sauberes
-  `chappie_core-1.0.0`-Wheel via `pip wheel` und `gitleaks dir` ohne Treffer.
+  historische Legacy-Ollama-Dateien. Nach Abschluss dieser Regressionen wird
+  ein neuer frischer Source-only-Snapshot mit eigener Manifest- und Testbilanz
+  erzeugt; ältere Staging-Zahlen gelten nicht automatisch für den neuen Stand.
 
 ## Entscheidungsregel
 

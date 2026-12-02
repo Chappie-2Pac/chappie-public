@@ -20,12 +20,43 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def _validate_dataset(path: Path) -> list[str]:
+    violations: list[str] = []
+    with path.open("r", encoding="utf-8", errors="replace") as handle:
+        for line_number, raw in enumerate(handle, start=1):
+            if not raw.strip():
+                continue
+            try:
+                row = json.loads(raw)
+            except json.JSONDecodeError:
+                violations.append(f"line {line_number}: invalid JSON")
+                continue
+            if not isinstance(row, dict):
+                violations.append(f"line {line_number}: record is not an object")
+                continue
+            if row.get("quality_status") not in (None, "accepted"):
+                violations.append(f"line {line_number}: non-accepted quality status")
+            if row.get("provenance_status") == "review":
+                violations.append(f"line {line_number}: review provenance")
+            if row.get("decision") in {"drop", "reject", "rejected"}:
+                violations.append(f"line {line_number}: rejected decision")
+    return violations
+
+
 def main() -> int:
     args = parse_args()
     dataset_path = Path(args.dataset)
     if not dataset_path.exists():
         print(f"[NeMoStub] Missing dataset: {dataset_path}", file=sys.stderr)
         return 1
+    violations = _validate_dataset(dataset_path)
+    if violations:
+        print(
+            "[NeMoStub] Refusing review/rejected dataset records: "
+            + "; ".join(violations[:5]),
+            file=sys.stderr,
+        )
+        return 2
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     payload = {

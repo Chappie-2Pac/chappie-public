@@ -29,7 +29,10 @@ def parse_args():
     parser.add_argument(
         "--include-review",
         action="store_true",
-        help="Include records with quality_status=review (default: skip them).",
+        help=(
+            "Deprecated compatibility flag; review/non-accepted records are "
+            "always blocked and are never wrapped for training."
+        ),
     )
     return parser.parse_args()
 
@@ -38,6 +41,7 @@ def main():
     args = parse_args()
     written = 0
     skipped_review = 0
+    skipped_rejected = 0
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.input.open("r", encoding="utf-8") as fin, \
@@ -46,8 +50,17 @@ def main():
         for line in fin:
             obj = json.loads(line)
 
-            if obj.get("quality_status") == "review" and not args.include_review:
+            if obj.get("quality_status") == "review":
                 skipped_review += 1
+                continue
+            if obj.get("quality_status") not in (None, "accepted"):
+                skipped_rejected += 1
+                continue
+            if obj.get("provenance_status") == "review":
+                skipped_rejected += 1
+                continue
+            if obj.get("decision") in {"drop", "reject", "rejected"}:
+                skipped_rejected += 1
                 continue
 
             text = obj.get("text", "").strip()
@@ -99,6 +112,7 @@ def main():
     print("✔ Instruction wrapping completed")
     print(f"Written: {written}")
     print(f"Skipped review: {skipped_review}")
+    print(f"Skipped rejected/non-accepted: {skipped_rejected}")
     print(f"File: {args.output.resolve()}")
 
 

@@ -55,12 +55,46 @@ def _hash_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _validate_dataset(path: Path) -> tuple[int, list[str]]:
+    """Reject explicit review/rejected records before writing model metadata."""
+    records = 0
+    violations: list[str] = []
+    with path.open("r", encoding="utf-8", errors="replace") as handle:
+        for line_number, raw in enumerate(handle, start=1):
+            if not raw.strip():
+                continue
+            records += 1
+            try:
+                row = json.loads(raw)
+            except json.JSONDecodeError:
+                violations.append(f"line {line_number}: invalid JSON")
+                continue
+            if not isinstance(row, dict):
+                violations.append(f"line {line_number}: record is not an object")
+                continue
+            if row.get("quality_status") not in (None, "accepted"):
+                violations.append(f"line {line_number}: quality_status={row.get('quality_status')!r}")
+            if row.get("provenance_status") == "review":
+                violations.append(f"line {line_number}: provenance_status=review")
+            if row.get("decision") in {"drop", "reject", "rejected"}:
+                violations.append(f"line {line_number}: rejected decision")
+    return records, violations
+
+
 def main() -> None:
     args = parse_args()
     dataset_path = Path(args.dataset)
     if not dataset_path.exists():
         print(f"[StubTrain] Missing dataset: {dataset_path}", file=sys.stderr)
         raise SystemExit(1)
+    dataset_records, violations = _validate_dataset(dataset_path)
+    if violations:
+        print(
+            "[StubTrain] Refusing review/rejected dataset records: "
+            + "; ".join(violations[:5]),
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
 
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -68,7 +102,7 @@ def main() -> None:
     payload = {
         "model_id": args.model_id,
         "dataset_path": str(dataset_path),
-        "dataset_records": _count_jsonl(dataset_path),
+        "dataset_records": dataset_records,
         "dataset_sha256": _hash_file(dataset_path),
         "note": "Stub training output (no weights).",
     }

@@ -379,6 +379,127 @@ def test_full_export_recomputes_missing_source_hash(tmp_path, monkeypatch):
     assert rows[0]["extraction_method"] == "text_local"
 
 
+def test_full_export_uses_only_latest_review_decision(tmp_path, monkeypatch):
+    import duckdb
+
+    source = tmp_path / "lesson.txt"
+    source.write_text("A source-backed pipeline fact.", encoding="utf-8")
+    db_path = tmp_path / "data_curator.db"
+    con = duckdb.connect(str(db_path))
+    con.execute(
+        "CREATE TABLE teaching_units (unit_id VARCHAR, source_file VARCHAR, unit_type VARCHAR, topic VARCHAR, content JSON)"
+    )
+    con.execute(
+        """
+        CREATE TABLE teaching_unit_reviews (
+            review_id VARCHAR, unit_id VARCHAR, decision VARCHAR,
+            quality DOUBLE, engineering_value DOUBLE, notes VARCHAR,
+            created_at TIMESTAMP
+        )
+        """
+    )
+    con.execute("CREATE TABLE files (file_id VARCHAR, path VARCHAR, filename VARCHAR, sha256 VARCHAR)")
+    content = {
+        "text": "A source-backed pipeline fact.",
+        "source_path": str(source),
+        "source_file": source.name,
+        "extraction_method": "text_local",
+    }
+    con.execute(
+        "INSERT INTO teaching_units VALUES (?, ?, ?, ?, ?)",
+        ["unit-history", None, "reviewed", "Pipeline", json.dumps(content)],
+    )
+    con.executemany(
+        "INSERT INTO teaching_unit_reviews VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [
+            ["review-old", "unit-history", "keep", 0.9, 0.9, "old", "2025-01-01"],
+            ["review-new", "unit-history", "drop", 0.9, 0.9, "new", "2025-01-02"],
+        ],
+    )
+    con.close()
+
+    prefix = tmp_path / "history_export"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["export_training_ready_units.py", "--db", str(db_path), "--output-prefix", str(prefix)],
+    )
+    export_main()
+
+    report = json.loads(
+        (tmp_path / "history_export.quality-report.json").read_text(encoding="utf-8")
+    )
+    assert report["selected_units"] == 0
+    assert (tmp_path / "history_export.accepted.jsonl").read_text(encoding="utf-8") == ""
+
+
+def test_full_export_routes_exact_duplicate_texts_to_review(tmp_path, monkeypatch):
+    import duckdb
+
+    sources = []
+    for name in ("lesson_a.txt", "lesson_b.txt"):
+        source = tmp_path / name
+        source.write_text("The same source-backed fact.", encoding="utf-8")
+        sources.append(source)
+    db_path = tmp_path / "data_curator.db"
+    con = duckdb.connect(str(db_path))
+    con.execute(
+        "CREATE TABLE teaching_units (unit_id VARCHAR, source_file VARCHAR, unit_type VARCHAR, topic VARCHAR, content JSON)"
+    )
+    con.execute(
+        """
+        CREATE TABLE teaching_unit_reviews (
+            review_id VARCHAR, unit_id VARCHAR, decision VARCHAR,
+            quality DOUBLE, engineering_value DOUBLE, notes VARCHAR,
+            created_at TIMESTAMP
+        )
+        """
+    )
+    con.execute("CREATE TABLE files (file_id VARCHAR, path VARCHAR, filename VARCHAR, sha256 VARCHAR)")
+    for index, source in enumerate(sources, start=1):
+        content = {
+            "text": "The same source-backed fact.",
+            "source_path": str(source),
+            "source_file": source.name,
+            "extraction_method": "text_local",
+        }
+        unit_id = f"unit-duplicate-{index}"
+        con.execute(
+            "INSERT INTO teaching_units VALUES (?, ?, ?, ?, ?)",
+            [unit_id, None, "reviewed", "Pipeline", json.dumps(content)],
+        )
+        con.execute(
+            "INSERT INTO teaching_unit_reviews VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [f"review-{index}", unit_id, "keep", 0.9, 0.9, "reviewed", "2025-01-01"],
+        )
+    con.close()
+
+    prefix = tmp_path / "duplicate_export"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["export_training_ready_units.py", "--db", str(db_path), "--output-prefix", str(prefix)],
+    )
+    export_main()
+
+    accepted = (tmp_path / "duplicate_export.accepted.jsonl").read_text(encoding="utf-8")
+    review = [
+        json.loads(line)
+        for line in (tmp_path / "duplicate_export.review.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
+        if line.strip()
+    ]
+    report = json.loads(
+        (tmp_path / "duplicate_export.quality-report.json").read_text(encoding="utf-8")
+    )
+    assert accepted == ""
+    assert len(review) == 2
+    assert all("review_duplicate" in row["quality_flags"] for row in review)
+    assert report["exact_duplicate_groups"] == 1
+    assert report["counts"]["accepted"] == 0
+
+
 def test_ingest_preserves_provenance_in_db_content(tmp_path, monkeypatch):
     import duckdb
 

@@ -129,6 +129,84 @@ def test_full_export_blocks_empty_accepted_dataset(tmp_path: Path) -> None:
         pipeline.step_export_ready()
 
     assert pipeline.stats["export_ready"]["blocked_empty_accepted"] is True
+    assert not (pipeline.workspace / "training_ready_units.jsonl").exists()
+
+
+def test_training_gate_drops_quality_review_rows_before_custom_training(tmp_path: Path) -> None:
+    pipeline = _pipeline(tmp_path)
+    pipeline.workspace.mkdir(parents=True, exist_ok=True)
+    dataset = pipeline.workspace / "quality_filtered.jsonl"
+    dataset.write_text(
+        "\n".join(
+            [
+                json.dumps({"id": "accepted", "text": "accepted", "quality_status": "accepted"}),
+                json.dumps({"id": "review", "text": "review", "quality_status": "review"}),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    filtered = pipeline._materialize_training_dataset(dataset)
+    rows = [json.loads(line) for line in filtered.read_text(encoding="utf-8").splitlines()]
+    assert [row["id"] for row in rows] == ["accepted"]
+    assert pipeline.stats["training_dataset_gate"]["review_or_rejected_records_dropped"] == 1
+
+
+def test_resume_ingest_marker_checks_database_count_and_input_hash(tmp_path: Path) -> None:
+    import duckdb
+
+    pipeline = _pipeline(tmp_path)
+    pipeline.workspace.mkdir(parents=True, exist_ok=True)
+    input_path = pipeline.workspace / "teaching_units.jsonl"
+    input_path.write_text(json.dumps({"unit_id": "u1"}) + "\n", encoding="utf-8")
+    db_path = pipeline.workspace / "data_curator.db"
+    con = duckdb.connect(str(db_path))
+    con.execute("CREATE TABLE teaching_units (unit_id VARCHAR)")
+    con.execute("INSERT INTO teaching_units VALUES ('u1')")
+    con.close()
+    pipeline._write_ingest_marker(pipeline._ingest_marker_path(), 1)
+
+    assert pipeline._ingest_marker_valid() is True
+    input_path.write_text(json.dumps({"unit_id": "changed"}) + "\n", encoding="utf-8")
+    assert pipeline._ingest_marker_valid() is False
+
+
+def test_resume_export_checks_report_and_database_hash(tmp_path: Path) -> None:
+    curator_root = tmp_path / "curator"
+    curator_root.mkdir()
+    (curator_root / "export_training_ready_units.py").write_text("# fixture\n", encoding="utf-8")
+    pipeline = DataCurationPipeline(
+        PipelineSpec(
+            task="resume-export-regression",
+            workspace_root=tmp_path / "runs",
+            curator_root=curator_root,
+            run_id="resume-export",
+            locks_enabled=False,
+            resume=True,
+        )
+    )
+    pipeline.workspace.mkdir(parents=True, exist_ok=True)
+    db_path = pipeline.workspace / "data_curator.db"
+    db_path.write_bytes(b"database snapshot")
+    accepted = pipeline.workspace / "training_ready_units.accepted.jsonl"
+    canonical = pipeline.workspace / "training_ready_units.jsonl"
+    accepted.write_text(json.dumps({"id": "u1"}) + "\n", encoding="utf-8")
+    canonical.write_text(accepted.read_text(encoding="utf-8"), encoding="utf-8")
+    (pipeline.workspace / "training_ready_units.quality-report.json").write_text(
+        json.dumps(
+            {
+                "counts": {"accepted": 1},
+                "input_db_sha256": pipeline._hash_file(db_path),
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    assert pipeline._skip_reason("export_ready") == "outputs_present"
+    db_path.write_bytes(b"changed database snapshot")
+    assert pipeline._skip_reason("export_ready") is None
 
 
 def test_full_export_reports_missing_ingest_prerequisites(tmp_path: Path) -> None:

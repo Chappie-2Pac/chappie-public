@@ -39,6 +39,14 @@ been published.
   exact output-line fidelity, routing incomplete or non-source lines to review.
 - The source audit now resolves inventory-relative paths and treats ambiguous
   duplicate basenames as review instead of claiming false coverage.
+- Added a bounded Teaching-Unit review-packet generator with explicit pending
+  rubric fields, evidence excerpts, and no-promotion semantics.
+- Training now filters quality/provenance review states centrally and in all
+  local trainers, including stubs; the deprecated wrapper override cannot
+  re-enable review data.
+- Full curator export collapses review history to the newest decision, routes
+  exact duplicate text groups to review, and validates resume markers against
+  database/input/export hashes.
 - The lexical quality checks are deliberately not presented as semantic proof;
   human review remains required for claims of factual or semantic perfection.
 

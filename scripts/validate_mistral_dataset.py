@@ -48,8 +48,12 @@ def validate(path: Path, max_input_chars: int, verify_sources: bool = False) -> 
                 row_errors.append("unexpected_output_for_self_supervised_mode")
             if row.get("training_mode") != "self_supervised_continuation":
                 row_errors.append("wrong_training_mode")
-            if row.get("quality_status") == "review":
-                row_errors.append("review_record_included")
+            if row.get("quality_status") not in (None, "accepted"):
+                row_errors.append("non_accepted_quality_record_included")
+            if row.get("provenance_status") == "review":
+                row_errors.append("review_provenance_included")
+            if row.get("decision") in {"drop", "reject", "rejected"}:
+                row_errors.append("rejected_decision_included")
             for field in ("source_path", "source_sha256"):
                 if not row.get(field):
                     row_errors.append(f"missing_{field}")

@@ -2684,11 +2684,22 @@ class DataCurationPipeline:
     def step_ingest_units(self) -> None:
         marker = self._ingest_marker_path()
         if marker.exists():
-            return
+            if self._ingest_marker_valid():
+                return
+            existing = self._teaching_units_count()
+            if existing is not None:
+                raise RuntimeError(
+                    "Found a stale or unverifiable ingest marker beside an existing "
+                    "curator database; refusing to ingest again because that could "
+                    "duplicate teaching units. Start a fresh run or repair the "
+                    "marker with the matching teaching_units.jsonl."
+                )
         existing = self._teaching_units_count()
-        if existing and existing > 0:
-            self._write_ingest_marker(marker, existing)
-            return
+        if existing is not None and existing > 0:
+            raise RuntimeError(
+                "Curator database already contains teaching units but ingest_units.done "
+                "is missing or invalid; refusing to infer successful ingest."
+            )
         self._run_script(self._script_path("ingest_teaching_units_jsonl.py"), step_name="ingest_units")
         inserted = self._teaching_units_count() or 0
         self._write_ingest_marker(marker, inserted)
@@ -2722,9 +2733,6 @@ class DataCurationPipeline:
                 raise FileNotFoundError(
                     f"Full curator export did not create accepted output: {accepted_path}"
                 )
-            shutil.copyfile(accepted_path, output_path)
-            self.outputs["training_ready_units"] = str(output_path)
-            self.outputs["training_ready_units_accepted"] = str(accepted_path)
             accepted_records = self._count_jsonl(accepted_path)
             for suffix in ("review", "rejected", "quality-report"):
                 candidate = output_prefix.with_name(f"{output_prefix.name}.{suffix}.jsonl")
@@ -2753,6 +2761,12 @@ class DataCurationPipeline:
                     f"human review is required ({review_count} review, "
                     f"{rejected_count} rejected)."
                 )
+            # Materialize the canonical file only after the non-empty contract
+            # has passed. A failed empty export must not leave a misleading
+            # zero-byte success artifact behind for resume.
+            shutil.copyfile(accepted_path, output_path)
+            self.outputs["training_ready_units"] = str(output_path)
+            self.outputs["training_ready_units_accepted"] = str(accepted_path)
             return
 
         source_path = self.workspace / "teaching_units_refined.jsonl"
@@ -2855,11 +2869,35 @@ class DataCurationPipeline:
     def _ingest_marker_path(self) -> Path:
         return self.workspace / "ingest_units.done"
 
+    def _ingest_marker_valid(self) -> bool:
+        """Validate ingest completion against both DB state and input bytes."""
+        payload = self._read_marker(self._ingest_marker_path())
+        if not isinstance(payload, dict):
+            return False
+        try:
+            marked_count = int(payload.get("inserted"))
+        except (TypeError, ValueError):
+            return False
+        database_count = self._teaching_units_count()
+        if database_count is None or marked_count != database_count:
+            return False
+        input_path = self.workspace / "teaching_units.jsonl"
+        marked_hash = payload.get("input_sha256")
+        if input_path.exists():
+            if not isinstance(marked_hash, str) or marked_hash != self._hash_file(input_path):
+                return False
+        elif marked_hash:
+            return False
+        return True
+
     def _write_ingest_marker(self, path: Path, inserted: int) -> None:
         payload = {
             "inserted": int(inserted),
             "completed_at": _now_iso(),
         }
+        input_path = self.workspace / "teaching_units.jsonl"
+        if input_path.exists():
+            payload["input_sha256"] = self._hash_file(input_path)
         path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
 
     def _extract_marker_path(self) -> Path:
@@ -3106,6 +3144,7 @@ class DataCurationPipeline:
                 self.stats["train"] = {"skipped": True, "reason": "No training dataset found for train step."}
                 return
             raise FileNotFoundError("No training dataset found for train step.")
+        dataset_path = self._materialize_training_dataset(dataset_path)
 
         output_dir = self._resolve_training_output_dir()
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -5986,8 +6025,8 @@ class DataCurationPipeline:
             return path if path.is_absolute() else self.workspace / path
 
         candidates = [
-            (self.workspace / "quality_filtered.jsonl", "quality_filtered_merged.jsonl"),
             (self.workspace / "training_mistral_instruct.jsonl", "training_mistral_instruct.jsonl"),
+            (self.workspace / "quality_filtered.jsonl", "quality_filtered_merged.jsonl"),
             (self.workspace / "training_ready_units.jsonl", "training_ready_units.jsonl"),
             (self._train_chunks_dedup_output_dir(), "train_chunks_dedup_merged.jsonl"),
             (self._train_chunks_dedup_output_file(), "train_chunks_dedup_merged.jsonl"),
@@ -6005,6 +6044,75 @@ class DataCurationPipeline:
                 continue
             return path
         return None
+
+    def _materialize_training_dataset(self, path: Path) -> Path:
+        """Return a dataset that cannot contain quality-gated review rows.
+
+        ``quality_gate.py`` intentionally keeps review rows in its output so
+        they can be inspected. Training is a stricter contract: when the
+        quality fields are present, only explicit ``accepted`` rows with
+        verified provenance may proceed. This also protects custom training
+        scripts that do not implement the contract themselves.
+        """
+        if not path.is_file():
+            return path
+        has_quality_contract = False
+        invalid_lines = 0
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            for raw in handle:
+                if not raw.strip():
+                    continue
+                try:
+                    row = json.loads(raw)
+                except json.JSONDecodeError:
+                    invalid_lines += 1
+                    continue
+                if not isinstance(row, dict):
+                    invalid_lines += 1
+                    continue
+                has_quality_contract = has_quality_contract or "quality_status" in row
+        if invalid_lines:
+            raise RuntimeError(
+                f"Training dataset contains {invalid_lines} invalid JSON/object records: {path}"
+            )
+        if not has_quality_contract:
+            return path
+
+        output_path = self.workspace / "training_accepted.jsonl"
+        kept = 0
+        dropped = 0
+        with path.open("r", encoding="utf-8", errors="replace") as source, output_path.open(
+            "w", encoding="utf-8"
+        ) as target:
+            for raw in source:
+                if not raw.strip():
+                    continue
+                row = json.loads(raw)
+                accepted = (
+                    isinstance(row, dict)
+                    and row.get("quality_status") == "accepted"
+                    and row.get("provenance_status", "verified") != "review"
+                    and row.get("decision") not in {"drop", "reject", "rejected"}
+                )
+                if accepted:
+                    target.write(json.dumps(row, ensure_ascii=False) + "\n")
+                    kept += 1
+                else:
+                    dropped += 1
+        self.stats["training_dataset_gate"] = {
+            "input": str(path),
+            "output": str(output_path),
+            "input_records": kept + dropped,
+            "accepted_records": kept,
+            "review_or_rejected_records_dropped": dropped,
+            "status": "accepted_only",
+        }
+        if kept == 0:
+            raise RuntimeError(
+                "Training dataset contains no quality-gated accepted records; "
+                "review/rejected records remain blocked."
+            )
+        return output_path
 
     def _resolve_quality_input(self) -> Path:
         candidates = [
@@ -6116,10 +6224,53 @@ class DataCurationPipeline:
         if not expected:
             return None
         if all(self._path_exists(path) for path in expected):
+            if not self._resume_outputs_valid(step):
+                return None
             if step in self.steps_run:
                 return "resume_outputs_present"
             return "outputs_present"
         return None
+
+    def _resume_outputs_valid(self, step: str) -> bool:
+        """Apply content-level checks to the resume-sensitive step markers."""
+        if step == "ingest_units":
+            return self._ingest_marker_valid()
+
+        if step != "export_ready":
+            return True
+
+        canonical = self.workspace / "training_ready_units.jsonl"
+        if not canonical.exists() or self._count_jsonl(canonical) <= 0:
+            return False
+
+        external_script = self.spec.curator_root / "export_training_ready_units.py"
+        if self.spec.lite_mode or not external_script.exists():
+            return True
+
+        prefix = canonical.with_suffix("")
+        accepted = prefix.with_name(f"{prefix.name}.accepted.jsonl")
+        report_path = prefix.with_name(f"{prefix.name}.quality-report.json")
+        if not accepted.exists() or not report_path.exists():
+            return False
+        accepted_count = self._count_jsonl(accepted)
+        if accepted_count <= 0 or accepted_count != self._count_jsonl(canonical):
+            return False
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return False
+        counts = report.get("counts") if isinstance(report, dict) else None
+        try:
+            reported_accepted = int(counts.get("accepted", -1)) if isinstance(counts, dict) else -1
+        except (TypeError, ValueError):
+            return False
+        if reported_accepted != accepted_count:
+            return False
+        current_db = self.workspace / "data_curator.db"
+        recorded_hash = report.get("input_db_sha256") if isinstance(report, dict) else None
+        if not current_db.exists() or not isinstance(recorded_hash, str):
+            return False
+        return recorded_hash == self._hash_file(current_db)
 
     def _expected_outputs(self, step: str) -> List[Path]:
         if step == "transcribe":
@@ -6200,7 +6351,7 @@ class DataCurationPipeline:
             "verify": [self.workspace / "classified_verified.jsonl"],
             "build": [self.workspace / "train_candidates.jsonl", self._build_marker_path()],
             "init_db": [self.workspace / "data_curator.db"],
-            "ingest_units": [self._ingest_marker_path()],
+            "ingest_units": [self.workspace / "data_curator.db", self._ingest_marker_path()],
             "export_ready": [self.workspace / "training_ready_units.jsonl"],
             "quality": [
                 self.workspace / "quality_filtered.jsonl",
@@ -6210,6 +6361,16 @@ class DataCurationPipeline:
             "wrap": [self.workspace / "training_mistral_instruct.jsonl"],
             "train": [self._resolve_training_output_dir()],
         }
+        if step == "export_ready" and not self.spec.lite_mode:
+            external_script = self.spec.curator_root / "export_training_ready_units.py"
+            if external_script.exists():
+                prefix = self.workspace / "training_ready_units"
+                mapping["export_ready"].extend(
+                    [
+                        prefix.with_name("training_ready_units.accepted.jsonl"),
+                        prefix.with_name("training_ready_units.quality-report.json"),
+                    ]
+                )
         if step == "teach":
             outputs = [self.workspace / "teaching_units.jsonl", self._teach_marker_path()]
             if self.spec.teach_llm_enabled:

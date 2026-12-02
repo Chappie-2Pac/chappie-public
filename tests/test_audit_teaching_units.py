@@ -117,3 +117,15 @@ def test_teaching_unit_audit_does_not_guess_duplicate_basenames(tmp_path: Path):
         "ambiguous_source_basename": 1
     }
     assert report["status"] == "review"
+
+
+def test_broad_fidelity_evidence_artifact_is_explicitly_partial() -> None:
+    artifact = json.loads(
+        (Path(__file__).resolve().parents[1] / "quality_fixtures" / "broad_v6_manual_review.example.json")
+        .read_text(encoding="utf-8")
+    )
+    assert artifact["snapshot"]["manual_sample_size"] == 12
+    assert artifact["snapshot"]["accepted"] == 4
+    assert artifact["snapshot"]["rejected"] == 8
+    assert artifact["snapshot"]["pending"] == 0
+    assert "not an independent two-reviewer gold standard" in artifact["reviewer_model"]
