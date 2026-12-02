@@ -110,3 +110,55 @@ def test_quality_gate_accepts_complete_short_curated_unit_with_info_flag(tmp_pat
     assert "info_short_structured" in row["quality_flags"]
     assert summary["review"] == 0
     assert summary["info_flag_counts"]["info_short_structured"] == 1
+
+
+def test_quality_gate_reviews_weak_teaching_output_grounding(tmp_path):
+    source = tmp_path / "input.jsonl"
+    output = tmp_path / "output.jsonl"
+    report = tmp_path / "report.json"
+    rows = [
+        {
+            "id": "unsupported-output",
+            "instruction": "Extract facts.",
+            "input": "Python uses indentation to define blocks and scopes.",
+            "output": "- Python makes cheese and is always compiled.",
+            "source_excerpt": "Python uses indentation to define blocks and scopes.",
+            "source_path": "lesson.txt",
+            "input_boundary_safe": True,
+        },
+        {
+            "id": "supported-output",
+            "instruction": "Extract facts.",
+            "input": "Python uses indentation to define blocks and scopes.",
+            "output": "- Indentation defines blocks and scopes in Python.",
+            "source_excerpt": "Python uses indentation to define blocks and scopes.",
+            "source_path": "lesson.txt",
+            "input_boundary_safe": True,
+        },
+    ]
+    source.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+
+    subprocess.run(
+        [
+            sys.executable,
+            "scripts/quality_gate.py",
+            "--input", str(source),
+            "--output", str(output),
+            "--report", str(report),
+            "--min-chars", "1",
+        ],
+        check=True,
+    )
+
+    kept = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+    unsupported = next(row for row in kept if row["id"] == "unsupported-output")
+    supported = next(row for row in kept if row["id"] == "supported-output")
+    summary = json.loads(report.read_text(encoding="utf-8"))
+
+    assert unsupported["quality_status"] == "review"
+    assert "review_output_grounding" in unsupported["quality_flags"]
+    assert unsupported["teaching_unit_evidence"]["support_ratio"] < 0.5
+    assert "review_output_grounding" not in supported["quality_flags"]
+    assert summary["teaching_unit_evidence_checked"] == 2
+    assert summary["teaching_unit_evidence_review"] == 1
+    assert summary["semantic_validation"]["performed"] is False

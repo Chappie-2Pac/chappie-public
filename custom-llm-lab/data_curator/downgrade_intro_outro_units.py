@@ -9,7 +9,7 @@ basierend auf Heuristiken (Keywords + Meta-Typen).
 import duckdb
 import json
 from uuid import uuid4
-from datetime import datetime, UTC
+from datetime import datetime, timezone
 
 DB_PATH = "data_curator.db"
 
@@ -107,7 +107,7 @@ def main():
                 0.1,
                 0.9,
                 "rule:intro_outro_meta",
-                datetime.now(UTC),
+                datetime.now(timezone.utc),
             ),
         )
 

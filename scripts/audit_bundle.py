@@ -192,6 +192,7 @@ def main() -> None:
         max_bytes=max(0, int(args.max_bytes)),
         include_large=bool(args.include_large),
     )
+    summary = _read_summary(workspace / "pipeline_summary.json") or {}
     dataset_version_path = workspace / "dataset_version.json"
     dataset_version = _read_summary(dataset_version_path)
     dataset_info = None

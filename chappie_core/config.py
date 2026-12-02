@@ -131,6 +131,7 @@ class LLMConfig(BaseModel):
     model_id: str = "magistral-7b"
     model_file: Optional[str] = None
     model_path: Optional[str] = None
+    allow_download: bool = False
     device: str = "auto"
     torch_dtype: str = "auto"
     quantization: Literal["none", "4bit", "8bit"] = "none"

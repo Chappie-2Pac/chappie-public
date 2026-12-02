@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shlex
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import List
 
@@ -86,7 +88,10 @@ def parse_args() -> argparse.Namespace:
         nargs=argparse.REMAINDER,
         help="Arguments for run_chappie.py (prefix with --)",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.llm_force and args.layout != "tri":
+        parser.error("--llm-force requires --layout tri, which provides an LLM pane")
+    return args
 
 
 def _shell_join(parts: List[str]) -> str:
@@ -194,6 +199,74 @@ def _build_chappie_cmd(args: argparse.Namespace) -> List[str]:
     if args.interval:
         cmd += ["--ui-sidebar-refresh", str(args.interval)]
     return cmd
+
+
+def _prepare_exit_marker(session: str) -> Path:
+    """Prepare a runtime-only marker used to propagate the child exit code."""
+
+    safe_session = re.sub(r"[^A-Za-z0-9_.-]+", "_", session).strip("._") or "chappie"
+    marker = ROOT / "storage" / "tmux" / f"{safe_session}.exit"
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.unlink(missing_ok=True)
+    return marker
+
+
+def _build_marked_chappie_cmd(
+    args: argparse.Namespace, session: str
+) -> tuple[str, Path]:
+    marker = _prepare_exit_marker(session)
+    child = _shell_join(_build_chappie_cmd(args))
+    marker_arg = shlex.quote(str(marker))
+    command = (
+        f"{child}; rc=$?; printf '%s\\n' \"$rc\" > {marker_arg}; exit \"$rc\""
+    )
+    return command, marker
+
+
+def _read_exit_marker(marker: Path) -> int:
+    try:
+        value = int(marker.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        sys.stderr.write(f"Could not read Chappie tmux exit marker: {marker}\n")
+        return 1
+    return value if 0 <= value <= 255 else 1
+
+
+def _finish_new_session(session: str, marker: Path) -> int:
+    """Attach interactively or wait for the marked child in a non-TTY."""
+    if sys.stdin.isatty() and sys.stdout.isatty():
+        try:
+            subprocess.run(["tmux", "attach", "-t", session], check=True)
+        except subprocess.CalledProcessError as exc:
+            # tmux can return non-zero when the terminal is closed while the
+            # child has already written its authoritative exit marker.
+            if marker.exists():
+                return _read_exit_marker(marker)
+            sys.stderr.write(f"Could not attach to tmux session {session}: {exc}\n")
+            return 1
+        return _read_exit_marker(marker)
+
+    print(
+        f"No interactive TTY available; waiting for tmux session {session} "
+        "to finish."
+    )
+    try:
+        timeout = max(1.0, float(os.environ.get("CHAPPIE_TMUX_WAIT_TIMEOUT", "3600")))
+    except ValueError:
+        timeout = 3600.0
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if marker.exists():
+            return _read_exit_marker(marker)
+        if not _session_exists(session):
+            break
+        time.sleep(0.1)
+    if marker.exists():
+        return _read_exit_marker(marker)
+    sys.stderr.write(
+        f"Timed out waiting for Chappie tmux exit marker: {marker}\n"
+    )
+    return 1
 
 
 def _check_tmux() -> bool:
@@ -336,8 +409,8 @@ def _run_new_session(args: argparse.Namespace) -> int:
     session = _unique_session_name(args.session)
     if session != args.session:
         sys.stderr.write(f"Session '{args.session}' exists, using '{session}'.\n")
+    chappie_cmd, exit_marker = _build_marked_chappie_cmd(args, session)
     if args.layout == "sidebar":
-        chappie_cmd = _shell_join(_build_chappie_cmd(args))
         main_pane = (
             subprocess.run(
                 [
@@ -371,9 +444,7 @@ def _run_new_session(args: argparse.Namespace) -> int:
         split_cmd.append(viewer_cmd)
         subprocess.run(split_cmd, check=True)
         subprocess.run(["tmux", "select-pane", "-t", f"{session}.0"], check=False)
-        subprocess.run(["tmux", "attach", "-t", session], check=True)
-        return 0
-    chappie_cmd = _shell_join(_build_chappie_cmd(args))
+        return _finish_new_session(session, exit_marker)
     main_pane = (
         subprocess.run(
             [
@@ -451,8 +522,7 @@ def _run_new_session(args: argparse.Namespace) -> int:
             llm_pane=llm_pane,
         )
     subprocess.run(["tmux", "select-pane", "-t", main_pane], check=False)
-    subprocess.run(["tmux", "attach", "-t", session], check=True)
-    return 0
+    return _finish_new_session(session, exit_marker)
 
 
 def main() -> int:

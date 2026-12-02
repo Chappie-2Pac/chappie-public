@@ -25,6 +25,7 @@ from workflows.data_curation_pipeline import DataCurationPipeline, PipelineSpec
 
 
 def _gpu_available(*, llama_binary: Optional[str] = None) -> bool:
+    """Check the host GPU; a CPU-only llama.cpp binary is not a GPU proof."""
     if shutil.which("nvidia-smi"):
         try:
             result = subprocess.run(
@@ -37,8 +38,6 @@ def _gpu_available(*, llama_binary: Optional[str] = None) -> bool:
             return False
         if (result.stdout or "").strip():
             return True
-    if llama_binary:
-        return bool(shutil.which(llama_binary))
     return False
 
 
@@ -110,6 +109,8 @@ def _deserialize_pipeline_spec(raw: Dict[str, Any]) -> PipelineSpec:
         "training_script",
         "training_output_dir",
         "chunk_tokenizer_json",
+        "teaching_gold_path",
+        "teaching_gold_manual_review_path",
     }
     for key in path_fields:
         value = data.get(key)

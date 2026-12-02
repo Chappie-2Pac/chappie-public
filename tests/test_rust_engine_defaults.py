@@ -59,6 +59,33 @@ def test_stub_training_does_not_inherit_engine_specific_default_args():
     assert args.pipeline_train_arg in (None, [])
 
 
+def test_lite_defaults_to_stub_even_when_settings_offer_auto_engine():
+    args = run_chappie.parse_args(["--mode", "llm-pipeline", "--pipeline-lite"])
+    run_chappie._apply_pipeline_defaults(
+        args,
+        get_pipeline_defaults({"pipeline_defaults": {"train_engine": "auto"}}),
+    )
+
+    assert args.pipeline_train_engine == "auto"
+    assert args.pipeline_train_arg in (None, [])
+
+
+def test_explicit_lite_training_engine_is_preserved():
+    args = run_chappie.parse_args(
+        [
+            "--mode",
+            "llm-pipeline",
+            "--pipeline-lite",
+            "--pipeline-train-engine",
+            "unsloth",
+        ]
+    )
+    run_chappie._apply_pipeline_defaults(args, get_pipeline_defaults({}))
+
+    assert args._pipeline_train_engine_explicit is True
+    assert args.pipeline_train_engine == "unsloth"
+
+
 def test_auto_batch_stub_does_not_forward_real_training_arguments(
     monkeypatch, tmp_path
 ):
@@ -133,6 +160,20 @@ def test_lite_pipeline_explains_external_stop_step(tmp_path):
     )
 
     with pytest.raises(ValueError, match="disabled in lite mode"):
+        pipeline._resolve_steps()
+
+
+def test_lite_pipeline_rejects_explicit_external_steps(tmp_path):
+    pipeline = data_curation_pipeline.DataCurationPipeline(
+        PipelineSpec(
+            task="lite-explicit-external",
+            workspace_root=tmp_path,
+            lite_mode=True,
+            steps=["scan", "extract"],
+        )
+    )
+
+    with pytest.raises(ValueError, match="Explicit pipeline steps"):
         pipeline._resolve_steps()
 
 

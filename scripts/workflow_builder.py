@@ -119,14 +119,27 @@ def _summarize_workflow(path: Path, payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _resolve_paths(workflow_dir: str, workflow_paths: Optional[Sequence[str]]) -> List[Path]:
-    paths: List[Path] = []
     if workflow_paths:
-        paths.extend([Path(item) for item in workflow_paths])
+        paths = [Path(item).expanduser() for item in workflow_paths]
+        missing = [str(path) for path in paths if not path.is_file()]
+        if missing:
+            raise FileNotFoundError("Workflow path(s) not found: " + ", ".join(missing))
+        unique: List[Path] = []
+        seen: set[str] = set()
+        for path in paths:
+            key = str(path.resolve())
+            if key not in seen:
+                seen.add(key)
+                unique.append(path)
+        return unique
+
+    paths: List[Path] = []
     root = Path(workflow_dir)
-    if root.exists():
-        paths.extend(sorted(root.glob("*.yaml")))
-        paths.extend(sorted(root.glob("*.yml")))
-    return [path for path in paths if path.exists()]
+    if not root.is_dir():
+        raise FileNotFoundError(f"Workflow directory not found: {root}")
+    paths.extend(sorted(root.glob("*.yaml")))
+    paths.extend(sorted(root.glob("*.yml")))
+    return paths
 
 
 def _collect_workflows(args: argparse.Namespace) -> List[Dict[str, Any]]:
@@ -237,8 +250,8 @@ def _run_tui(args: argparse.Namespace) -> int:
 
     summaries = _collect_workflows(args)
     if not summaries:
-        print("No workflows found.")
-        return 0
+        print("No workflows found.", file=sys.stderr)
+        return 1
 
     selected = _select_workflows(summaries)
     if not selected:
@@ -277,15 +290,22 @@ def main() -> int:
         except KeyboardInterrupt:
             print("[WorkflowBuilder] Aborted; returning to Chappie.")
             return 0
+        except (OSError, RuntimeError) as exc:
+            print(f"[WorkflowBuilder] {exc}", file=sys.stderr)
+            return 1
 
-    summaries = _collect_workflows(args)
+    try:
+        summaries = _collect_workflows(args)
+    except (OSError, RuntimeError) as exc:
+        print(f"[WorkflowBuilder] {exc}", file=sys.stderr)
+        return 1
     if args.json:
         print(json.dumps(summaries, ensure_ascii=False, indent=2))
         return 0
 
     if not summaries:
-        print("No workflows found.")
-        return 0
+        print("No workflows found.", file=sys.stderr)
+        return 1
 
     if args.validate_only:
         paths = [item["path"] for item in summaries]

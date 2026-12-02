@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "description": "Representative gold set for the checked-in example pipeline source.",
+  "manual_sample_size": 3,
+  "thresholds": {
+    "min_statement_recall": 1.0,
+    "min_quote_recall": 1.0,
+    "min_source_coverage": 1.0,
+    "max_forbidden_matches": 0,
+    "max_duplicate_ratio": 0.0,
+    "require_provenance": true
+  },
+  "documents": [
+    {
+      "source": "intro.md",
+      "min_units": 3,
+      "min_chunk_coverage": 1.0,
+      "required_statements": [
+        {"id": "local-first-framework", "phrases": ["local-first assistant framework"]},
+        {"id": "pipeline-building-blocks", "phrases": ["scanning files", "extracting text", "producing teaching units"]},
+        {"id": "provenance", "phrases": ["provenance clear"]},
+        {"id": "manifest-and-training", "phrases": ["builds a manifest", "generates teaching units"]},
+        {"id": "quality-and-curriculum", "phrases": ["Quality filters remove low-value", "curriculum order helps sequence"]},
+        {"id": "repeatability", "phrases": ["repeatable runs", "clear storage locations"]}
+      ],
+      "required_quotes": [
+        "Chappie is a local-first assistant framework",
+        "The pipeline scans a source folder, builds a manifest",
+        "A strict export stage ensures the output is ready for downstream training"
+      ],
+      "forbidden_phrases": [
+        "invented fact",
+        "the source does not say",
+        "autonomous network action"
+      ]
+    }
+  ]
+}

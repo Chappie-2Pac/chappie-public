@@ -56,3 +56,38 @@ def test_preflight_reports_missing_search_provider():
     )
     report = preflight.run(plan)
     assert any(item.key == "search.provider" and item.status == "error" for item in report.findings)
+
+
+def test_preflight_default_tool_checker_uses_local_resolution(monkeypatch):
+    preflight = PipelinePreflight(settings={})
+    monkeypatch.setattr(
+        "chappie_core.pipeline_preflight.resolve_tool",
+        lambda _name: "/project/.venv/bin/llama-cli",
+    )
+
+    assert preflight._default_tool_checker("llama-cli") is True
+
+
+def test_preflight_uses_configured_local_training_model_when_flag_is_omitted(tmp_path):
+    model_dir = tmp_path / "Qwen"
+    model_dir.mkdir()
+    plan = PipelinePlan(
+        name="real-training",
+        task="train",
+        mode="full",
+        args=["--pipeline-train-real"],
+        features=_base_features(),
+    )
+    preflight = PipelinePreflight(
+        settings={"pipeline_defaults": {"train_model_id": str(model_dir)}},
+        tool_checker=lambda _: True,
+        module_checker=lambda _: True,
+        gpu_checker=lambda: True,
+    )
+
+    report = preflight.run(plan)
+
+    assert not any(
+        item.key == "train.model_source" and item.status == "error"
+        for item in report.findings
+    )

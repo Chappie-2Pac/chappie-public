@@ -135,3 +135,112 @@ def test_validator_reports_source_fidelity_without_deleting_units(tmp_path):
     assert report["counts"]["review_source_overlap"] == 1
     assert report["counts"]["review_unsubstantiated"] == 1
     assert report["source_fidelity_reviews"][0]["id"] == "review"
+
+
+def test_validator_uses_inline_source_excerpt_and_does_not_overclaim_semantics(tmp_path):
+    units = tmp_path / "units.jsonl"
+    units.write_text(
+        json.dumps(
+            {
+                "id": "unsupported",
+                "instruction": "Extract facts.",
+                "input": "Python uses indentation to define blocks and scopes.",
+                "output": "- Python makes cheese and is always compiled.",
+                "source_excerpt": "Python uses indentation to define blocks and scopes.",
+                "input_boundary_safe": True,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    report_path = tmp_path / "report.json"
+
+    subprocess.run(
+        [
+            sys.executable,
+            str(Path("scripts") / "validate_teaching_units.py"),
+            "--input", str(units),
+            "--report", str(report_path),
+        ],
+        check=True,
+    )
+
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["counts"]["review_output_grounding"] == 1
+    assert report["status"] == "review"
+    assert report["semantic_validation"]["performed"] is False
+    assert report["semantic_validation"]["lexical_evidence_check"] is True
+
+
+def test_validator_supports_structured_extractor_schema_without_boundary_false_positive(tmp_path):
+    units = tmp_path / "structured.jsonl"
+    units.write_text(
+        json.dumps(
+            {
+                "id": "structured-1",
+                "type": "Concept",
+                "topic": "Python blocks",
+                "core_idea": "Indentation defines blocks and scopes in Python.",
+                "why_it_matters": "It makes block structure explicit.",
+                "source_path": "lesson.txt",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    report_path = tmp_path / "report.json"
+
+    subprocess.run(
+        [
+            sys.executable,
+            str(Path("scripts") / "validate_teaching_units.py"),
+            "--input", str(units),
+            "--report", str(report_path),
+        ],
+        check=True,
+    )
+
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["status"] == "ok"
+    assert report["schema_counts"] == {"structured": 1}
+    assert report["counts"].get("missing_required_fields", 0) == 0
+    assert report["counts"].get("missing_input_boundary_metadata", 0) == 0
+
+
+def test_validator_resolves_relocated_absolute_source_by_source_file(tmp_path):
+    source_root = tmp_path / "extracted"
+    source_root.mkdir()
+    source = source_root / "lesson.txt"
+    source.write_text("Python uses indentation to define blocks and scopes.", encoding="utf-8")
+    units = tmp_path / "relocated.jsonl"
+    units.write_text(
+        json.dumps(
+            {
+                "id": "relocated-1",
+                "instruction": "Extract facts.",
+                "input": "Python uses indentation to define blocks and scopes.",
+                "output": "- Python makes cheese and is always compiled.",
+                "source_path": "/old-machine/lesson.html",
+                "source_file": "lesson.html",
+                "input_boundary_safe": True,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    report_path = tmp_path / "report.json"
+
+    subprocess.run(
+        [
+            sys.executable,
+            str(Path("scripts") / "validate_teaching_units.py"),
+            "--input", str(units),
+            "--report", str(report_path),
+            "--source-root", str(source_root),
+        ],
+        check=True,
+    )
+
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["counts"]["review_output_grounding"] == 1
+    assert report["counts"].get("review_missing_source", 0) == 0

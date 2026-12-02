@@ -13,7 +13,7 @@ ls -la custom-llm-lab
 ```
 2) Full Mode starten (nur scan/manifest, kein Download):
 ```bash
-python scripts/run_chappie.py --mode llm-pipeline   --pipeline-task "Full Local"   --pipeline-source example_input/   --pipeline-mode full   --pipeline-step scan --pipeline-step manifest
+python scripts/run_chappie.py --mode llm-pipeline   --pipeline-task "Full Local"   --pipeline-source example_input/   --pipeline-full   --pipeline-step scan --pipeline-step manifest
 ```
 3) Summary lesen und merken, dass Full Mode aktiv war.
 

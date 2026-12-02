@@ -236,6 +236,37 @@ def _run_stub(dataset_path: Path, output_dir: Path, model_id: str, reason: str) 
     _write_meta(output_dir, payload, name="train_transformers_stub.json")
 
 
+def _is_cuda_oom(exc: BaseException) -> bool:
+    """Recognize CUDA memory failures without importing torch at module load."""
+
+    message = str(exc).lower()
+    return (
+        "cuda out of memory" in message
+        or "cuda error: out of memory" in message
+        or "cublas_status_alloc_failed" in message
+        or ("out of memory" in message and "cuda" in message)
+    )
+
+
+def _report_cuda_oom(output_dir: Path, model_id: str, exc: BaseException) -> None:
+    message = (
+        "GPU memory exhausted while loading or training the Transformers model. "
+        "Use a smaller/local quantized model, reduce sequence/batch size, or use "
+        "the Unsloth 4-bit path; Chappie does not silently fall back to CPU."
+    )
+    print(f"[TransformersTrain] ERROR: {message}", file=sys.stderr)
+    _write_meta(
+        output_dir,
+        {
+            "model_id": model_id,
+            "status": "failed",
+            "reason": "cuda_oom",
+            "error": str(exc),
+        },
+        name="train_transformers_failure.json",
+    )
+
+
 def _strip_source_excerpt(text: str) -> str:
     marker = "Source excerpt:"
     idx = text.find(marker)
@@ -446,18 +477,16 @@ def _configure_sdpa_kernel(choice: str) -> Optional[str]:
     enable_flash = choice == "flash"
     enable_math = choice == "math"
     enable_mem = choice == "mem_efficient"
-    if hasattr(torch.backends.cuda, "sdp_kernel"):
-        torch.backends.cuda.sdp_kernel(
-            enable_flash=enable_flash,
-            enable_math=enable_math,
-            enable_mem_efficient=enable_mem,
-        )
-        return None
     if hasattr(torch.backends.cuda, "enable_flash_sdp"):
         torch.backends.cuda.enable_flash_sdp(enable_flash)
         torch.backends.cuda.enable_math_sdp(enable_math)
         torch.backends.cuda.enable_mem_efficient_sdp(enable_mem)
         return None
+    # Calling the legacy context-manager factory without entering it does not
+    # change global state.  Surface that limitation rather than reporting a
+    # successful override which never took effect.
+    if hasattr(torch.backends.cuda, "sdp_kernel"):
+        return "only context-manager SDPA controls are available"
     return "sdpa kernel controls unavailable"
 
 
@@ -557,8 +586,17 @@ def main() -> int:
                 file=sys.stderr,
             )
             model_kwargs.pop("attn_implementation", None)
-            model = AutoModelForCausalLM.from_pretrained(args.model_id, **model_kwargs)
+            try:
+                model = AutoModelForCausalLM.from_pretrained(args.model_id, **model_kwargs)
+            except Exception as retry_exc:
+                if _is_cuda_oom(retry_exc):
+                    _report_cuda_oom(output_dir, args.model_id, retry_exc)
+                    return 1
+                raise
         else:
+            if _is_cuda_oom(exc):
+                _report_cuda_oom(output_dir, args.model_id, exc)
+                return 1
             raise exc
     if pending_attn_impl and hasattr(model, "config"):
         model.config.attn_implementation = pending_attn_impl
@@ -755,8 +793,14 @@ def main() -> int:
         tokenizer=tokenizer,
     )
 
-    trainer.train()
-    trainer.save_model(str(output_dir))
+    try:
+        trainer.train()
+        trainer.save_model(str(output_dir))
+    except Exception as exc:
+        if _is_cuda_oom(exc):
+            _report_cuda_oom(output_dir, args.model_id, exc)
+            return 1
+        raise
     tokenizer.save_pretrained(str(output_dir))
 
     versions = {

@@ -67,7 +67,8 @@ network actions through Access Guard.
 ## Presets and refinement
 - Local refinement: scripts/run_refine_local.sh (Mistral 7B 4bit default)
 - Monitor refine progress: scripts/monitor_refine_progress.py
-- For full pipeline teaching, Ollama must be running; lite pipeline works offline
+- Full-pipeline teaching is deterministic and works offline; the historical
+  Ollama extractor is an explicit, unsupported comparison path only.
 
 ## Troubleshooting quick hits
 - PDFs: ensure pdftotext is installed; missing => empty extracts

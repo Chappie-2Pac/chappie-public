@@ -1,0 +1,52 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from scripts.prepare_public_release import _rewrite_text
+from scripts.prepare_public_release import _write_file
+from scripts.prepare_public_release import build_release
+
+
+def test_release_rewrite_synchronizes_version_metadata() -> None:
+    assert "Release baseline: 1.2.3." in _rewrite_text(
+        "README.md", "Release baseline: 1.0.0.\n", "1.2.3"
+    )
+    assert 'system_version: str = "1.2.3"' in _rewrite_text(
+        "chappie_core/config.py", '    system_version: str = "1.0.0"\n', "1.2.3"
+    )
+    assert '"version": "1.2.3"' in _rewrite_text(
+        "chappie_core/self_description.py", '        "version": "1.0.0",\n', "1.2.3"
+    )
+    assert "Status: `1.2.3`" in _rewrite_text(
+        "CHAPPIE_PROJEKT_DOKUMENTATION.md", "Status: `1.0.0`\n", "1.2.3"
+    )
+
+
+def test_release_export_preserves_git_executable_bit(tmp_path: Path) -> None:
+    executable = tmp_path / "scripts" / "run_tool.py"
+    regular = tmp_path / "README.md"
+
+    _write_file(tmp_path, "scripts/run_tool.py", b"print('ok')\n", source_mode=0o755)
+    _write_file(tmp_path, "README.md", b"readme\n", source_mode=0o644)
+
+    assert executable.stat().st_mode & 0o111
+    assert not (regular.stat().st_mode & 0o111)
+
+
+def test_public_release_build_is_source_only_and_contains_release_contract(tmp_path: Path) -> None:
+    output = tmp_path / "public-release"
+    result = build_release(output, source_ref="HEAD", version="1.2.3")
+
+    assert result["included_file_count"] > 0
+    assert (output / "README.md").read_text(encoding="utf-8").startswith("# Chappie 1.0")
+    assert (output / "pyproject.toml").read_text(encoding="utf-8").count('version = "1.2.3"') == 1
+    assert (output / "scripts" / "run_chappie.py").exists()
+    assert (output / "scripts" / "diagnostics.py").stat().st_mode & 0o111
+    assert (output / "PUBLIC_RELEASE_MANIFEST.json").exists()
+
+    exported = {path.relative_to(output).as_posix() for path in output.rglob("*") if path.is_file()}
+    assert all("AGENTS.md" not in path for path in exported)
+    storage_files = {path for path in exported if path.startswith("storage/")}
+    assert all(".example" in Path(path).name for path in storage_files)
+    assert all(not path.startswith(".venv/") for path in exported)
+    assert "scripts/prepare_public_release.py" not in exported

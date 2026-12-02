@@ -37,3 +37,16 @@ def test_llama_cli_generation_is_single_turn_and_clean(
     assert "--no-show-timings" in captured["command"]
     assert captured["kwargs"]["capture_output"] is True
     assert captured["kwargs"]["text"] is True
+
+
+def test_llama_cli_uses_local_resolution(monkeypatch, tmp_path):
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"test")
+    binary = tmp_path / "llama-cli"
+    binary.write_bytes(b"test")
+    binary.chmod(0o755)
+
+    monkeypatch.setattr(llama_cpp_llm, "resolve_tool", lambda _name: str(binary))
+    llm = llama_cpp_llm.LlamaCppLLM(str(model), gpu_layers=0)
+
+    assert llm._resolve_binary() == str(binary)

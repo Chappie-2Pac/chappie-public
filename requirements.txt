@@ -27,6 +27,7 @@ pdfminer.six>=20221105
 
 # Optional: LLM/transformers stack + helpers
 .[llm]
+requests>=2.31.0
 accelerate>=0.30.0
 sentencepiece>=0.2.0
 tqdm>=4.66

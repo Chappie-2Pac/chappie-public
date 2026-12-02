@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
@@ -132,7 +133,7 @@ class PipelinePlan:
     warnings: List[str] = field(default_factory=list)
 
     def cli_command(self, python_executable: str = "python") -> str:
-        return " ".join([python_executable, "scripts/run_chappie.py"] + self.args)
+        return shlex.join([python_executable, "scripts/run_chappie.py"] + self.args)
 
 
 @dataclass

@@ -22,3 +22,7 @@ def test_release_metadata_is_synchronized() -> None:
     assert 'system_version: str = "1.0.0"' in config
     assert '"version": "1.0.0"' in self_description
     assert "Status: `1.0.0`" in project_docs
+    assert (ROOT / "CHANGELOG.md").exists()
+    assert "1.0.0" in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")
+    assert "Chappie Proprietary Source License" in license_text

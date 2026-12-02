@@ -45,6 +45,71 @@ from chappie_core.interface_manager import InterfaceManager
 from chappie_core.task_manager import TaskManager, TaskRecord
 
 
+# Keep the start-menu contract declarative so tests can compare every
+# reachable leaf against the actual dispatcher without duplicating a second
+# private mapping in the test suite.
+MENU_ACTION_METHODS = {
+    "analyze": "_run_analyze_prompt",
+    "workflow": "_run_workflow_shortcut",
+    "pipeline": "_run_pipeline_shortcut",
+    "assistant": "_run_assistant_wizard",
+    "harvest": "_run_harvest_wizard",
+    "builder": "_run_builder_shortcut",
+    "llm_front": "_run_llm_front",
+    "mistral": "_run_mistral_assist",
+    "settings": "_run_settings_menu",
+    "docs": "_run_docs_shortcut",
+    "kb_refresh": "_run_kb_refresh",
+    "memory": "_run_memory_shortcut",
+    "todo": "_run_todo",
+    "artifacts": "_run_artifacts_shortcut",
+    "boost": "_run_boost_shortcut",
+    "preset": "_run_preset_shortcut",
+    "short_commands": "_show_short_commands",
+    "training_eval": "_run_training_eval",
+    "continue": "_run_continue",
+    "terminal": "_run_terminal",
+    "browser": "_run_doc_browser",
+    "venv": "_run_venv_tool",
+    "docker": "_run_docker_tool",
+    "hub": "_run_hub_server",
+    "hub_client": "_run_hub_client",
+    "hub_pair": "_run_hub_pair",
+    "pipeline_builder": "_run_pipeline_builder",
+    "workflow_builder": "_run_workflow_builder",
+    "connectors": "_run_connectors",
+    "workflow_registry": "_run_workflow_registry",
+    "onboarding": "_run_onboarding",
+    "exit": "_request_shutdown",
+}
+
+
+MENU_SHORTCUT_METHODS = {
+    "A": "_run_analyze_prompt",
+    "B": "_run_workflow_shortcut",
+    "C": "_run_pipeline_shortcut",
+    "D": "_run_memory_shortcut",
+    "E": "_run_artifacts_shortcut",
+    "F": "_run_assistant_wizard",
+    "G": "_run_builder_shortcut",
+    "H": "_run_settings_menu",
+    "I": "_run_mistral_assist",
+    "J": "_run_docs_shortcut",
+    "K": "_run_boost_shortcut",
+    "L": "_run_llm_front",
+    "M": "_run_mistral_assist",
+    "N": "_run_kb_refresh",
+    "P": "_run_preset_shortcut",
+    "O": "_run_connectors",
+    "R": "_run_harvest_wizard",
+    "T": "_run_todo",
+    "V": "_run_hub_server",
+    "U": "_run_training_eval",
+    "W": "_run_workflow_builder",
+    "Y": "_run_pipeline_builder",
+}
+
+
 class ChappieCLI:
     """
     Command Line Interface for Chappie.
@@ -394,7 +459,7 @@ class ChappieCLI:
                 return True
             self._run_boost(boost_prompt)
             return True
-        if lowered in {"mistral", "m", "copilot"}:
+        if lowered in {"mistral", "m", "copilot", "mistral-copilot"}:
             if self._run_mistral_assist():
                 return "shutdown"
             return True
@@ -798,6 +863,12 @@ class ChappieCLI:
                 except EOFError:
                     self._report_input_closed()
                     return None
+                except KeyboardInterrupt:
+                    # Ctrl-C should cancel menu navigation, not terminate the
+                    # parent CLI.  A second Ctrl-C at the top-level prompt is
+                    # still handled by ``run`` as the actual exit gesture.
+                    print("\nMenu navigation interrupted.")
+                    return None
                 if not choice:
                     continue
                 if choice in {"q", "quit", "exit"}:
@@ -827,47 +898,17 @@ class ChappieCLI:
             return None
 
     def _dispatch_menu_action(self, action: str) -> str | None:
-        actions = {
-            "analyze": self._run_analyze_prompt,
-            "workflow": self._run_workflow_shortcut,
-            "pipeline": self._run_pipeline_shortcut,
-            "assistant": self._run_assistant_wizard,
-            "harvest": self._run_harvest_wizard,
-            "builder": self._run_builder_shortcut,
-            "llm_front": self._run_llm_front,
-            "mistral": self._run_mistral_assist,
-            "settings": self._run_settings_menu,
-            "docs": self._run_docs_shortcut,
-            "kb_refresh": self._run_kb_refresh,
-            "memory": self._run_memory_shortcut,
-            "todo": self._run_todo,
-            "artifacts": self._run_artifacts_shortcut,
-            "boost": self._run_boost_shortcut,
-            "preset": self._run_preset_shortcut,
-            "short_commands": self._show_short_commands,
-            "training_eval": self._run_training_eval,
-            "continue": self._run_continue,
-            "terminal": self._run_terminal,
-            "browser": self._run_doc_browser,
-            "venv": self._run_venv_tool,
-            "docker": self._run_docker_tool,
-            "hub": self._run_hub_server,
-            "hub_client": self._run_hub_client,
-            "hub_pair": self._run_hub_pair,
-            "pipeline_builder": self._run_pipeline_builder,
-            "workflow_builder": self._run_workflow_builder,
-            "connectors": self._run_connectors,
-            "workflow_registry": self._run_workflow_registry,
-            "onboarding": self._run_onboarding,
-            "exit": self._request_shutdown,
-        }
-        handler = actions.get(action)
+        method_name = MENU_ACTION_METHODS.get(action)
+        handler = getattr(self, method_name, None) if method_name else None
         if not handler:
             return None
         try:
             result = handler()
         except EOFError:
             self._report_input_closed()
+            return None
+        except KeyboardInterrupt:
+            print("\nMenu action interrupted.")
             return None
         if result == "shutdown" or self._shutdown_requested:
             return "shutdown"
@@ -942,39 +983,19 @@ class ChappieCLI:
         return parts[1].strip()
 
     def _handle_menu_shortcut(self, letter: str) -> str | bool:
-        actions = {
-            "A": self._run_analyze_prompt,
-            "B": self._run_workflow_shortcut,
-            "C": self._run_pipeline_shortcut,
-            "D": self._run_memory_shortcut,
-            "E": self._run_artifacts_shortcut,
-            "F": self._run_assistant_wizard,
-            "G": self._run_builder_shortcut,
-            "H": self._run_settings_menu,
-            "I": self._run_mistral_assist,
-            "J": self._run_docs_shortcut,
-            "K": self._run_boost_shortcut,
-            "L": self._run_llm_front,
-            "M": self._run_mistral_assist,
-            "N": self._run_kb_refresh,
-            "P": self._run_preset_shortcut,
-            "O": self._run_connectors,
-            "R": self._run_harvest_wizard,
-            "T": self._run_todo,
-            "V": self._run_hub_server,
-            "U": self._run_training_eval,
-            "W": self._run_workflow_builder,
-            "Y": self._run_pipeline_builder,
-        }
         if letter not in list_help_keys():
             return False
-        action = actions.get(letter)
+        method_name = MENU_SHORTCUT_METHODS.get(letter)
+        action = getattr(self, method_name, None) if method_name else None
         if not action:
             return False
         try:
             result = action()
         except EOFError:
             self._report_input_closed()
+            return True
+        except KeyboardInterrupt:
+            print("\nMenu action interrupted.")
             return True
         if result == "shutdown" or self._shutdown_requested:
             return "shutdown"
@@ -3269,7 +3290,11 @@ class ChappieCLI:
         print(json.dumps(result, ensure_ascii=False, indent=2))
 
     def _run_auto_boost(self, prompt: str) -> bool:
-        llm = self._get_boost_llm()
+        # Deterministic boost is the default.  Do not load a multi-billion
+        # parameter fallback merely to build a context summary when the
+        # optional LLM answer is disabled.
+        use_llm = bool(self._get_setting("auto_boost_llm_answer"))
+        llm = self._get_boost_llm() if use_llm else None
         result = run_booster(
             prompt,
             llm=llm,

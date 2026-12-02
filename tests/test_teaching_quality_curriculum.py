@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from workflows.data_curation_pipeline import DataCurationPipeline, PipelineSpec
 
 
@@ -58,6 +60,57 @@ def test_teach_quality_filters_and_dedup(tmp_path: Path) -> None:
     assert stats["dropped"]["too_short_output"] == 1
     assert stats["dropped"]["duplicate"] == 1
     assert stats["dropped"]["low_overlap"] == 1
+
+
+def test_teach_quality_does_not_export_unfiltered_input_when_empty(tmp_path: Path) -> None:
+    spec = PipelineSpec(
+        task="strict-quality",
+        workspace_root=tmp_path,
+        curator_root=tmp_path,
+        teach_quality_enabled=True,
+        teach_quality_min_input_chars=999,
+    )
+    pipeline = DataCurationPipeline(spec)
+    pipeline.workspace.mkdir(parents=True, exist_ok=True)
+    source = pipeline.workspace / "teaching_units.jsonl"
+    source.write_text(
+        json.dumps(
+            {
+                "instruction": "Summarize.",
+                "input": "too short",
+                "output": "- still not enough",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(RuntimeError, match="refusing to export"):
+        pipeline.step_export_ready()
+
+    assert not (pipeline.workspace / "training_ready_units.jsonl").exists()
+    assert pipeline.stats["teach_quality"]["fallback_blocked"] is True
+
+
+def test_teach_quality_fallback_requires_explicit_opt_in(tmp_path: Path) -> None:
+    spec = PipelineSpec(
+        task="explicit-quality-fallback",
+        workspace_root=tmp_path,
+        curator_root=tmp_path,
+        teach_quality_enabled=True,
+        teach_quality_min_input_chars=999,
+        teach_quality_allow_fallback=True,
+    )
+    pipeline = DataCurationPipeline(spec)
+    pipeline.workspace.mkdir(parents=True, exist_ok=True)
+    source = pipeline.workspace / "teaching_units.jsonl"
+    record = {"instruction": "Summarize.", "input": "too short", "output": "- not enough"}
+    source.write_text(json.dumps(record) + "\n", encoding="utf-8")
+
+    pipeline.step_export_ready()
+
+    assert _read_jsonl(pipeline.workspace / "training_ready_units.jsonl") == [record]
+    assert pipeline.stats["teach_quality"]["fallback_used"] is True
 
 
 def test_curriculum_ordering(tmp_path: Path) -> None:

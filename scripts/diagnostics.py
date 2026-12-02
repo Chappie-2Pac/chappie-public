@@ -22,6 +22,7 @@ from chappie_core.constraints import ConstraintKernel
 from chappie_core.lifecycle import LifecycleManager
 from chappie_core.system_probe import detect_gpu
 from chappie_core.settings_store import SETTINGS_PATH, load_settings
+from chappie_core.tool_resolution import resolve_tool
 
 
 PACKAGE_CHECKS = [
@@ -62,7 +63,7 @@ def _check_import(name: str) -> dict:
 
 
 def _check_binary(name: str) -> dict:
-    path = shutil.which(name)
+    path = resolve_tool(name)
     return {"ok": bool(path), "path": path}
 
 

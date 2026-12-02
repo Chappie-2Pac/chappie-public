@@ -32,6 +32,28 @@ def _count_jsonl(path: Path) -> int:
     return count
 
 
+def _extract_report_counts(path: Path) -> Dict[str, int]:
+    """Count extraction diagnostics without confusing fallbacks with failures."""
+    counts = {"failures": 0, "diagnostics": 0, "recoveries": 0}
+    if not path.exists():
+        return counts
+    with path.open("r", encoding="utf-8", errors="ignore") as handle:
+        for raw_line in handle:
+            if not raw_line.strip():
+                continue
+            counts["diagnostics"] += 1
+            try:
+                payload = json.loads(raw_line)
+            except json.JSONDecodeError:
+                counts["failures"] += 1
+                continue
+            if isinstance(payload, dict) and payload.get("recovered") is True:
+                counts["recoveries"] += 1
+            else:
+                counts["failures"] += 1
+    return counts
+
+
 def _format_bytes(value: Optional[int]) -> str:
     if value is None:
         return "-"
@@ -169,6 +191,7 @@ def summarize_workspace(workspace: Path) -> Dict[str, object]:
 
     counts = _extract_counts(summary)
     dataset_diff_payload = (dataset_version or {}).get("diff") or {}
+    extract_report = _extract_report_counts(extract_errors_path)
 
     return {
         "run_id": (summary or {}).get("run_id") or workspace.name,
@@ -192,7 +215,12 @@ def summarize_workspace(workspace: Path) -> Dict[str, object]:
         "coverage": _coverage_summary(pipeline_quality),
         "scan": _scan_summary(pipeline_quality),
         "errors": {
-            "extract_errors": _count_jsonl(extract_errors_path) if extract_errors_path else 0,
+            # Keep the historical key, but make it mean unrecovered failures.
+            # Successful PDF fallbacks remain visible through the two explicit
+            # diagnostic counters below.
+            "extract_errors": extract_report["failures"],
+            "extract_diagnostics": extract_report["diagnostics"],
+            "extract_recoveries": extract_report["recoveries"],
             "subtitle_missing": _count_jsonl(subtitle_missing_path) if subtitle_missing_path else 0,
             "subtitle_audit": _count_jsonl(subtitle_audit_path) if subtitle_audit_path else 0,
         },

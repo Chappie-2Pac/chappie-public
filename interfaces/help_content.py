@@ -1614,6 +1614,18 @@ def render_help_detail(key: str, language: str) -> Optional[str]:
     normalized = (key or "").strip().lower()
     if not normalized:
         return None
+    hub_alias_details = {
+        "hub-client": {
+            "de": "HUB CLIENT\n\n- Start: `hub-client`\n- Ruft Status/Jobs vom konfigurierten Hub ab.\n- Voraussetzung: Hub-Host, Token, Access-Guard-Zertifikat und Network Policy.",
+            "en": "HUB CLIENT\n\n- Start: `hub-client`\n- Fetches status/jobs from the configured hub.\n- Requires hub host, token, Access Guard certificate, and network policy.",
+        },
+        "hub-pair": {
+            "de": "HUB PAIRING\n\n- Start: `hub-pair`\n- Erstellt/importiert Device-Zertifikate fuer den Hub.\n- Datei-basierter Ablauf: request -> approve -> import.",
+            "en": "HUB PAIRING\n\n- Start: `hub-pair`\n- Creates/imports device certificates for the hub.\n- File-based flow: request -> approve -> import.",
+        },
+    }
+    if normalized in hub_alias_details:
+        return hub_alias_details[normalized].get(lang, hub_alias_details[normalized]["en"])
     for topic in HELP_TOPICS:
         if normalized == topic.letter.lower():
             return topic.detail.get(lang, topic.detail.get("en"))

@@ -66,6 +66,41 @@ def test_start_menu_eof_returns_without_fatal_error(
     assert cli.last_error is None
 
 
+def test_start_menu_ctrl_c_returns_to_parent_cli(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cli = _bare_cli()
+
+    monkeypatch.setattr(cli_module.sys, "stdin", _TTY())
+    monkeypatch.setattr(
+        cli_module,
+        "render_start_menu",
+        lambda *args, **kwargs: ("menu", {}),
+    )
+
+    def interrupt(prompt: str) -> str:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(builtins, "input", interrupt)
+
+    assert cli._run_start_menu() is None
+    assert cli._shutdown_requested is False
+
+
+def test_menu_dispatch_ctrl_c_is_local_to_the_menu(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cli = _bare_cli()
+
+    def interrupt() -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "_run_docs_shortcut", interrupt)
+
+    assert cli._dispatch_menu_action("docs") is None
+    assert cli._shutdown_requested is False
+
+
 def test_start_menu_exit_decline_keeps_menu_open(monkeypatch: pytest.MonkeyPatch) -> None:
     cli = _bare_cli()
     item = SimpleNamespace(children=[], action="exit")
@@ -141,6 +176,22 @@ def test_workflow_menu_uses_safe_non_llm_batch(monkeypatch: pytest.MonkeyPatch) 
 
     assert "--workflow-skip-llm" in captured["args"]
     assert "LLM experimental steps skipped" in captured["label"]
+
+
+def test_auto_boost_does_not_load_llm_when_answer_is_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    cli = _bare_cli()
+    cli.core = SimpleNamespace(memory_manager=None)
+    cli.settings.update({"auto_boost_llm_answer": False, "auto_boost_show_prompt": False})
+    cli._get_boost_llm = lambda: (_ for _ in ()).throw(AssertionError("LLM must stay lazy"))
+    monkeypatch.setattr(
+        cli_module,
+        "run_booster",
+        lambda prompt, **kwargs: {
+            "boosted": {"boosted_prompt": "", "warnings": [], "missing_info": [], "assumptions": []}
+        },
+    )
+
+    assert cli._run_auto_boost("unknown command") is False
 
 
 @pytest.mark.parametrize(

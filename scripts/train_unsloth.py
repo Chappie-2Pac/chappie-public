@@ -253,18 +253,16 @@ def _configure_sdpa_kernel(choice: str) -> str | None:
     enable_flash = choice == "flash"
     enable_math = choice == "math"
     enable_mem = choice == "mem_efficient"
-    if hasattr(torch.backends.cuda, "sdp_kernel"):
-        torch.backends.cuda.sdp_kernel(
-            enable_flash=enable_flash,
-            enable_math=enable_math,
-            enable_mem_efficient=enable_mem,
-        )
-        return None
     if hasattr(torch.backends.cuda, "enable_flash_sdp"):
         torch.backends.cuda.enable_flash_sdp(enable_flash)
         torch.backends.cuda.enable_math_sdp(enable_math)
         torch.backends.cuda.enable_mem_efficient_sdp(enable_mem)
         return None
+    # Older PyTorch releases expose only the context-manager API.  Calling
+    # that function without entering the context is a silent no-op, so report
+    # the limitation instead of claiming that the override was applied.
+    if hasattr(torch.backends.cuda, "sdp_kernel"):
+        return "only context-manager SDPA controls are available"
     return "sdpa kernel controls unavailable"
 
 
@@ -293,6 +291,45 @@ def _write_meta(output_dir: Path, payload: dict, *, name: str) -> None:
     meta_path = Path(output_dir) / name
     meta_path.write_text(json.dumps(payload, ensure_ascii=True, indent=2), encoding="utf-8")
     print(f"[Train] Wrote metadata: {meta_path}", file=sys.stderr)
+
+
+def _portable_model_reference(model_id: str, repo_root: Path) -> str:
+    """Return a stable repository-relative reference for local project models."""
+
+    candidate = Path(str(model_id)).expanduser()
+    if not candidate.is_absolute():
+        return str(model_id)
+    try:
+        return candidate.resolve().relative_to(repo_root.resolve()).as_posix()
+    except ValueError:
+        return str(model_id)
+
+
+def _rewrite_adapter_model_reference(output_dir: Path, model_id: str, repo_root: Path) -> str:
+    """Make PEFT's adapter config portable after Unsloth writes it.
+
+    PEFT records the resolved absolute model path.  That path commonly came
+    from a different checkout after a project move, making an otherwise valid
+    adapter unloadable.  Repository-local models can be represented relative
+    to the project root; external/downloaded model ids remain unchanged.
+    """
+
+    portable = _portable_model_reference(model_id, repo_root)
+    config_path = Path(output_dir) / "adapter_config.json"
+    if config_path.is_file() and portable != model_id:
+        try:
+            payload = json.loads(config_path.read_text(encoding="utf-8"))
+            if isinstance(payload, dict) and payload.get("base_model_name_or_path"):
+                payload["base_model_name_or_path"] = portable
+                config_path.write_text(
+                    json.dumps(payload, ensure_ascii=True, indent=2) + "\n",
+                    encoding="utf-8",
+                )
+        except (OSError, json.JSONDecodeError):
+            # The trained artifact itself is still useful; metadata reports
+            # the resolved path so the packaging problem remains diagnosable.
+            pass
+    return portable
 
 
 def _hash_file(path: Path) -> str:
@@ -794,6 +831,10 @@ def main() -> None:
     trainer.train()
     model.save_pretrained(args.output_dir)
     tokenizer.save_pretrained(args.output_dir)
+    repo_root = Path(__file__).resolve().parent.parent
+    portable_model_id = _rewrite_adapter_model_reference(
+        Path(args.output_dir), model_id, repo_root
+    )
 
     versions = {
         "python": sys.version.split()[0],
@@ -804,7 +845,8 @@ def main() -> None:
         "datasets": getattr(datasets_module, "__version__", "unknown"),
     }
     payload = {
-        "model_id": model_id,
+        "model_id": portable_model_id,
+        "model_id_resolved": model_id,
         "dataset_path": str(dataset_path),
         "dataset_sha256": dataset_hash,
         "status": "trained",

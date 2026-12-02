@@ -39,6 +39,11 @@ llm = [
     "torch",
     "huggingface_hub>=0.23.0",
     "bitsandbytes",
+    "requests>=2.31.0",
+]
+
+llama = [
+    "llama-cpp-python>=0.3.38,<0.4",
 ]
 
 speech = [
@@ -72,5 +77,23 @@ line-length = 100
 select = ["E", "F", "I"]
 ignore = ["E501"]
 
+[tool.setuptools]
+include-package-data = false
+
 [tool.setuptools.packages.find]
 where = ["."]
+include = [
+    "artifacts*",
+    "chappie_core*",
+    "interfaces*",
+    "memory*",
+    "reasoning*",
+    "workflows*",
+]
+exclude = [
+    "build*",
+    "tests*",
+    "storage*",
+    "unsloth_compiled_cache*",
+]
+namespaces = false

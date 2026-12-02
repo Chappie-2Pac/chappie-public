@@ -8,7 +8,7 @@ und wandelt sie in kuratierte Trainingseinheiten um.
 
 import json
 import duckdb
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 from pathlib import Path
 try:
     from datetime import datetime, UTC
@@ -103,6 +103,7 @@ def ingest():
                 "text": text,
                 "unit_schema": "structured_teaching_unit_v1",
                 "source": "jsonl_import",
+                "unit_id": obj.get("unit_id") or obj.get("id"),
                 "original_type": obj.get("type"),
                 "difficulty": obj.get("difficulty"),
                 "confidence": obj.get("confidence"),
@@ -113,8 +114,14 @@ def ingest():
                 "raw": obj,
             }
 
+            stable_unit_id = obj.get("unit_id") or obj.get("id")
+            db_unit_id = (
+                uuid5(NAMESPACE_URL, f"https://chappie.local/unit/{stable_unit_id}")
+                if stable_unit_id
+                else uuid4()
+            )
             batch.append((
-                str(uuid4()),          # unit_id
+                str(db_unit_id),       # deterministic UUID when source has a stable unit_id
                 None,                  # source_file
                 "curated",             # unit_type
                 obj.get("topic", "unknown"),

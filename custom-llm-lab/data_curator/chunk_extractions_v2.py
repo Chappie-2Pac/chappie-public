@@ -12,7 +12,7 @@ import json
 import hashlib
 import uuid
 from pathlib import Path
-from datetime import datetime, UTC
+from datetime import datetime, timezone
 
 try:
     from semantic_chunker import semantic_chunks
@@ -99,7 +99,7 @@ def ingest():
                     "text_chunk",
                     path.name,
                     json.dumps(ch, ensure_ascii=False),
-                    datetime.now(UTC),
+                    datetime.now(timezone.utc),
                 ]
             )
 

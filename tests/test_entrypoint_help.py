@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from scripts import bootstrap_chappie, diagnostics
+from scripts import run_chappie
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -100,6 +101,69 @@ def test_bootstrap_parses_pip_args_that_start_with_dashes() -> None:
 
     assert args.skip_system is True
     assert args.pip_args == "--no-deps --no-cache-dir"
+
+
+def test_bootstrap_parses_optional_project_extras() -> None:
+    args = bootstrap_chappie.parse_args(["--skip-system", "--pip-extra", "llama"])
+
+    assert args.pip_extra == ["llama"]
+
+
+def test_pipeline_quality_fallback_is_explicit() -> None:
+    args = run_chappie.parse_args(
+        [
+            "--mode",
+            "llm-pipeline",
+            "--pipeline-teach-quality-allow-fallback",
+        ]
+    )
+
+    assert args.pipeline_teach_quality_allow_fallback is True
+
+
+def test_external_ollama_teach_extractor_is_explicit() -> None:
+    args = run_chappie.parse_args(
+        [
+            "--mode",
+            "llm-pipeline",
+            "--pipeline-external-teach-extractor",
+        ]
+    )
+
+    assert args.pipeline_external_teach_extractor is True
+
+
+def test_pipeline_full_and_lite_are_mutually_exclusive() -> None:
+    with pytest.raises(SystemExit):
+        run_chappie.parse_args(
+            ["--mode", "llm-pipeline", "--pipeline-full", "--pipeline-lite"]
+        )
+
+
+def test_mode_rejects_pipeline_options_in_workflow_mode() -> None:
+    with pytest.raises(SystemExit):
+        run_chappie.parse_args(
+            ["--mode", "workflow", "--pipeline-full", "--workflow-validate-only"]
+        )
+
+
+def test_teach_llm_quantization_defaults_to_llm_config() -> None:
+    args = run_chappie.parse_args(["--mode", "llm-pipeline", "--pipeline-teach-llm"])
+
+    assert args.pipeline_teach_llm_quantization is None
+
+
+def test_teaching_gold_is_a_pipeline_evaluation_request() -> None:
+    args = run_chappie.parse_args(
+        [
+            "--mode",
+            "llm-pipeline",
+            "--pipeline-teaching-gold",
+            "quality_fixtures/teaching_gold.example.json",
+        ]
+    )
+
+    assert args.pipeline_teaching_gold.endswith("teaching_gold.example.json")
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX launcher repair is tested on Linux")

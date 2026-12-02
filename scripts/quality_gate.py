@@ -14,6 +14,11 @@ from collections import Counter
 from pathlib import Path
 from typing import Iterable, Optional
 
+try:  # direct script execution
+    from teaching_unit_quality import DEFAULT_MIN_OUTPUT_SUPPORT, output_grounding_flags
+except ImportError:  # package import from the repository root
+    from .teaching_unit_quality import DEFAULT_MIN_OUTPUT_SUPPORT, output_grounding_flags
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Quality gate for JSONL datasets")
@@ -54,6 +59,15 @@ def parse_args() -> argparse.Namespace:
         "--no-near-duplicate",
         action="store_true",
         help="Disable review-only near-duplicate detection",
+    )
+    parser.add_argument(
+        "--min-output-support",
+        type=float,
+        default=DEFAULT_MIN_OUTPUT_SUPPORT,
+        help=(
+            "Minimum unique output-token support from input/source before review "
+            "(teaching units; lexical evidence only)"
+        ),
     )
     return parser.parse_args()
 
@@ -196,6 +210,7 @@ def _review_flags(
     *,
     duplicate: bool,
     language: Optional[str],
+    min_output_support: float = DEFAULT_MIN_OUTPUT_SUPPORT,
 ) -> list[str]:
     flags: list[str] = []
     if len(text) < args.min_chars:
@@ -219,6 +234,11 @@ def _review_flags(
         allowed = {value.strip().lower() for value in args.lang.split(",") if value.strip()}
         if language not in allowed:
             flags.append("review_source_noise")
+    grounding_flags, _evidence = output_grounding_flags(
+        item,
+        min_support=min_output_support,
+    )
+    flags.extend(grounding_flags)
     return list(dict.fromkeys(flags))
 
 
@@ -300,6 +320,10 @@ def main() -> None:
         "keyword_min_hits": args.keyword_min_hits if args.keywords_from_dataset else None,
         "keyword_records": 0,
         "keyword_missing": 0,
+        "teaching_unit_evidence_checked": 0,
+        "teaching_unit_evidence_review": 0,
+        "teaching_unit_evidence_method": "lexical_unique_token_support",
+        "teaching_unit_evidence_min_support": args.min_output_support,
     }
 
     with output_path.open("w", encoding="utf-8") as out:
@@ -348,6 +372,7 @@ def main() -> None:
                 args,
                 duplicate=duplicate,
                 language=lang if detect_lang else None,
+                min_output_support=args.min_output_support,
             )
             if near_duplicate:
                 flags.append("review_near_duplicate")
@@ -355,6 +380,15 @@ def main() -> None:
             flags.extend(flag for flag in classification_flags if flag not in flags)
             provenance_flags = _provenance_flags(item)
             item = dict(item)
+            _grounding_flags, grounding_evidence = output_grounding_flags(
+                item,
+                min_support=args.min_output_support,
+            )
+            if grounding_evidence["applicable"]:
+                stats["teaching_unit_evidence_checked"] += 1
+                if _grounding_flags:
+                    stats["teaching_unit_evidence_review"] += 1
+                item["teaching_unit_evidence"] = grounding_evidence
             item["quality_flags"] = flags
             review_flags = [flag for flag in flags if not flag.startswith("info_")]
             item["quality_status"] = "review" if review_flags else "accepted"
@@ -380,6 +414,15 @@ def main() -> None:
             out.write(json.dumps(item, ensure_ascii=False) + "\n")
             stats["kept"] += 1
 
+    stats["semantic_validation"] = {
+        "performed": False,
+        "lexical_evidence_check": True,
+        "min_output_support": args.min_output_support,
+        "interpretation": (
+            "Teaching-unit output/source token coverage routes weak evidence to review; "
+            "it does not establish semantic entailment or factual correctness."
+        ),
+    }
     report_path.write_text(json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Kept: {stats['kept']} / {stats['total']}")
     print(f"Report: {report_path.resolve()}")

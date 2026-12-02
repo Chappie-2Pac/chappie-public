@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Optional, Dict, Any, List
 
 from chappie_core.settings_store import MAX_REASONING_TOKENS
@@ -7,6 +8,16 @@ from interfaces.llm_interface import LLMInterface
 
 
 DEFAULT_MAGISTRAL_MODEL_ID = "magistral-7b"
+
+
+def _is_cuda_oom(exc: BaseException) -> bool:
+    message = str(exc).lower()
+    return (
+        "cuda out of memory" in message
+        or "cuda error: out of memory" in message
+        or "cublas_status_alloc_failed" in message
+        or ("out of memory" in message and "cuda" in message)
+    )
 
 
 class TransformersLLM(LLMInterface):
@@ -21,6 +32,7 @@ class TransformersLLM(LLMInterface):
         device: str = "auto",
         torch_dtype: str = "auto",
         quantization: str = "none",
+        allow_download: bool = False,
         max_gpu_memory_gb: Optional[float] = None,
         max_new_tokens: int = 512,
         temperature: float = 0.2,
@@ -29,6 +41,7 @@ class TransformersLLM(LLMInterface):
         self.device = device
         self.torch_dtype = torch_dtype
         self.quantization = quantization
+        self.allow_download = bool(allow_download)
         self.max_gpu_memory_gb = max_gpu_memory_gb
         self.max_new_tokens = max_new_tokens
         self.temperature = temperature
@@ -54,7 +67,20 @@ class TransformersLLM(LLMInterface):
             if dtype is None:
                 raise ValueError(f"Unsupported torch dtype: {self.torch_dtype}")
 
-        self._tokenizer = AutoTokenizer.from_pretrained(self.model_id)
+        local_files_only = not self.allow_download
+        try:
+            self._tokenizer = AutoTokenizer.from_pretrained(
+                self.model_id,
+                local_files_only=local_files_only,
+            )
+        except Exception as exc:
+            if not self.allow_download and not Path(self.model_id).expanduser().exists():
+                raise RuntimeError(
+                    "Transformers model is not available locally; downloading is "
+                    "disabled. Run the explicit model-download flow or set "
+                    "llm.allow_download=true deliberately."
+                ) from exc
+            raise
         if self._tokenizer.pad_token is None and self._tokenizer.eos_token is not None:
             self._tokenizer.pad_token = self._tokenizer.eos_token
 
@@ -90,29 +116,41 @@ class TransformersLLM(LLMInterface):
                 0: f"{self.max_gpu_memory_gb}GiB",
                 "cpu": "48GiB",
             }
-        if quant_config is not None:
-            self._model = AutoModelForCausalLM.from_pretrained(
-                self.model_id,
-                torch_dtype=dtype,
-                device_map="auto",
-                max_memory=max_memory,
-                low_cpu_mem_usage=True,
-                quantization_config=quant_config,
-            )
-        elif self.device == "auto":
-            self._model = AutoModelForCausalLM.from_pretrained(
-                self.model_id,
-                torch_dtype=dtype,
-                device_map="auto",
-                max_memory=max_memory,
-                low_cpu_mem_usage=True,
-            )
-        else:
-            self._model = AutoModelForCausalLM.from_pretrained(
-                self.model_id,
-                torch_dtype=dtype,
-            )
-            self._model.to(self.device)
+        try:
+            if quant_config is not None:
+                self._model = AutoModelForCausalLM.from_pretrained(
+                    self.model_id,
+                    torch_dtype=dtype,
+                    device_map="auto",
+                    max_memory=max_memory,
+                    low_cpu_mem_usage=True,
+                    quantization_config=quant_config,
+                    local_files_only=local_files_only,
+                )
+            elif self.device == "auto":
+                self._model = AutoModelForCausalLM.from_pretrained(
+                    self.model_id,
+                    torch_dtype=dtype,
+                    device_map="auto",
+                    max_memory=max_memory,
+                    low_cpu_mem_usage=True,
+                    local_files_only=local_files_only,
+                )
+            else:
+                self._model = AutoModelForCausalLM.from_pretrained(
+                    self.model_id,
+                    torch_dtype=dtype,
+                    local_files_only=local_files_only,
+                )
+                self._model.to(self.device)
+        except Exception as exc:
+            if _is_cuda_oom(exc):
+                raise RuntimeError(
+                    "Transformers model exceeded available GPU memory; use "
+                    "quantization='4bit', a smaller model, or the llama.cpp "
+                    "backend. Chappie does not silently fall back to CPU."
+                ) from exc
+            raise
 
         self._model.eval()
 
@@ -204,6 +242,7 @@ class TransformersLLM(LLMInterface):
             "device": self.device,
             "torch_dtype": self.torch_dtype,
             "quantization": self.quantization,
+            "allow_download": self.allow_download,
             "max_gpu_memory_gb": self.max_gpu_memory_gb,
             "max_new_tokens": self.max_new_tokens,
         }

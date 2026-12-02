@@ -15,6 +15,7 @@ from chappie_core.download_backends import available_backends
 from chappie_core.pipeline_builder import PipelinePlan
 from chappie_core.settings_store import get_pipeline_defaults, get_search_module
 from chappie_core.network_policy import NetworkPolicy, load_network_policy, open_network_url
+from chappie_core.tool_resolution import resolve_tool
 from chappie_core.training_adapter import resolve_engine
 
 
@@ -156,7 +157,15 @@ class PipelinePreflight:
         engine_name = self._resolve_training_engine(plan, defaults)
         args = list(plan.args or [])
         allow_download = self._has_flag(args, "--pipeline-train-allow-download")
+        # The runtime applies the configured local model when the CLI does not
+        # repeat it explicitly.  Preflight must resolve the same value or it
+        # will reject a valid ``--pipeline-train-real`` invocation before the
+        # runner gets a chance to use the local Qwen model.
         model_id = self._arg_value(args, "--pipeline-train-model-id")
+        if not model_id:
+            configured_model_id = defaults.get("train_model_id")
+            if configured_model_id:
+                model_id = str(configured_model_id).strip()
 
         if engine_name == "script":
             report.add("ok", "train.engine", "Training uses custom script.")
@@ -561,7 +570,7 @@ class PipelinePreflight:
             return None
 
     def _default_tool_checker(self, tool: str) -> bool:
-        return bool(shutil.which(tool))
+        return resolve_tool(tool) is not None
 
     def _default_module_checker(self, module: str) -> bool:
         return importlib.util.find_spec(module) is not None

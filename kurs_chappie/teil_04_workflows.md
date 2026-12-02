@@ -13,7 +13,7 @@ ls -la workflows/examples
 ```
 2) Einen Workflow starten:
 ```bash
-python scripts/run_chappie.py --mode workflow --workflow workflows/examples/01_self_inspection.yaml
+python scripts/run_chappie.py --mode workflow --workflow-path workflows/examples/01_self_inspection.yaml
 ```
 3) Artifact suchen:
 ```bash

@@ -228,8 +228,6 @@ def _extract_bullets(text: str) -> List[str]:
         stripped = line.strip()
         if stripped.startswith(("-", "*")):
             bullets.append(stripped.lstrip("-* ").strip())
-        if len(bullets) >= 12:
-            break
     return [b for b in bullets if b]
 
 
@@ -278,6 +276,58 @@ def _extract_notes(text: str, max_chars: int) -> tuple[str, bool]:
 
 def _split_windows(text: str, max_chars: int, overlap_chars: int) -> List[str]:
     return [chunk["text"].strip() for chunk in semantic_chunks(text, max_chars, overlap_chars) if chunk["text"].strip()]
+
+
+def _stable_source_id(section: Section) -> str:
+    """Build a reproducible source identity without exposing full local paths."""
+
+    source_key = section.source_sha256 or section.source_path or section.source
+    payload = f"{source_key}\n{section.source_file or Path(section.source).name}"
+    return f"src_{hashlib.sha256(payload.encode('utf-8')).hexdigest()[:24]}"
+
+
+def _unit_provenance(
+    section: Section,
+    *,
+    source_id: str,
+    chunk_index: int,
+    chunk_total: int,
+    char_start: int,
+    char_end: int,
+    window_text: str,
+) -> Dict[str, object]:
+    source_file = section.source_file or Path(section.source).name
+    source_hash = section.source_sha256 or ""
+    citation = (
+        f"{source_file} :: {section.title or 'default'} "
+        f"[section_chars={char_start}-{char_end}]"
+    )
+    if source_hash:
+        citation += f" sha256={source_hash}"
+    unit_key = "|".join(
+        (
+            source_id,
+            section.title or "default",
+            str(chunk_index),
+            str(chunk_total),
+            str(char_start),
+            str(char_end),
+        )
+    )
+    return {
+        "unit_id": f"unit_{hashlib.sha256(unit_key.encode('utf-8')).hexdigest()[:32]}",
+        "source_id": source_id,
+        "provenance_version": 1,
+        "source_locator": {
+            "kind": "section_char_range",
+            "scope": "section_body",
+            "section": section.title or "default",
+            "char_start": char_start,
+            "char_end": char_end,
+        },
+        "citation": citation,
+        "source_excerpt_sha256": hashlib.sha256(window_text.encode("utf-8")).hexdigest(),
+    }
 
 
 def _iter_sections(
@@ -329,6 +379,7 @@ def build_units(
             continue
         windows = semantic_chunks(body, max_input_chars, overlap_chars)
         chunk_total = len(windows)
+        source_id = _stable_source_id(section)
         for idx, window in enumerate(windows, start=1):
             window_text = window["text"].strip()
             if len(window_text) < min_chars:
@@ -362,6 +413,17 @@ def build_units(
             record["output_truncated"] = notes_truncated
             if notes_truncated:
                 record["output_truncation_reason"] = "max_output_chars"
+            record.update(
+                _unit_provenance(
+                    section,
+                    source_id=source_id,
+                    chunk_index=idx,
+                    chunk_total=chunk_total,
+                    char_start=int(window["char_start"]),
+                    char_end=int(window["char_end"]),
+                    window_text=window_text,
+                )
+            )
             units.append(record)
             if max_units and len(units) >= max_units:
                 break

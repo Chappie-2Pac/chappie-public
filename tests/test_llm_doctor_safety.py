@@ -36,3 +36,12 @@ def test_llm_doctor_does_not_load_remote_model_by_default(monkeypatch, tmp_path:
 def test_startup_doctor_defaults_are_non_autonomous() -> None:
     assert DEFAULT_SETTINGS["llm_doctor_on_start"] is False
     assert DEFAULT_SETTINGS["llm_doctor_allow_download"] is False
+
+
+def test_transformers_llm_defaults_to_local_only() -> None:
+    from interfaces.transformers_llm import TransformersLLM
+
+    llm = TransformersLLM("example-org/example-model")
+
+    assert llm.allow_download is False
+    assert llm.get_model_info()["allow_download"] is False

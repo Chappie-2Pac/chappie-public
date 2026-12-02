@@ -13,8 +13,11 @@ Dokumentation.
 
 ## Aktueller Bestand
 
-- Arbeitsstand: `main` bei `ff31a6e`.
-- 562 getrackte Dateien, davon 292 Python-, 240 Markdown- und 2 Rust-Dateien.
+- Arbeitsstand: `HEAD` ist aktuell `9642383`; die 1.0-Härtungen liegen noch im
+  Arbeitsbaum und müssen vor dem Public-Export in einen finalen Commit.
+- Der aktuelle Git-Bestand umfasst 573 getrackte Dateien und 303 Python-Dateien;
+  neue QA-/Installer-/Goldstandard-Dateien sind teilweise noch untracked und
+  werden erst nach dem finalen Commit exportierbar.
 - Vollständige Pipeline: `workflows/data_curation_pipeline.py`.
 - Der frühere Public-Tag `v1.1.0` enthielt nur 198 Dateien und war deshalb kein
   vollständiger Chappie-Release.
@@ -50,8 +53,9 @@ Chappie-Module, Pipeline-Schritte oder Tests aus dem Quellrelease entfernen.
 - Zielversion: `1.0.0` (Git-Tag `v1.0.0`, nutzerseitig Chappie 1.0).
 - Paketname und Runtime-Identität bleiben Chappie; kein Umbenennen in eine
   künstlich reduzierte `safe-core`-Edition.
-- Die bestehende Lizenzangabe `Proprietary / To be defined` darf nicht ohne
-  ausdrückliche Entscheidung in eine Open-Source-Lizenz geändert werden.
+- Die bestehende proprietäre Lizenzangabe bleibt erhalten und ist für den
+  Release durch den Text in `LICENSE` konkretisiert; es wird keine
+  Open-Source-Lizenz unterstellt.
 
 ## Abnahme vor Veröffentlichung
 
@@ -72,25 +76,35 @@ Datei-Hashes. Die präzise Gitleaks-Ausnahme für diese Metadatei ist in
 `.gitleaks.toml` dokumentiert; alle Quell- und Laufzeitdateien bleiben unter
 dem normalen Geheimnisscan.
 
-## Abnahmeprotokoll
+## Abnahmeprotokoll (laufender QA-Stand)
 
-- Finales Produkt-Staging: `535` Quell-Dateien plus zwei Manifestdateien;
-  `27` interne/private Vorlagen und Vorbereitungsdateien ausgeschlossen.
-- `.venv/` wird nicht gelesen und nicht veröffentlicht; er bleibt lokale
-  Testumgebung für optionale Erweiterungen und Abhängigkeiten.
-- `133 passed` in der Pytest-Suite.
-- `291` Python-Dateien im öffentlichen Staging per AST geprüft, ohne Parse-Fehler
-  (`292` Python-Dateien sind im privaten Release-Prep-Commit getrackt).
-- Paketbau erfolgreich als `chappie-core 1.0.0`.
-- `gitleaks` ohne Befund; die Hashwerte im generierten Manifest sind über die
-  eng begrenzte Konfiguration als öffentliche Dateidigests dokumentiert.
-- Alle fünf Beispiel-Workflows mit `--workflow-validate-only` validiert, ohne
-  Modellabruf nach dem Launcher-Fix.
-- Rust-Syntax-/Buildprüfung bleibt umgebungsbedingt offen: im aktuellen
-  System sind `cargo` und `rustc` nicht installiert. Die Rust-Quellen,
-  `Cargo.toml`- und Lock-Dateien sind vollständig im Staging enthalten.
-- Das vollständige Staging-Archiv liegt lokal unter `/tmp` und ist noch nicht
-  veröffentlicht.
+- Root-Suite: `pytest` zuletzt `356 passed, 1 skipped`; `testsuite.py` zuletzt
+  `294 passed`; die explizite Curator-Suite
+  zuletzt `62 passed, 1 skipped`. Der Skip ist der modellabhängige historische
+  Generations-Smoke-Test; der Adapter importiert jetzt sicher und ist lokal
+  konfigurierbar.
+- `.venv/`, `storage/`-Runtime und der unversionierte Curator-`venv/` werden
+  nicht gelesen und nicht veröffentlicht.
+- Python-3.10-Kompilierung aller getrackten Python-Dateien ist erfolgreich;
+  ein globaler Lauf über lokale Drittanbieter-Venvs ist absichtlich kein
+  Release-Test.
+- Llama.cpp CPU-Bundle, Python-Binding, Installer-Dry-Run und Tiny-GGUF-Smoke
+  sind erfolgreich; CUDA bleibt von Host-Treiber/Runtime abhängig.
+- Der lokale Qwen-2.5-3B-Unsloth-Pfad wurde real mit 1 Epoche/3 Schritten auf
+  der GTX 1660 Ti ausgeführt; der lokale Transformers-4-bit-Inferenzpfad
+  erzeugte ebenfalls eine endliche Antwort.
+- Alle fünf Beispiel-Workflows validieren; drei deterministische Workflows
+  wurden Ende-zu-Ende mit `--workflow-skip-llm` ausgeführt.
+- Rust `chunk`/`dedup` wurden offline gebaut, formatiert, direkt gesmokt und
+  in einer frischen Full-Pipeline real verwendet.
+- Ein frischer PDF-Lauf endet mit `diagnostics=4`, `recoveries=4`,
+  `failures=0`; unreparierte Extraktionsfehler brechen jetzt ab.
+- Ein Teil-/Resume-Lauf übersprang vorhandene Marker korrekt; fehlende
+  Full-Curator-Voraussetzungen und ein leerer akzeptierter Export brechen mit
+  verständlicher, fail-closed Meldung ab.
+- Ein finales Public-Release-Staging aus dem finalen Commit und der
+  anschließende Staging-Test stehen noch aus; GitHub-Push/Tag/Release bleibt
+  ausdrücklich benutzerfreigabepflichtig.
 
 ## Rust-Engine-Abnahme
 

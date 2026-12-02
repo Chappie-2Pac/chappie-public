@@ -2,6 +2,7 @@
   "llm": {
     "provider": "transformers",
     "quantization": "4bit",
-    "model_id": "storage/models/<your-model>"
+    "model_id": "storage/models/<your-model>",
+    "allow_download": false
   }
 }

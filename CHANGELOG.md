@@ -1,0 +1,49 @@
+# Chappie changelog
+
+## 1.0.0 — complete source baseline
+
+This entry describes the complete source baseline prepared for the first
+public release. It is not a claim that a GitHub tag or release has already
+been published.
+
+### Runtime and pipeline
+
+- Hardened the supported `scripts/run_chappie_tmux.py -- --mode ...` launcher,
+  child exit-code propagation, CLI menu dispatch, workflow selection, resume,
+  and validation-only behavior.
+- Made deterministic Lite and Full pipeline paths explicit, including the
+  Rust chunk/dedup engines, local tokenizer resolution, provenance, coverage,
+  and fail-closed export behavior.
+- Added extraction diagnostics that distinguish successful PDF fallbacks from
+  unrecovered failures; real extraction failures now stop the pipeline.
+- Added portable local-model references and explicit GPU/CPU fallback gates to
+  the training/refinement helpers.
+- The Transformers adapter now loads local files only by default; missing
+  models and GPU out-of-memory conditions are explicit failures.
+- The legacy Mistral Unsloth entrypoint now delegates to the canonical trainer
+  without import-time model loading and preserves its old option aliases.
+
+### Teaching units
+
+- Added stable source/unit provenance, deterministic quality gates, curriculum
+  and RKC metadata, gold fixtures, manual-review decisions, and regression
+  evaluation reports.
+- The lexical quality checks are deliberately not presented as semantic proof;
+  human review remains required for claims of factual or semantic perfection.
+
+### Optional backends
+
+- Added a pinned llama.cpp installer and the `.[llama]` Python extra, with CPU
+  and CUDA variants documented separately.
+- Ollama is not a Chappie 1.0 prerequisite and is not used by the standard
+  pipeline. The historical Ollama extractor remains an explicit experiment
+  only, behind `--pipeline-external-teach-extractor`.
+- Historical local Transformer critic/generator modules now load lazily and
+  require an explicit local model directory instead of failing at import.
+
+### Release hygiene
+
+- Public export is source-only and excludes runtime data, models, caches,
+  credentials, and private working notes.
+- The release must be exported and tested from the final committed source
+  revision. GitHub push/tag/release remains a separate, user-approved action.

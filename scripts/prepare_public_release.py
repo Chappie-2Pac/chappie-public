@@ -150,12 +150,32 @@ def _rewrite_text(path: str, text: str, version: str) -> str:
 
     if path == "README.md":
         text = text.replace("Chappie_1.0-alpha", f"Chappie_{version.rsplit('.', 1)[0]}")
+        text = re.sub(
+            r"(?m)^Release baseline:\s*[^\n]+$",
+            f"Release baseline: {version}.",
+            text,
+        )
 
-    if path in {"chappie_core/config.py", "chappie_core/self_description.py"}:
-        text = text.replace('"1.0-alpha"', f'"{version}"')
+    if path == "chappie_core/config.py":
+        text = re.sub(
+            r'(?m)^(\s*system_version:\s*str\s*=\s*)"[^"]+"$',
+            rf'\g<1>"{version}"',
+            text,
+        )
+
+    if path == "chappie_core/self_description.py":
+        text = re.sub(
+            r'(?m)^(\s*"version":\s*)"[^"]+"([,\s]*)$',
+            rf'\g<1>"{version}"\g<2>',
+            text,
+        )
 
     if path == "CHAPPIE_PROJEKT_DOKUMENTATION.md":
-        text = text.replace("Status: `1.0-alpha`", f"Status: `{version}`")
+        text = re.sub(
+            r"(?m)^Status:\s*`[^`]+`$",
+            f"Status: `{version}`",
+            text,
+        )
 
     return text
 
@@ -171,11 +191,11 @@ def _rewrite(path: str, payload: bytes, version: str) -> bytes:
     return _rewrite_text(path, text, version).encode("utf-8")
 
 
-def _write_file(output: Path, path: str, payload: bytes) -> str:
+def _write_file(output: Path, path: str, payload: bytes, source_mode: int = 0o644) -> str:
     target = output / Path(*PurePosixPath(path).parts)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(payload)
-    mode = 0o755 if payload.startswith(b"#!") else 0o644
+    mode = 0o755 if source_mode & 0o111 else 0o644
     target.chmod(mode)
     return hashlib.sha256(payload).hexdigest()
 
@@ -227,11 +247,16 @@ def build_release(output: Path, source_ref: str, version: str) -> Dict[str, obje
     included: Dict[str, str] = {}
     excluded: List[str] = []
     output.mkdir(parents=True)
-    for path, payload, _mode in _archive_members(source_ref):
+    for path, payload, mode in _archive_members(source_ref):
         if _is_excluded(path):
             excluded.append(path)
             continue
-        included[path] = _write_file(output, path, _rewrite(path, payload, version))
+        included[path] = _write_file(
+            output,
+            path,
+            _rewrite(path, payload, version),
+            source_mode=mode,
+        )
     _write_manifests(
         output,
         source_ref=source_ref,

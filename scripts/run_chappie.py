@@ -1250,6 +1250,14 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         help="Enable full pipeline (external data_curator scripts)",
     )
     pipeline.add_argument(
+        "--pipeline-external-teach-extractor",
+        action="store_true",
+        help=(
+            "Use the historical custom-curator/Ollama teaching extractor "
+            "explicitly; default full-pipeline teaching is deterministic"
+        ),
+    )
+    pipeline.add_argument(
         "--pipeline-lite",
         action="store_true",
         help="Run internal-only steps (skip external data_curator scripts)",
@@ -1647,6 +1655,14 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         "--pipeline-eval-max-records",
         type=int,
         help="Max records to sample for evaluation (default: 20000)",
+    )
+    pipeline.add_argument(
+        "--pipeline-teaching-gold",
+        help="Offline teaching-unit gold specification JSON; evaluation fails until it passes.",
+    )
+    pipeline.add_argument(
+        "--pipeline-teaching-gold-manual-review",
+        help="JSON decisions for the deterministic human sample in the teaching gold report.",
     )
     pipeline.add_argument(
         "--pipeline-transcribe",
@@ -2086,8 +2102,8 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     pipeline.add_argument(
         "--pipeline-teach-llm-quantization",
         choices=["none", "4bit", "8bit"],
-        default="none",
-        help="Quantization mode for teaching refinement (transformers only)",
+        default=None,
+        help="Quantization mode for teaching refinement (default: LLM config)",
     )
     pipeline.add_argument(
         "--pipeline-teach-llm-max-gpu-memory",
@@ -2243,8 +2259,16 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     pipeline.add_argument(
         "--pipeline-teach-quality-max-output-ratio",
         type=float,
-        default=0.9,
-        help="Max output/input char ratio (default: 0.9)",
+        default=1.15,
+        help="Max output/input char ratio (default: 1.15; allows bullet formatting)",
+    )
+    pipeline.add_argument(
+        "--pipeline-teach-quality-allow-fallback",
+        action="store_true",
+        help=(
+            "Explicitly allow exporting the unfiltered teaching dataset when "
+            "the quality gate rejects every unit (unsafe; recorded in the report)"
+        ),
     )
     pipeline.add_argument(
         "--pipeline-teach-quality-preset",
@@ -2443,7 +2467,31 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         help="Limit number of log events (0 = all)",
     )
 
-    return parser.parse_args(normalized_argv)
+    parsed = parser.parse_args(normalized_argv)
+    if parsed.pipeline_full and parsed.pipeline_lite:
+        parser.error("--pipeline-full and --pipeline-lite are mutually exclusive")
+
+    explicit_options = {
+        token.split("=", 1)[0]
+        for token in normalized_argv
+        if token.startswith("--")
+    }
+    has_pipeline_options = any(token.startswith("--pipeline-") for token in explicit_options)
+    has_workflow_options = any(token.startswith("--workflow-") for token in explicit_options)
+    if has_pipeline_options and parsed.mode != "llm-pipeline":
+        parser.error("pipeline options require --mode llm-pipeline")
+    if has_workflow_options and parsed.mode != "workflow":
+        parser.error("workflow options require --mode workflow")
+
+    # Defaults are applied later from settings.  Remember whether a training
+    # engine was an actual user choice so that Lite can safely force the stub
+    # without erasing an explicit ``--pipeline-train-engine`` override.
+    parsed._pipeline_train_engine_explicit = any(
+        token == "--pipeline-train-engine"
+        or token.startswith("--pipeline-train-engine=")
+        for token in normalized_argv
+    )
+    return parsed
 
 
 def _parse_extensions(raw: Optional[str]) -> Optional[Set[str]]:
@@ -2789,7 +2837,10 @@ def _apply_teach_quality_preset(spec: PipelineSpec, preset: Optional[str]) -> No
             "teach_quality_min_bullets": 2,
             "teach_quality_max_bullets": 10,
             "teach_quality_min_overlap": 0.35,
-            "teach_quality_max_output_ratio": 0.9,
+            # Bullet prefixes add a small, deterministic amount of formatting
+            # overhead to exact source extraction.  A ratio below 1.0 would
+            # reject faithful units before semantic checks can run.
+            "teach_quality_max_output_ratio": 1.15,
         },
         "small": {
             "teach_quality_min_instruction_chars": 6,
@@ -2809,7 +2860,7 @@ def _apply_teach_quality_preset(spec: PipelineSpec, preset: Optional[str]) -> No
             "teach_quality_min_bullets": 3,
             "teach_quality_max_bullets": 8,
             "teach_quality_min_overlap": 0.45,
-            "teach_quality_max_output_ratio": 0.8,
+            "teach_quality_max_output_ratio": 1.15,
         },
     }
     values = presets.get(preset)
@@ -2850,6 +2901,12 @@ def _format_optional_str(value: Optional[str]) -> str:
 
 
 def _gpu_available(*, use_torch: bool = True, llama_binary: Optional[str] = None) -> bool:
+    """Return whether the host exposes a usable GPU.
+
+    A llama.cpp executable can be a CPU-only build. Its mere presence is not
+    evidence that CUDA (or any other accelerator) is available, so it must not
+    bypass Chappie's GPU-first gate.
+    """
     if use_torch:
         try:
             import torch
@@ -2872,8 +2929,6 @@ def _gpu_available(*, use_torch: bool = True, llama_binary: Optional[str] = None
         if (result.stdout or "").strip():
             return True
 
-    if llama_binary:
-        return bool(shutil.which(llama_binary))
     return False
 
 
@@ -3356,10 +3411,20 @@ def _apply_pipeline_defaults(
     # lightweight stub or a user-supplied script: those entry points have a
     # smaller/different argparse contract and should remain usable for local
     # smoke tests and offline runs.
+    explicit_train_engine = bool(
+        getattr(args, "_pipeline_train_engine_explicit", False)
+    )
     lightweight_training = str(args.pipeline_train_engine or "").strip().lower() in {
         "stub",
         "nemo",
     }
+    if (
+        args.pipeline_lite
+        and not explicit_train_engine
+        and not args.pipeline_train_real
+        and not args.pipeline_train_script
+    ):
+        lightweight_training = True
     custom_training_script = bool(args.pipeline_train_script)
     if (
         (force or not args.pipeline_train_arg)
@@ -4924,9 +4989,17 @@ def _run_llm_pipeline(
     spec.quality_keywords_from_dataset = args.pipeline_quality_keywords_from_dataset
     spec.quality_keyword_field = args.pipeline_quality_keyword_field
     spec.quality_keyword_min_hits = args.pipeline_quality_keyword_min_hits
-    spec.evaluation_enabled = args.pipeline_evaluate
+    # A gold specification is itself an evaluation request.  Requiring users
+    # to repeat --pipeline-evaluate made a supplied gold gate silently inert.
+    spec.evaluation_enabled = bool(args.pipeline_evaluate or args.pipeline_teaching_gold)
     if args.pipeline_eval_max_records:
         spec.evaluation_max_records = args.pipeline_eval_max_records
+    if args.pipeline_teaching_gold:
+        spec.teaching_gold_path = Path(args.pipeline_teaching_gold).expanduser()
+    if args.pipeline_teaching_gold_manual_review:
+        spec.teaching_gold_manual_review_path = Path(
+            args.pipeline_teaching_gold_manual_review
+        ).expanduser()
     spec.transcribe_enabled = args.pipeline_transcribe
     spec.transcribe_engine = args.pipeline_transcribe_engine
     spec.transcribe_model = args.pipeline_transcribe_model
@@ -5069,6 +5142,7 @@ def _run_llm_pipeline(
                 "The run may fail or fall back to CPU."
             )
     spec.teach_llm_enabled = args.pipeline_teach_llm
+    spec.external_teach_extractor = bool(args.pipeline_external_teach_extractor)
     if spec.teach_llm_enabled:
         spec.teach_llm_provider = args.pipeline_teach_llm_provider or config.llm.provider
         spec.teach_llm_model_path = (
@@ -5099,7 +5173,11 @@ def _run_llm_pipeline(
             else config.llm.temperature
         )
         spec.teach_llm_thinking_mode = args.pipeline_teach_llm_thinking_mode
-        spec.teach_llm_quantization = args.pipeline_teach_llm_quantization
+        spec.teach_llm_quantization = (
+            args.pipeline_teach_llm_quantization
+            if args.pipeline_teach_llm_quantization is not None
+            else config.llm.quantization
+        )
         spec.teach_llm_max_gpu_memory_gb = args.pipeline_teach_llm_max_gpu_memory
         spec.teach_llm_languages = [
             lang.strip().lower()
@@ -5144,6 +5222,7 @@ def _run_llm_pipeline(
     spec.teach_quality_max_bullets = args.pipeline_teach_quality_max_bullets
     spec.teach_quality_min_overlap = args.pipeline_teach_quality_min_overlap
     spec.teach_quality_max_output_ratio = args.pipeline_teach_quality_max_output_ratio
+    spec.teach_quality_allow_fallback = bool(args.pipeline_teach_quality_allow_fallback)
     spec.teach_quality_preset = args.pipeline_teach_quality_preset
     _apply_teach_quality_preset(spec, args.pipeline_teach_quality_preset)
 
@@ -5179,9 +5258,17 @@ def _run_llm_pipeline(
     spec.training_allow_download = bool(args.pipeline_train_allow_download)
     if args.pipeline_train_arg:
         spec.training_extra_args = list(args.pipeline_train_arg)
-    if args.pipeline_train_engine and not args.pipeline_train_stub and not args.pipeline_train_real:
+    explicit_train_engine = bool(
+        getattr(args, "_pipeline_train_engine_explicit", False)
+    )
+    if (
+        args.pipeline_train_engine
+        and not args.pipeline_train_stub
+        and not args.pipeline_train_real
+        and (explicit_train_engine or not spec.lite_mode)
+    ):
         spec.training_engine = args.pipeline_train_engine
-    if spec.training_engine is None and spec.lite_mode:
+    elif spec.lite_mode and not args.pipeline_train_real and not args.pipeline_train_script:
         spec.training_engine = "stub"
     if spec.training_engine:
         engine = resolve_engine(spec.training_engine)
@@ -5694,7 +5781,7 @@ def _resolve_workflow_paths(args: argparse.Namespace) -> List[Path]:
     root = Path(args.workflow_dir)
     if not root.exists():
         raise FileNotFoundError(root)
-    return sorted(root.glob("*.yaml"))
+    return sorted([*root.glob("*.yaml"), *root.glob("*.yml")])
 
 
 def _collect_module_map(source_root: Path) -> List[Dict[str, Any]]:
@@ -6410,6 +6497,7 @@ def _run_workflows(args: argparse.Namespace, config: ChappieConfig) -> List[str]
     matched = 0
     validation_errors: List[str] = []
     workflow_failures: List[str] = []
+    skipped_llm_workflows: List[str] = []
     settings = load_settings(SETTINGS_PATH)
     workflow_defaults = get_workflow_defaults(settings)
     if _should_prompt_run_settings(args) and not args.workflow_validate_only:
@@ -6441,9 +6529,10 @@ def _run_workflows(args: argparse.Namespace, config: ChappieConfig) -> List[str]
 
         if getattr(args, "workflow_skip_llm", False) and _workflow_uses_llm(workflow):
             print(
-                f"[Workflow] {workflow_id}: skipped (experimental LLM workflow; "
-                "run with --workflow-id explicitly to test it)"
+                f"[Workflow] {workflow_id}: skipped by --workflow-skip-llm "
+                "(LLM workflow)"
             )
+            skipped_llm_workflows.append(str(workflow_id or path))
             continue
 
         source_path = workflow.get("inputs", {}).get("source", {}).get("path", ".")
@@ -6509,12 +6598,15 @@ def _run_workflows(args: argparse.Namespace, config: ChappieConfig) -> List[str]
 
     if matched == 0:
         print("[Workflow] No workflows matched the requested filters.")
-        return []
+        return ["no-matching-workflow"]
 
     if args.workflow_validate_only:
         if validation_errors:
             raise RuntimeError("Workflow validation failed: " + " | ".join(validation_errors))
         return []
+
+    if requested_ids and skipped_llm_workflows:
+        return [f"workflow-skipped-llm:{item}" for item in skipped_llm_workflows]
 
     if any_written:
         print(f"[Workflow] Version registry: {_workflow_versions_path()}")
@@ -7328,10 +7420,12 @@ def main() -> int:
     # Lifecycle bootstrap
     # ------------------------------------------------------------
     lifecycle = LifecycleManager()
+    validation_only = args.mode == "workflow" and args.workflow_validate_only
     diagnostics_state = _load_diagnostics_state()
-    if _should_run_diagnostics(diagnostics_state):
+    if not validation_only and _should_run_diagnostics(diagnostics_state):
         _run_self_diagnostics(diagnostics_state)
-    _mark_run_start(diagnostics_state, args.mode)
+    if not validation_only:
+        _mark_run_start(diagnostics_state, args.mode)
     provider = _ensure_llm_provider_file(DEFAULT_LLM_PROVIDER_PATH, DEFAULT_LLM_PROVIDER)
     config_path = args.config
     if config_path is None:
@@ -7419,7 +7513,8 @@ def main() -> int:
             lifecycle=lifecycle,
         )
         chappie.initialize()
-        _mark_run_activity(diagnostics_state)
+        if not validation_only:
+            _mark_run_activity(diagnostics_state)
 
         # --------------------------------------------------------
         # Mode dispatch
@@ -7545,7 +7640,8 @@ def main() -> int:
             raise
 
     finally:
-        _mark_run_end(diagnostics_state, reason=exit_reason, exception=exit_exception)
+        if not validation_only:
+            _mark_run_end(diagnostics_state, reason=exit_reason, exception=exit_exception)
         if args.mode == "llm-pipeline" and exit_reason == "completed":
             recovery_manager.reset_gpu_overload()
         if chappie is not None:

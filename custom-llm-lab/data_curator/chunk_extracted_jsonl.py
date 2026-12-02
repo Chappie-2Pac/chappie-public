@@ -11,7 +11,7 @@ import json
 import hashlib
 import uuid
 from pathlib import Path
-from datetime import datetime, UTC
+from datetime import datetime, timezone
 
 try:
     from semantic_chunker import semantic_chunks
@@ -98,7 +98,7 @@ def main():
                             "char_end": chunk["char_end"],
                             "repair_status": "unchanged",
                         }),
-                        datetime.now(UTC),
+                        datetime.now(timezone.utc),
                     ]
                 )
                 inserted += 1

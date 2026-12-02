@@ -3,6 +3,7 @@ import uuid
 import time
 import argparse
 import hashlib
+import os
 import requests
 from pathlib import Path
 from tqdm import tqdm
@@ -14,7 +15,7 @@ from network_guard import guard_url
 # CONFIG
 # ==============================
 OLLAMA_URL = "http://localhost:11434/api/generate"
-MODEL_NAME = "mistral"
+MODEL_NAME = os.environ.get("CHAPPIE_OLLAMA_MODEL", "mistral").strip() or "mistral"
 
 INPUT_FILE = Path("extracted_text.jsonl")
 OUTPUT_FILE = Path("teaching_units.jsonl")
@@ -23,6 +24,12 @@ MAX_CHARS = 12000
 SOURCE_EXCERPT_CHARS = 2000
 SLEEP_BETWEEN = 0.3
 RETRY_LIMIT = 3
+try:
+    OLLAMA_TIMEOUT_SECONDS = max(
+        1.0, float(os.environ.get("CHAPPIE_OLLAMA_TIMEOUT_SECONDS", "120"))
+    )
+except ValueError:
+    OLLAMA_TIMEOUT_SECONDS = 120.0
 
 
 # ==============================
@@ -61,7 +68,7 @@ CONTENT:
 # ==============================
 # HELPERS
 # ==============================
-def call_ollama(prompt: str) -> str:
+def call_ollama(prompt: str, *, timeout: Optional[float] = None) -> str:
     payload = {
         "model": MODEL_NAME,
         "prompt": prompt,
@@ -71,7 +78,7 @@ def call_ollama(prompt: str) -> str:
     r = requests.post(
         OLLAMA_URL,
         json=payload,
-        timeout=600,
+        timeout=OLLAMA_TIMEOUT_SECONDS if timeout is None else timeout,
         allow_redirects=False,
     )
     r.raise_for_status()
@@ -93,9 +100,33 @@ def safe_json_load(text: str):
 
 
 def valid_unit(u):
+    """Reject malformed model objects before they become training units.
+
+    The extractor remains intentionally permissive about optional tool and
+    hardware fields so that a later human/quality pass can review them.  The
+    minimum teaching contract from the prompt must nevertheless be present;
+    presence of a JSON key alone is not evidence of a usable unit.
+    """
+
     if not isinstance(u, dict):
         return False
-    return "type" in u and "core_idea" in u
+    required_text = ("type", "topic", "core_idea", "why_it_matters")
+    if any(not isinstance(u.get(key), str) or not u[key].strip() for key in required_text):
+        return False
+    key_points = u.get("key_points")
+    if isinstance(key_points, list):
+        if not any(str(item).strip() for item in key_points):
+            return False
+    elif not isinstance(key_points, str) or not key_points.strip():
+        return False
+    unit_type = u.get("type")
+    core_idea = u.get("core_idea")
+    return (
+        isinstance(unit_type, str)
+        and bool(unit_type.strip())
+        and isinstance(core_idea, str)
+        and bool(core_idea.strip())
+    )
 
 
 # ==============================
@@ -144,8 +175,23 @@ def _source_key(
     return "::".join(parts)
 
 
-def _provenance_from_extracted_item(item: dict, source_path: str) -> dict:
-    """Carry extraction provenance into every generated teaching unit."""
+def _provenance_from_extracted_item(
+    item: dict,
+    source_path: str,
+    *,
+    chunk_index: object = None,
+    chunk_count: object = None,
+    source_chunk_index: object = None,
+    unit_index: int = 1,
+    source_excerpt: str = "",
+) -> dict:
+    """Carry stable, auditable provenance into every generated unit.
+
+    The model output itself is not a stable identifier: retries and model
+    implementations can change it.  Unit identity therefore derives only
+    from the source identity, chunk coordinates, and deterministic output
+    position within that chunk.
+    """
     source_file = item.get("source_file") or item.get("name") or Path(source_path).name
     source_path_value = str(source_path).strip()
     source_file_value = str(source_file).strip() or Path(source_path_value).name
@@ -160,11 +206,44 @@ def _provenance_from_extracted_item(item: dict, source_path: str) -> dict:
     extraction_method = str(
         item.get("extraction_method") or "jsonl_chunk"
     ).strip()
+    source_key = source_hash or source_path_value or source_file_value
+    source_payload = source_key + "\n" + source_file_value
+    source_id = f"src_{hashlib.sha256(source_payload.encode('utf-8')).hexdigest()[:24]}"
+    chunk_component = _index_component(chunk_index) or "unknown"
+    source_chunk_component = _index_component(source_chunk_index) or "none"
+    try:
+        unit_component = str(max(1, int(unit_index)))
+    except (TypeError, ValueError):
+        unit_component = "1"
+    unit_key = "|".join(
+        (source_id, source_chunk_component, chunk_component, unit_component)
+    )
+    excerpt_hash = hashlib.sha256((source_excerpt or "").encode("utf-8")).hexdigest()
+    chunk_label = f"chunk {chunk_component}"
+    if chunk_count is not None:
+        chunk_label += f"/{_index_component(chunk_count) or '?'}"
+    if source_chunk_index is not None:
+        chunk_label += f", source-chunk {_index_component(source_chunk_index) or '?'}"
+    citation = f"{source_file_value} :: {chunk_label}"
+    if source_hash:
+        citation += f" sha256={source_hash}"
     return {
+        "unit_id": f"unit_{hashlib.sha256(unit_key.encode('utf-8')).hexdigest()[:32]}",
+        "source_id": source_id,
+        "provenance_version": 1,
         "source_file": source_file_value,
         "source_path": source_path_value,
         "source_sha256": source_hash,
         "extraction_method": extraction_method,
+        "source_locator": {
+            "kind": "source_chunk",
+            "scope": "extracted_text",
+            "chunk_index": chunk_index,
+            "chunk_total": chunk_count,
+            "source_chunk_index": source_chunk_index,
+        },
+        "citation": citation,
+        "source_excerpt_sha256": excerpt_hash,
     }
 
 
@@ -182,6 +261,17 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         "--output",
         default=str(OUTPUT_FILE),
         help="Output teaching-unit JSONL file (default: teaching_units.jsonl)",
+    )
+    parser.add_argument(
+        "--model",
+        default=MODEL_NAME,
+        help="Ollama model name (default: CHAPPIE_OLLAMA_MODEL or mistral)",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=OLLAMA_TIMEOUT_SECONDS,
+        help="Per-request Ollama timeout in seconds (default: 120)",
     )
     return parser.parse_args(argv)
 
@@ -202,7 +292,9 @@ def main(argv: Optional[list[str]] = None):
     if not input_files:
         raise FileNotFoundError(f"No JSONL teaching input files found in: {input_path}")
 
-    global OLLAMA_URL
+    global MODEL_NAME, OLLAMA_URL, OLLAMA_TIMEOUT_SECONDS
+    MODEL_NAME = str(args.model or MODEL_NAME).strip() or "mistral"
+    OLLAMA_TIMEOUT_SECONDS = max(1.0, float(args.timeout))
     OLLAMA_URL = guard_url(
         OLLAMA_URL, context="custom_llm_lab_teaching_unit_extractor"
     )
@@ -236,6 +328,7 @@ def main(argv: Optional[list[str]] = None):
 
     written = 0
     skipped_docs = 0
+    eligible_docs = 0
 
     for input_file in input_files:
         with input_file.open("r", encoding="utf-8") as f:
@@ -264,6 +357,7 @@ def main(argv: Optional[list[str]] = None):
                     skipped_docs += 1
                     continue
 
+                eligible_docs += 1
                 text = text[:MAX_CHARS]
                 prompt = USER_PROMPT_TEMPLATE.replace("<<<TEXT>>>", text)
 
@@ -282,7 +376,7 @@ def main(argv: Optional[list[str]] = None):
                     continue
 
                 units_written = 0
-                for unit in parsed:
+                for unit_index, unit in enumerate(parsed, start=1):
                     if not valid_unit(unit):
                         continue
 
@@ -300,7 +394,17 @@ def main(argv: Optional[list[str]] = None):
                         "source_excerpt": text[:SOURCE_EXCERPT_CHARS].strip(),
                         "confidence": 0.5,
                     }
-                    record.update(_provenance_from_extracted_item(item, str(src_path)))
+                    record.update(
+                        _provenance_from_extracted_item(
+                            item,
+                            str(src_path),
+                            chunk_index=chunk_index,
+                            chunk_count=chunk_count,
+                            source_chunk_index=source_chunk_index,
+                            unit_index=unit_index,
+                            source_excerpt=text[:SOURCE_EXCERPT_CHARS].strip(),
+                        )
+                    )
                     if chunk_index is not None:
                         record["chunk_index"] = int(chunk_index)
                     if chunk_count is not None:
@@ -324,6 +428,11 @@ def main(argv: Optional[list[str]] = None):
     print(f"Teaching units written: {written}")
     print(f"Documents skipped:      {skipped_docs}")
     print(f"Output:                {output_path}")
+    if eligible_docs and written == 0:
+        raise RuntimeError(
+            "Ollama extractor produced no valid teaching units for eligible input; "
+            "review the model, timeout, and response format."
+        )
     print("Done.")
 
 

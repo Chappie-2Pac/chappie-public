@@ -117,12 +117,29 @@ def _error_entry(
     fallback: Optional[str] = None,
     details: Optional[dict] = None,
 ) -> dict:
-    payload = {"path": str(path), "type": "pdf", "stage": stage, "error": error}
+    payload = {
+        "path": str(path),
+        "type": "pdf",
+        "stage": stage,
+        "error": error,
+        # A report is initially unresolved.  extract_pdf marks all reports
+        # recovered when a later extractor produced usable text.  Keeping the
+        # distinction in the JSONL report prevents a successful OCR fallback
+        # from looking like a failed pipeline step.
+        "recovered": False,
+    }
     if fallback:
         payload["fallback"] = fallback
     if details:
         payload["details"] = details
     return payload
+
+
+def _finalize_pdf_reports(reports: list[dict], *, recovered: bool) -> None:
+    """Mark intermediate PDF diagnostics with the final extraction outcome."""
+    for report in reports:
+        if isinstance(report, dict):
+            report["recovered"] = bool(recovered)
 
 
 def _pdf_bad_char_stats(text: str) -> dict:
@@ -236,6 +253,7 @@ def extract_pdf(path: Path, *, ocr_language: str = "") -> tuple[Optional[str], s
         if text and text.strip():
             suspicious = _pdf_text_suspicious(text)
             if not suspicious:
+                _finalize_pdf_reports(reports, recovered=True)
                 return text, "pdfminer", reports
             reports.append(
                 _error_entry(
@@ -255,6 +273,7 @@ def extract_pdf(path: Path, *, ocr_language: str = "") -> tuple[Optional[str], s
     if text:
         suspicious = _pdf_text_suspicious(text)
         if not suspicious:
+            _finalize_pdf_reports(reports, recovered=True)
             return text, "pdftotext", reports
         reports.append(
             _error_entry(
@@ -270,10 +289,12 @@ def extract_pdf(path: Path, *, ocr_language: str = "") -> tuple[Optional[str], s
 
     text, error = _extract_pdf_ocr(path, ocr_language=ocr_language)
     if text:
+        _finalize_pdf_reports(reports, recovered=True)
         return text, "ocrmypdf", reports
     if error:
         reports.append(_error_entry(path, stage="ocrmypdf", error=error))
 
+    _finalize_pdf_reports(reports, recovered=False)
     return None, "pdf", reports
 
 def extract_html(path: Path) -> Optional[str]:
@@ -424,7 +445,15 @@ def extract_code(path: Path) -> Optional[str]:
 def extract_one(item: dict, max_chars: int, *, ocr_language: str) -> tuple[Optional[dict], list[dict]]:
     path = Path(item.get("path", ""))
     if not path.exists():
-        return None, []
+        return None, [
+            {
+                "path": str(path),
+                "type": "extract",
+                "stage": "dispatch",
+                "error": "source_missing",
+                "recovered": False,
+            }
+        ]
 
     ext = path.suffix.lower()
     reports: list[dict] = []
@@ -463,15 +492,42 @@ def extract_one(item: dict, max_chars: int, *, ocr_language: str) -> tuple[Optio
             text = extract_code(path)
             ftype = "code"
         else:
+            reports.append(
+                {
+                    "path": str(path),
+                    "type": "extract",
+                    "stage": "dispatch",
+                    "error": f"unsupported_extension:{ext or '<none>'}",
+                    "recovered": False,
+                }
+            )
             return None, reports
 
         if not text:
+            reports.append(
+                {
+                    "path": str(path),
+                    "type": "extract",
+                    "stage": "extract_one",
+                    "error": "empty_text",
+                    "recovered": False,
+                }
+            )
             return None, reports
 
         raw_extracted_text = text
         raw_extracted_sha256 = hashlib.sha256(raw_extracted_text.encode("utf-8")).hexdigest()
         text, normalization_report = normalize_extracted_text(raw_extracted_text)
         if not text:
+            reports.append(
+                {
+                    "path": str(path),
+                    "type": "extract",
+                    "stage": "normalize",
+                    "error": "empty_text_after_normalization",
+                    "recovered": False,
+                }
+            )
             return None, reports
 
         source_bytes = path.read_bytes()
@@ -501,6 +557,7 @@ def extract_one(item: dict, max_chars: int, *, ocr_language: str) -> tuple[Optio
                 "type": "extract",
                 "stage": "extract_one",
                 "error": f"{type(exc).__name__}: {exc}",
+                "recovered": False,
             }
         )
         return None, reports
@@ -593,7 +650,9 @@ def main() -> None:
         out_handle = output_path.open("w", encoding="utf-8")
 
     error_handle = None
-    error_count = 0
+    diagnostic_count = 0
+    recovered_count = 0
+    failure_count = 0
     error_report_path = Path(args.error_report).expanduser() if args.error_report else None
     if error_report_path:
         error_report_path.parent.mkdir(parents=True, exist_ok=True)
@@ -614,7 +673,11 @@ def main() -> None:
             if error_handle and reports:
                 for report in reports:
                     error_handle.write(_json_dumps(report) + "\n")
-                    error_count += 1
+                    diagnostic_count += 1
+                    if report.get("recovered") is True:
+                        recovered_count += 1
+                    else:
+                        failure_count += 1
             if not result:
                 continue
             text = result.get("text") or ""
@@ -666,7 +729,11 @@ def main() -> None:
     else:
         print(f"Output file: {output_path.resolve()}")
     if error_report_path:
-        print(f"Error report: {error_report_path.resolve()} ({error_count} entries)")
+        print(
+            f"Extraction diagnostics: {error_report_path.resolve()} "
+            f"({diagnostic_count} entries; {recovered_count} recovered, "
+            f"{failure_count} failures)"
+        )
     print(f"Items processed: {submitted[0]}")
     print("Extraction done.")
 

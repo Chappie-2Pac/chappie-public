@@ -9,7 +9,7 @@ Filterlogik:
 A) decision = 'keep'
 B) decision = 'revise' AND quality >= 0.6 AND engineering_value >= 0.5
    AND NOT intro/outro/meta
-C) ALLE unit_type = 'curated'
+C) curated units without an explicit review remain review-only
 
 Maximale Segmentlänge: 2048 Zeichen; lange Einheiten werden ohne Textverlust
 an lesbaren Grenzen segmentiert.
@@ -28,6 +28,7 @@ if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))
 from quality_gate import classify_text, find_near_duplicates  # noqa: E402
 from repair_source_chunks import clean_source  # noqa: E402
+from teaching_unit_quality import course_meta_flags  # noqa: E402
 
 try:
     from semantic_chunker import semantic_chunks
@@ -70,6 +71,12 @@ def split_readable(text: str, max_chars: int) -> list[str]:
     return [chunk["text"].strip() for chunk in semantic_chunks(text, max_chars) if chunk["text"].strip()]
 
 
+def _stable_source_id(source_file: object, source_path: object, source_sha256: object) -> str:
+    source_key = str(source_sha256 or source_path or source_file or "unknown")
+    payload = source_key + "\n" + str(source_file or "unknown")
+    return f"src_{hashlib.sha256(payload.encode('utf-8')).hexdigest()[:24]}"
+
+
 def route_record(record: dict, *, max_chars: int = MAX_CHARS) -> tuple[str, list[str]]:
     """Classify an export record without deleting or rewriting its source."""
     flags: list[str] = []
@@ -78,6 +85,25 @@ def route_record(record: dict, *, max_chars: int = MAX_CHARS) -> tuple[str, list
         return "rejected", ["rejected_empty_or_invalid_text"]
     required_provenance = ("source_path", "source_file", "source_sha256", "extraction_method")
     flags.extend(f"review_missing_{field}" for field in required_provenance if not record.get(field))
+    decision = str(record.get("decision") or "").strip().lower()
+    if decision in {"drop", "reject", "rejected"}:
+        return "rejected", ["rejected_review_decision"]
+    if not decision:
+        flags.append("review_missing_decision")
+    elif decision not in {"keep", "revise"}:
+        flags.append("review_unknown_decision")
+    for field, threshold, flag in (
+        ("quality", 0.5, "review_low_quality_score"),
+        ("engineering_value", 0.5, "review_low_engineering_value"),
+    ):
+        value = record.get(field)
+        if value is not None:
+            try:
+                if float(value) < threshold:
+                    flags.append(flag)
+            except (TypeError, ValueError):
+                flags.append(f"review_invalid_{field}")
+    flags.extend(course_meta_flags(text))
     status = str(record.get("repair_status") or "")
     if status.startswith("review") or status.endswith("_review"):
         flags.append("review_repair_status")
@@ -186,6 +212,7 @@ def main():
         "input_db_sha256": hashlib.sha256(args.db.read_bytes()).hexdigest() if args.db.exists() else "",
         "max_chars": args.max_chars,
         "selected": len(rows),
+        "selected_units": len(rows),
         "counts": {"accepted": 0, "review": 0, "rejected": 0},
         "review_flags": {},
         "rejection_reasons": {},
@@ -289,10 +316,24 @@ def main():
                 or raw_extraction_method
                 or "jsonl_import"
             )
+            source_id = _stable_source_id(source_file, source_path, source_sha256)
+            stable_base_id = (
+                content_obj.get("unit_id")
+                or (raw_content.get("unit_id") if isinstance(raw_content, dict) else None)
+                or str(unit_id)
+            )
             for index, chunk in enumerate(chunks, start=1):
                 part = chunk["text"].strip()
+                record_id = (
+                    str(stable_base_id)
+                    if len(chunks) == 1
+                    else f"{stable_base_id}::segment-{index:03d}"
+                )
                 record = {
-                    "id": str(unit_id) if len(chunks) == 1 else f"{unit_id}::segment-{index:03d}",
+                    "id": record_id,
+                    "unit_id": record_id,
+                    "source_id": source_id,
+                    "provenance_version": 1,
                     "type": unit_type,
                     "topic": topic,
                     "difficulty": content_obj.get("difficulty"),
@@ -313,6 +354,20 @@ def main():
                     "char_end": chunk["char_end"],
                     "chunk_index": index,
                     "chunk_total": len(chunks),
+                    "source_locator": {
+                        "kind": "source_char_range",
+                        "scope": "teaching_unit_text",
+                        "char_start": chunk["char_start"],
+                        "char_end": chunk["char_end"],
+                        "chunk_index": index,
+                        "chunk_total": len(chunks),
+                    },
+                    "citation": (
+                        f"{source_file or 'unknown'} :: chars="
+                        f"{chunk['char_start']}-{chunk['char_end']}"
+                        + (f" sha256={source_sha256}" if source_sha256 else "")
+                    ),
+                    "source_excerpt_sha256": hashlib.sha256(part.encode("utf-8")).hexdigest(),
                     "repair_status": content_obj.get("repair_status") or "unchanged",
                 }
                 if len(chunks) > 1:
@@ -340,6 +395,7 @@ def main():
         report["review_flags"]["review_near_duplicate"] = report["review_flags"].get("review_near_duplicate", 0) + 1
     report["near_duplicate_pairs"] = len(near_pairs)
     report["near_duplicate_examples"] = near_pairs[:100]
+    report["output_records"] = sum(report["counts"].values())
 
     con.close()
 
@@ -354,6 +410,7 @@ def main():
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     print(f"✔ Export completed")
+    print(f"Output records: {report['output_records']}")
     print(f"Accepted: {report['counts']['accepted']}")
     print(f"Review: {report['counts']['review']}")
     print(f"Rejected: {report['counts']['rejected']}")

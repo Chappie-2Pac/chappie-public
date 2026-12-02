@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from pathlib import Path
-from shutil import which
 import subprocess
 from typing import Optional, Dict, Any, List
 
 from chappie_core.settings_store import MAX_REASONING_TOKENS
+from chappie_core.tool_resolution import resolve_tool
 from interfaces.llm_interface import LLMInterface
 
 
@@ -38,7 +38,7 @@ class LlamaCppLLM(LLMInterface):
             return str(self.binary_path)
 
         for candidate in (self.binary_path, "llama-cli", "main", "llama"):
-            resolved = which(candidate)
+            resolved = resolve_tool(candidate)
             if resolved:
                 return resolved
 

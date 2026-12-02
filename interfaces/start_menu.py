@@ -367,10 +367,10 @@ def render_start_menu(
     if show_navigation:
         if lang == "de":
             lines.append("Navigation: Zahl oeffnet Ordner, Buchstabe startet Aktion.")
-            lines.append("Back: back/.. | Exit: quit")
+            lines.append("Zurueck: back/.. | Menue schliessen: q")
         else:
             lines.append("Navigation: number opens folder, letter triggers action.")
-            lines.append("Back: back/.. | Exit: quit")
+            lines.append("Back: back/.. | Close menu: q")
     else:
         if lang == "de":
             lines.append("Tipp: start fuer Navigation | help.<Buchstabe> fuer Details")

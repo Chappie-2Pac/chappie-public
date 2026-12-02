@@ -27,6 +27,12 @@ def test_help_detail_unknown():
     assert render_help_detail("zzz", "en") is None
 
 
+def test_help_aliases_have_distinct_hub_details_and_mistral_dispatch_alias():
+    assert "HUB CLIENT" in render_help_detail("hub-client", "en")
+    assert "HUB PAIRING" in render_help_detail("hub-pair", "en")
+    assert render_help_detail("mistral-copilot", "en").startswith("I) MISTRAL")
+
+
 def test_help_shortcut_letters_and_aliases_are_unique():
     letters = [topic.letter.lower() for topic in HELP_TOPICS]
     names = [name.lower() for topic in HELP_TOPICS for name in (topic.command, *topic.aliases)]

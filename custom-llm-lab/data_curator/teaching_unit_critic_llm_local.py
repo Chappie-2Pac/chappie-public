@@ -10,7 +10,7 @@ import duckdb
 import json
 import requests
 from uuid import uuid4
-from datetime import datetime, UTC
+from datetime import datetime, timezone
 
 from network_guard import guard_url
 
@@ -126,7 +126,7 @@ def main():
             llm_result.get("engineering_value", 0.3),
             None,
             f"llm: {llm_result.get('reason', '')}",
-            datetime.now(UTC),
+            datetime.now(timezone.utc),
         ))
 
         uid = str(unit_id)

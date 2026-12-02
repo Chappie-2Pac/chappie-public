@@ -230,6 +230,10 @@ class PipelineSpec:
     training_output_dir: Optional[Path] = None
     training_allow_download: bool = False
     lite_mode: bool = False
+    # The historical custom curator extractor talks to a hard-coded Ollama
+    # model.  It is an explicit experimental backend now; the normal full
+    # pipeline uses the deterministic builder unless this flag is enabled.
+    external_teach_extractor: bool = False
     manifest_enabled: bool = True
     manifest_hash_limit_bytes: int = 5 * 1024 * 1024
     license_notes: List[str] = field(default_factory=list)
@@ -242,6 +246,8 @@ class PipelineSpec:
     quality_keyword_min_hits: int = 1
     evaluation_enabled: bool = False
     evaluation_max_records: int = EVAL_MAX_RECORDS_DEFAULT
+    teaching_gold_path: Optional[Path] = None
+    teaching_gold_manual_review_path: Optional[Path] = None
     resume: bool = False
     transcribe_enabled: bool = False
     transcribe_engine: str = "auto"
@@ -343,8 +349,12 @@ class PipelineSpec:
     teach_quality_min_bullets: int = 2
     teach_quality_max_bullets: int = 12
     teach_quality_min_overlap: float = 0.35
-    teach_quality_max_output_ratio: float = 0.9
+    teach_quality_max_output_ratio: float = 1.15
     teach_quality_dedup: bool = True
+    # A quality gate that rejects every unit must never silently export the
+    # unfiltered input.  The escape hatch is intentionally explicit and is
+    # recorded in the run statistics when used.
+    teach_quality_allow_fallback: bool = False
     teach_quality_preset: Optional[str] = None
     curriculum_enabled: bool = False
     rkc_enabled: bool = False
@@ -1060,6 +1070,12 @@ class DataCurationPipeline:
         if self.spec.lite_mode:
             skipped = [step for step in steps if step in EXTERNAL_STEPS]
             if skipped:
+                if self.spec.steps is not None:
+                    raise ValueError(
+                        "Explicit pipeline steps are disabled in lite mode: "
+                        + ", ".join(skipped)
+                        + "; use --pipeline-full for external curation steps."
+                    )
                 self.stats["lite_mode_skipped"] = skipped
             steps = [step for step in steps if step not in EXTERNAL_STEPS]
 
@@ -2276,6 +2292,15 @@ class DataCurationPipeline:
         else:
             self.outputs["extracted_text"] = str(output_path)
         self._run_script(script, extra_args=args, step_name="extract")
+        self._update_extract_stats(output_path)
+        extract_stats = self.stats.get("extract") or {}
+        failures = int(extract_stats.get("failures") or 0)
+        if failures:
+            report_path = self.outputs.get("extract_errors", str(error_report))
+            raise RuntimeError(
+                f"Content extraction failed for {failures} source diagnostic(s); "
+                f"see {report_path}"
+            )
         if output_mode == "per-file":
             self._merge_jsonl_dir(self._extracted_output_dir(), "extracted_text.jsonl")
         mirror_source = (
@@ -2417,7 +2442,12 @@ class DataCurationPipeline:
     def step_teach(self) -> None:
         output_path = self.workspace / "teaching_units.jsonl"
         external_script = self.spec.curator_root / "teaching_unit_extractor.py"
-        if external_script.exists() and not self.spec.lite_mode:
+        if (
+            external_script.exists()
+            and not self.spec.lite_mode
+            and self.spec.external_teach_extractor
+        ):
+            self.stats.setdefault("teach_backend", "external_ollama_extractor")
             # Full curation must consume the result of the configured chunk /
             # dedup engines.  The historical extractor used hard-coded
             # extracted_text.jsonl and silently bypassed Rust deduplication.
@@ -2448,6 +2478,7 @@ class DataCurationPipeline:
             self.outputs["teaching_input"] = str(teaching_input_path)
             self.outputs["teaching_units"] = str(output_path)
         else:
+            self.stats.setdefault("teach_backend", "deterministic_builder")
             builder = ROOT / "scripts" / "build_teaching_units.py"
             if not builder.exists():
                 raise FileNotFoundError(f"Missing teaching unit builder: {builder}")
@@ -2579,6 +2610,15 @@ class DataCurationPipeline:
         output_path = self.workspace / "training_ready_units.jsonl"
         external_script = self.spec.curator_root / "export_training_ready_units.py"
         if external_script.exists() and not self.spec.lite_mode:
+            db_path = self.workspace / "data_curator.db"
+            ingest_marker = self._ingest_marker_path()
+            if not db_path.exists() or not ingest_marker.exists():
+                raise RuntimeError(
+                    "Full export requires the curator database and an ingest "
+                    "marker. Include init_db and ingest_units in the selected "
+                    "steps, or resume a run that completed both before "
+                    "export_ready."
+                )
             # The full curator deliberately writes separate accepted/review/
             # rejected files.  The pipeline contract, however, exposes the
             # accepted dataset under the canonical training_ready_units.jsonl
@@ -2598,6 +2638,7 @@ class DataCurationPipeline:
             shutil.copyfile(accepted_path, output_path)
             self.outputs["training_ready_units"] = str(output_path)
             self.outputs["training_ready_units_accepted"] = str(accepted_path)
+            accepted_records = self._count_jsonl(accepted_path)
             for suffix in ("review", "rejected", "quality-report"):
                 candidate = output_prefix.with_name(f"{output_prefix.name}.{suffix}.jsonl")
                 if suffix == "quality-report":
@@ -2605,9 +2646,26 @@ class DataCurationPipeline:
                 if candidate.exists():
                     self.outputs[f"training_ready_units_{suffix.replace('-', '_')}"] = str(candidate)
             self.stats["export_ready"] = {
-                "records": self._count_jsonl(output_path),
+                "records": accepted_records,
                 "accepted_path": str(accepted_path),
             }
+            if accepted_records == 0:
+                review_path = output_prefix.with_name(f"{output_prefix.name}.review.jsonl")
+                rejected_path = output_prefix.with_name(f"{output_prefix.name}.rejected.jsonl")
+                review_count = self._count_jsonl(review_path) if review_path.exists() else 0
+                rejected_count = self._count_jsonl(rejected_path) if rejected_path.exists() else 0
+                self.stats["export_ready"].update(
+                    {
+                        "blocked_empty_accepted": True,
+                        "review_records": review_count,
+                        "rejected_records": rejected_count,
+                    }
+                )
+                raise RuntimeError(
+                    "Full curator export produced no accepted teaching units; "
+                    f"human review is required ({review_count} review, "
+                    f"{rejected_count} rejected)."
+                )
             return
 
         source_path = self.workspace / "teaching_units_refined.jsonl"
@@ -2624,8 +2682,20 @@ class DataCurationPipeline:
             total = stats.get("total", 0)
             kept = stats.get("kept", 0)
             if total and kept == 0:
+                if not self.spec.teach_quality_allow_fallback:
+                    stats["fallback_used"] = False
+                    stats["fallback_blocked"] = True
+                    stats["fallback_reason"] = "quality_filter_empty"
+                    self.stats["teach_quality"] = stats
+                    self.outputs["teaching_units_quality"] = str(quality_path)
+                    raise RuntimeError(
+                        "Teaching-unit quality gate rejected every unit; "
+                        "refusing to export the unfiltered dataset. Review "
+                        f"{quality_path} or explicitly use "
+                        "--pipeline-teach-quality-allow-fallback."
+                    )
                 stats["fallback_used"] = True
-                stats["fallback_reason"] = "quality_filter_empty"
+                stats["fallback_reason"] = "quality_filter_empty_explicitly_allowed"
                 current_path = quality_source
             else:
                 stats["fallback_used"] = False
@@ -2749,7 +2819,30 @@ class DataCurationPipeline:
             error_path = Path(error_path_value)
             if error_path.exists():
                 stats["error_report"] = str(error_path)
-                stats["errors"] = self._count_jsonl(error_path)
+                diagnostics = 0
+                recovered = 0
+                failures = 0
+                with error_path.open("r", encoding="utf-8", errors="ignore") as handle:
+                    for raw_line in handle:
+                        if not raw_line.strip():
+                            continue
+                        diagnostics += 1
+                        try:
+                            report = json.loads(raw_line)
+                        except json.JSONDecodeError:
+                            failures += 1
+                            continue
+                        if isinstance(report, dict) and report.get("recovered") is True:
+                            recovered += 1
+                        else:
+                            failures += 1
+                # ``errors`` retains the historical key but now means
+                # unrecovered failures.  Intermediate extractor fallbacks are
+                # exposed separately so a successful run is not falsely red.
+                stats["diagnostics"] = diagnostics
+                stats["recoveries"] = recovered
+                stats["failures"] = failures
+                stats["errors"] = failures
 
     def _build_marker_path(self) -> Path:
         return self.workspace / "build.done"
@@ -2874,6 +2967,44 @@ class DataCurationPipeline:
             "limited": stats.get("limited", False),
             "langdetect_available": stats.get("langdetect_available", False),
         }
+
+        if self.spec.teaching_gold_path:
+            evaluator = ROOT / "scripts" / "evaluate_teaching_units.py"
+            gold_path = Path(self.spec.teaching_gold_path).expanduser()
+            if not gold_path.is_absolute():
+                project_candidate = ROOT / gold_path
+                gold_path = project_candidate if project_candidate.exists() else Path.cwd() / gold_path
+            if not gold_path.exists():
+                raise FileNotFoundError(f"Missing teaching gold specification: {gold_path}")
+            if not evaluator.exists():
+                raise FileNotFoundError(f"Missing teaching gold evaluator: {evaluator}")
+            gold_report = self.workspace / "teaching_gold_report.json"
+            args = [
+                "--input",
+                str(input_path),
+                "--gold",
+                str(gold_path),
+                "--report",
+                str(gold_report),
+            ]
+            if self.spec.teaching_gold_manual_review_path:
+                review_path = Path(self.spec.teaching_gold_manual_review_path).expanduser()
+                if not review_path.is_absolute():
+                    project_candidate = ROOT / review_path
+                    review_path = project_candidate if project_candidate.exists() else Path.cwd() / review_path
+                args.extend(["--manual-review", str(review_path)])
+            self._run_script(evaluator, extra_args=args, step_name="evaluate")
+            self.outputs["teaching_gold_report"] = str(gold_report)
+            try:
+                gold_payload = json.loads(gold_report.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                gold_payload = {}
+            self.stats["teaching_gold"] = {
+                "status": gold_payload.get("status"),
+                "automated_pass": gold_payload.get("automated_pass"),
+                "manual_review_pending": gold_payload.get("manual_review_pending"),
+                "metrics": gold_payload.get("metrics", {}),
+            }
 
     def step_wrap(self) -> None:
         self._run_script(self._script_path("wrap_for_mistral_instruct.py"), step_name="wrap")

@@ -3,7 +3,7 @@
 import json
 import duckdb
 from pathlib import Path
-from datetime import datetime, UTC
+from datetime import datetime, timezone
 import uuid
 import os
 
@@ -48,8 +48,8 @@ def get_or_create_file(con, path):
             p.name,
             p.suffix.lstrip("."),
             stat.st_size,
-            datetime.fromtimestamp(stat.st_mtime, UTC),
-            datetime.fromtimestamp(stat.st_mtime, UTC),
+            datetime.fromtimestamp(stat.st_mtime, timezone.utc),
+            datetime.fromtimestamp(stat.st_mtime, timezone.utc),
         ],
     )
 
@@ -104,7 +104,7 @@ def ingest():
                     "ok",
                     len(text),
                     str(out_path),
-                    datetime.now(UTC),
+                    datetime.now(timezone.utc),
                 ],
             )
 
@@ -122,7 +122,7 @@ def ingest():
             str(uuid.uuid4()),
             "ingest_extracted_text_completed",
             json.dumps({"inserted": inserted, "skipped": skipped}),
-            datetime.now(UTC),
+            datetime.now(timezone.utc),
         ],
     )
 

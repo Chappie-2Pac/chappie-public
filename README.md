@@ -3,7 +3,9 @@ Chappie_1.0
 
 Chappie is a modular orchestration system for LLM work: harvest data, curate, transcribe, build teaching units,
 and keep everything traceable. It is GPU-first, layered, and non-autonomous by design. This 1.0 release contains
-the complete source tree; interfaces and pipelines remain extensible.
+the complete public source tree; runtime data, model weights, caches, and
+private working notes are intentionally excluded. Interfaces and pipelines
+remain extensible.
 Release baseline: 1.0.0.
 
 ## What Chappie does
@@ -101,6 +103,19 @@ pip install -e ".[training]"
 
 The base setup stays suitable for curation, tests, and deterministic pipeline work; install the training extra only in the GPU environment that will run fine-tuning.
 
+Optional llama.cpp backend (tested CPU bundle):
+
+```bash
+python scripts/install_llama_cpp.py --variant cpu
+pip install -e ".[llama]"
+```
+
+The installer pins and verifies the tested release before placing `llama-cli`
+and `llama-server` in `.venv/bin`. Use `--variant cuda` only when the host
+driver/CUDA runtime is compatible; Chappie does not silently replace a
+requested CUDA install with a CPU build. Ollama is not required by the 1.0
+runtime and is not used by the standard pipeline.
+
 Start Chappie through the single supported runtime launcher. It creates the
 two-column tmux view: the CLI is on the left and the live sidebar is on the
 right. `scripts/run_chappie.py` is the internal dispatcher and is not a second
@@ -111,6 +126,13 @@ python scripts/run_chappie_tmux.py -- --mode cli
 ```
 
 In CLI, type `start` for the Windows-style start menu.
+
+The dispatcher also exposes these non-interactive modes through the same
+launcher: `workflow`, `llm-pipeline`, `rkc`, `rkc-artifacts`, `artifacts`,
+`memory-stats`, `memory-query`, `dataset-explorer`, `training-eval`,
+`audit-bundle`, `model-registry`, `assistant-builder`, `boost`, `overview`,
+`log-report`, and `access-guard-ca`. Run `--help` for the complete option
+matrix.
 
 ## Documentation map
 
@@ -365,7 +387,10 @@ python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
 
 - PDFs empty: ensure `pdftotext` is installed.
 - GPU idle: run `python scripts/diagnostics.py` and verify `nvidia-smi`.
-- Full pipeline teaching returns zero units: Ollama must be running.
+- Full pipeline teaching is deterministic by default. The historical
+  Ollama-based extractor is an explicit experiment via
+  `--pipeline-external-teach-extractor`; then the selected Ollama model must
+  be available.
 
 Performance preset:
 - `--pipeline-performance-preset auto` (auto switches large transcribe runs to per-file output).

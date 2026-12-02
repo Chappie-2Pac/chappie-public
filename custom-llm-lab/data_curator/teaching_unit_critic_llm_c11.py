@@ -7,20 +7,22 @@ LLM-based explanatory critic for Teaching Units
 """
 
 import json
-import duckdb
-import torch
+import os
+from pathlib import Path
+from typing import Any, Optional, Tuple
 from uuid import uuid4
-from datetime import datetime, UTC
-from transformers import AutoTokenizer, AutoModelForCausalLM
+from datetime import datetime, timezone
 
 # =======================
 # CONFIG
 # =======================
 
 DB_PATH = "data_curator.db"
-MODEL_DIR = "./mistral-7b-custom"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+MODEL_DIR = os.environ.get("CHAPPIE_C11_MODEL_DIR", "").strip()
 BATCH_SIZE = 25
 MAX_NEW_TOKENS = 400
+_LOADED: Optional[Tuple[Any, Any]] = None
 
 SYSTEM_PROMPT = """
 You are an expert AI curriculum critic.
@@ -50,16 +52,45 @@ JSON schema:
 # MODEL LOADING
 # =======================
 
-print("[+] Loading model...")
+def _resolve_model_dir(model_dir: Optional[str] = None) -> Path:
+    configured = (model_dir or MODEL_DIR).strip()
+    candidates = []
+    if configured:
+        candidates.append(Path(configured).expanduser())
+    candidates.extend(
+        [
+            REPO_ROOT / "storage" / "models" / "mistralai__Mistral-7B-Instruct-v0.3",
+            Path("mistral-7b-custom"),
+        ]
+    )
+    for candidate in candidates:
+        path = candidate if candidate.is_absolute() else (REPO_ROOT / candidate).resolve()
+        if path.is_dir():
+            return path
+    raise FileNotFoundError(
+        "No C-v1.1 model directory found; set CHAPPIE_C11_MODEL_DIR to a local model."
+    )
 
-tokenizer = AutoTokenizer.from_pretrained(MODEL_DIR)
-model = AutoModelForCausalLM.from_pretrained(
-    MODEL_DIR,
-    torch_dtype=torch.float16,
-    device_map="auto",
-)
 
-model.eval()
+def _load_model(model_dir: Optional[str] = None) -> Tuple[Any, Any]:
+    global _LOADED
+    if _LOADED is not None and model_dir is None:
+        return _LOADED
+    try:
+        import torch
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+    except Exception as exc:  # pragma: no cover - optional path
+        raise RuntimeError("C-v1.1 requires the optional Transformers/Torch dependencies.") from exc
+    resolved = _resolve_model_dir(model_dir)
+    tokenizer = AutoTokenizer.from_pretrained(resolved, use_fast=True)
+    kwargs = {"torch_dtype": torch.float16 if torch.cuda.is_available() else torch.float32}
+    if torch.cuda.is_available():
+        kwargs["device_map"] = "auto"
+    model = AutoModelForCausalLM.from_pretrained(resolved, **kwargs)
+    model.eval()
+    if model_dir is None:
+        _LOADED = (tokenizer, model)
+    return tokenizer, model
 
 # =======================
 # HELPERS
@@ -74,20 +105,33 @@ Teaching Unit:
 [/INST]
 """
 
-def run_critic(text: str) -> dict:
+def run_critic(
+    text: str,
+    *,
+    model_dir: Optional[str] = None,
+    max_new_tokens: Optional[int] = None,
+) -> dict:
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("critic text must be a non-empty string")
+    tokenizer, model = _load_model(model_dir=model_dir)
+    import torch
+
     prompt = build_prompt(text)
 
-    inputs = tokenizer(prompt, return_tensors="pt").to(model.device)
+    inputs = tokenizer(prompt, return_tensors="pt")
+    inputs = {key: value.to(model.device) for key, value in inputs.items()}
 
-    with torch.no_grad():
+    with torch.inference_mode():
         output = model.generate(
             **inputs,
-            max_new_tokens=MAX_NEW_TOKENS,
-            temperature=0.2,
+            max_new_tokens=max(1, int(max_new_tokens or MAX_NEW_TOKENS)),
             do_sample=False,
+            pad_token_id=getattr(tokenizer, "pad_token_id", None)
+            or getattr(tokenizer, "eos_token_id", None),
         )
 
-    decoded = tokenizer.decode(output[0], skip_special_tokens=True)
+    prompt_length = inputs["input_ids"].shape[-1]
+    decoded = tokenizer.decode(output[0][prompt_length:], skip_special_tokens=True)
 
     # Try to extract JSON
     try:
@@ -109,6 +153,8 @@ def run_critic(text: str) -> dict:
 # =======================
 
 def main():
+    import duckdb
+
     con = duckdb.connect(DB_PATH)
 
     units = con.execute(
@@ -145,7 +191,7 @@ def main():
             None,  # engineering_value
             None,  # redundancy
             f"c11:{json.dumps(result, ensure_ascii=False)}",
-            datetime.now(UTC),
+            datetime.now(timezone.utc),
         ))
 
         print(f"[C-v1.1] {str(unit_id)[:8]} → {result.get('decision')}")

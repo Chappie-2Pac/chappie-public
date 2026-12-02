@@ -780,20 +780,40 @@ def _refine_unit(
         error = None
         break
 
+    fallback_kind = ""
     if not normalized or (require_quote and not quote_ok):
         fallback = True
         error = error or "fallback"
-        normalized = _extractive_fallback(excerpt_text, max_output_chars, min_words) or original_output
+        extractive = _extractive_fallback(excerpt_text, max_output_chars, min_words)
+        if extractive:
+            normalized = extractive
+            fallback_kind = "extractive_fallback"
+        elif original_output:
+            normalized = original_output
+            fallback_kind = "original_output"
+        else:
+            normalized = ""
+            fallback_kind = "empty"
+        # The previous value described the failed LLM attempt, not the actual
+        # output that will be consumed downstream.  Recompute it after the
+        # fallback so the provenance flag cannot claim a quote that is absent.
+        quote_ok = (
+            _has_excerpt_quote(normalized, excerpt_text, min_words)
+            if require_quote
+            else True
+        )
 
     refined = dict(unit)
     refined["language"] = language
     refined["output_original"] = original_output
     refined["output"] = normalized
-    refined["refined_by"] = "llm"
+    refined["refined_by"] = "llm" if not fallback else fallback_kind
     refined["refined_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     refined["refinement_fallback"] = fallback
     refined["refinement_attempts"] = attempts
     refined["refinement_quote_ok"] = bool(quote_ok)
+    if fallback:
+        refined["refinement_fallback_kind"] = fallback_kind
     if error:
         refined["refinement_error"] = error
     if boost_mode != "off":

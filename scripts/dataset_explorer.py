@@ -7,8 +7,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import List
+
+# Direct execution puts ``scripts/`` on sys.path, not the repository root.
+# Make the documented ``python scripts/dataset_explorer.py`` entrypoint work
+# without requiring callers to set PYTHONPATH manually.
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from chappie_core.dataset_explorer import (
     PIPELINES_ROOT,

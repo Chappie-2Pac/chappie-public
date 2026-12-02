@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import subprocess
+from pathlib import Path
 
 from scripts import run_chappie_tmux as launcher
 from scripts import sidebar_viewer
@@ -89,3 +90,39 @@ def test_cleanup_session_is_best_effort(monkeypatch) -> None:
     sidebar_viewer._cleanup_tmux_session("chappie-test")
 
     assert calls[0][0][0] == ["tmux", "kill-session", "-t", "chappie-test"]
+
+
+def test_tmux_main_command_propagates_child_exit_code(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(launcher, "ROOT", tmp_path)
+    args = _launcher_args(chappie_args=["--", "--mode", "workflow"])
+
+    command, marker = launcher._build_marked_chappie_cmd(args, "qa/session")
+
+    assert marker.parent == tmp_path / "storage" / "tmux"
+    assert "rc=$?" in command
+    assert "exit \"$rc\"" in command
+    marker.write_text("7\n", encoding="utf-8")
+    assert launcher._read_exit_marker(marker) == 7
+
+
+def test_non_tty_session_wait_returns_marked_child_code(tmp_path, monkeypatch) -> None:
+    marker = tmp_path / "child.exit"
+    marker.write_text("3\n", encoding="utf-8")
+    monkeypatch.setattr(launcher.sys.stdin, "isatty", lambda: False)
+    monkeypatch.setattr(launcher.sys.stdout, "isatty", lambda: False)
+
+    assert launcher._finish_new_session("qa-session", marker) == 3
+
+
+def test_llm_force_requires_tri_layout(monkeypatch) -> None:
+    monkeypatch.setattr(
+        launcher.sys,
+        "argv",
+        ["run_chappie_tmux.py", "--llm-force", "--layout", "sidebar"],
+    )
+    try:
+        launcher.parse_args()
+    except SystemExit as exc:
+        assert exc.code == 2
+    else:  # pragma: no cover - assertion is the test
+        raise AssertionError("sidebar accepted --llm-force")

@@ -15,6 +15,11 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
+try:  # direct script execution
+    from teaching_unit_quality import DEFAULT_MIN_OUTPUT_SUPPORT, output_grounding_flags
+except ImportError:  # package import from the repository root
+    from .teaching_unit_quality import DEFAULT_MIN_OUTPUT_SUPPORT, output_grounding_flags
+
 
 TRAILING_MARKER_RE = re.compile(r"(?:\.\.\.|…|\[(?:cut|truncated|abgeschnitten)\])\s*$", re.I)
 TOKEN_RE = re.compile(r"[\w][\w'-]{2,}", re.UNICODE)
@@ -27,6 +32,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--report", required=True, help="JSON report output")
     parser.add_argument("--source-root", help="Optional local root for source-file checks")
     parser.add_argument("--min-source-overlap", type=float, default=0.08)
+    parser.add_argument(
+        "--min-output-support",
+        type=float,
+        default=DEFAULT_MIN_OUTPUT_SUPPORT,
+        help=(
+            "Minimum unique output-token support from the source before review "
+            "(lexical evidence only; not semantic entailment)"
+        ),
+    )
     return parser.parse_args()
 
 
@@ -34,10 +48,65 @@ def _tokens(text: str) -> set[str]:
     return {token.lower() for token in TOKEN_RE.findall(text) if token.lower() not in STOPWORDS}
 
 
+def _schema_name(record: dict[str, Any]) -> str:
+    if isinstance(record.get("text"), str):
+        return "text"
+    if any(key in record for key in ("instruction", "input", "output")):
+        return "instruction_input_output"
+    if any(key in record for key in ("type", "topic", "core_idea")):
+        return "structured"
+    return "unknown"
+
+
+def _structured_points(record: dict[str, Any]) -> str:
+    raw = record.get("key_points")
+    if isinstance(raw, list):
+        return "\n".join(str(item).strip() for item in raw if str(item).strip())
+    if isinstance(raw, str):
+        return raw.strip()
+    return ""
+
+
+def _record_input(record: dict[str, Any], schema: str) -> str:
+    if schema == "text":
+        return str(record.get("text") or "").strip()
+    if schema == "instruction_input_output":
+        return str(record.get("input") or "").strip()
+    if schema == "structured":
+        return str(record.get("source_excerpt") or record.get("core_idea") or "").strip()
+    return ""
+
+
+def _record_output(record: dict[str, Any], schema: str) -> str:
+    if schema == "text":
+        return str(record.get("text") or "").strip()
+    if schema == "instruction_input_output":
+        return str(record.get("output") or "").strip()
+    if schema == "structured":
+        parts = [
+            str(record.get("core_idea") or "").strip(),
+            str(record.get("why_it_matters") or "").strip(),
+            _structured_points(record),
+        ]
+        return "\n".join(part for part in parts if part)
+    return ""
+
+
+def _required_fields(record: dict[str, Any], schema: str) -> list[str]:
+    if schema == "text":
+        return ["text"]
+    if schema == "instruction_input_output":
+        return ["instruction", "input", "output"]
+    if schema == "structured":
+        return ["type", "topic", "core_idea"]
+    return []
+
+
 def _source_text(record: dict[str, Any], source_root: Path | None) -> tuple[str, str | None, str | None]:
-    inline = record.get("source_text") or record.get("source_content")
-    if isinstance(inline, str) and inline.strip():
-        return inline, None, None
+    for key in ("source_text", "source_content", "source_excerpt"):
+        inline = record.get(key)
+        if isinstance(inline, str) and inline.strip():
+            return inline, None, None
     raw_path = record.get("source_path") or record.get("source")
     if isinstance(raw_path, dict):
         raw_path = raw_path.get("path") or raw_path.get("file")
@@ -45,16 +114,38 @@ def _source_text(record: dict[str, Any], source_root: Path | None) -> tuple[str,
         return "", None, "missing_reference"
     if source_root is None:
         return "", raw_path, None
-    candidate = Path(raw_path)
-    if not candidate.is_absolute():
-        candidate = candidate if candidate.is_file() else source_root / candidate
-    try:
-        return candidate.read_text(encoding="utf-8", errors="replace"), str(candidate), None
-    except OSError:
-        return "", str(candidate), "missing_file"
+    raw_candidate = Path(raw_path)
+    candidates = [raw_candidate]
+    if not raw_candidate.is_absolute():
+        candidates.insert(0, source_root / raw_candidate)
+    # Older exports retain absolute paths from another machine while the
+    # project keeps normalized extracted files under source_root.  Resolve by
+    # the explicit source_file/basename and common extracted-text suffixes,
+    # but still report missing evidence when none of these candidates exists.
+    names = [record.get("source_file"), raw_candidate.name]
+    for raw_name in names:
+        if not isinstance(raw_name, str) or not raw_name.strip():
+            continue
+        base = source_root / raw_name
+        candidates.extend([base, base.with_suffix(".txt"), base.with_suffix(".md")])
+    seen: set[Path] = set()
+    for candidate in candidates:
+        if candidate in seen or not candidate.is_file():
+            continue
+        seen.add(candidate)
+        try:
+            return candidate.read_text(encoding="utf-8", errors="replace"), str(candidate), None
+        except OSError:
+            continue
+    return "", str(raw_candidate), "missing_file"
 
 
-def _fidelity_review(record: dict[str, Any], source_root: Path | None, min_overlap: float) -> list[str]:
+def _fidelity_review(
+    record: dict[str, Any],
+    source_root: Path | None,
+    min_overlap: float,
+    min_output_support: float = DEFAULT_MIN_OUTPUT_SUPPORT,
+) -> list[str]:
     flags: list[str] = []
     source, resolved_path, source_error = _source_text(record, source_root)
     if source_error == "missing_reference":
@@ -63,8 +154,9 @@ def _fidelity_review(record: dict[str, Any], source_root: Path | None, min_overl
     if source_error == "missing_file":
         flags.append("review_missing_source")
         return flags
-    input_text = record.get("input") if isinstance(record.get("input"), str) else ""
-    output_text = record.get("output") if isinstance(record.get("output"), str) else record.get("text", "")
+    schema = _schema_name(record)
+    input_text = _record_input(record, schema)
+    output_text = _record_output(record, schema)
     unit_terms = _tokens(f"{input_text} {output_text}")
     source_terms = _tokens(source)
     if source_terms and unit_terms:
@@ -73,6 +165,14 @@ def _fidelity_review(record: dict[str, Any], source_root: Path | None, min_overl
             flags.append("review_source_overlap")
     if output_text and source and not (_tokens(output_text) & source_terms):
         flags.append("review_unsubstantiated")
+    evidence_record = dict(record)
+    evidence_record["output"] = output_text
+    grounding_flags, _evidence = output_grounding_flags(
+        evidence_record,
+        min_support=min_output_support,
+        source_text=source,
+    )
+    flags.extend(grounding_flags)
     expected_hash = record.get("source_sha256")
     if expected_hash and resolved_path:
         try:
@@ -84,7 +184,13 @@ def _fidelity_review(record: dict[str, Any], source_root: Path | None, min_overl
     return list(dict.fromkeys(flags))
 
 
-def validate(path: Path, *, source_root: Path | None = None, min_source_overlap: float = 0.08) -> dict[str, Any]:
+def validate(
+    path: Path,
+    *,
+    source_root: Path | None = None,
+    min_source_overlap: float = 0.08,
+    min_output_support: float = DEFAULT_MIN_OUTPUT_SUPPORT,
+) -> dict[str, Any]:
     counts = Counter()
     ids: Counter[str] = Counter()
     groups: dict[tuple[str, str], list[int]] = defaultdict(list)
@@ -92,6 +198,7 @@ def validate(path: Path, *, source_root: Path | None = None, min_source_overlap:
     lengths: list[int] = []
     errors: list[dict[str, Any]] = []
     fidelity_reviews: list[dict[str, Any]] = []
+    schema_counts: Counter[str] = Counter()
 
     with path.open("r", encoding="utf-8", errors="replace") as handle:
         for line_number, raw in enumerate(handle, start=1):
@@ -112,25 +219,38 @@ def validate(path: Path, *, source_root: Path | None = None, min_source_overlap:
 
             if record.get("id"):
                 ids[str(record["id"])] += 1
-            text_fields = ("text",) if isinstance(record.get("text"), str) else ("instruction", "input", "output")
-            missing = [field for field in text_fields if not isinstance(record.get(field), str) or not record[field].strip()]
+            schema = _schema_name(record)
+            schema_counts[schema] += 1
+            required_fields = _required_fields(record, schema)
+            missing = [
+                field
+                for field in required_fields
+                if not isinstance(record.get(field), str) or not record[field].strip()
+            ]
+            if schema == "unknown":
+                missing = ["text or instruction/input/output or structured fields"]
             if missing:
                 counts["missing_required_fields"] += 1
                 errors.append({"line": line_number, "kind": "missing_required_fields", "fields": missing})
-            input_text = record.get("input") if isinstance(record.get("input"), str) else record.get("text", "")
-            output_text = record.get("output") if isinstance(record.get("output"), str) else record.get("text", "")
+            input_text = _record_input(record, schema)
+            output_text = _record_output(record, schema)
             lengths.append(len(input_text))
             if TRAILING_MARKER_RE.search(input_text) or TRAILING_MARKER_RE.search(output_text):
                 counts["trailing_cut_markers"] += 1
             if record.get("output_truncated") is True:
                 counts["declared_output_truncation"] += 1
-            if "text" not in record and record.get("input_boundary_safe") is not True:
+            if schema == "instruction_input_output" and record.get("input_boundary_safe") is not True:
                 counts["missing_input_boundary_metadata"] += 1
             if record.get("chunk_index") and record.get("chunk_total"):
                 group = (str(record.get("source", "")), str(record.get("section", "")))
                 groups[group].append(int(record["chunk_index"]))
                 group_totals[group] = max(group_totals.get(group, 0), int(record["chunk_total"]))
-            fidelity_flags = _fidelity_review(record, source_root, min_source_overlap)
+            fidelity_flags = _fidelity_review(
+                record,
+                source_root,
+                min_source_overlap,
+                min_output_support,
+            )
             if fidelity_flags:
                 for flag in fidelity_flags:
                     counts[flag] += 1
@@ -155,12 +275,14 @@ def validate(path: Path, *, source_root: Path | None = None, min_source_overlap:
         "review_missing_source",
         "review_source_overlap",
         "review_unsubstantiated",
+        "review_output_grounding",
         "review_source_hash",
     }
     needs_review = bool(errors or duplicate_ids or incomplete_groups or any(counts[key] for key in review_flags))
     report = {
         "input": str(path),
         "counts": dict(counts),
+        "schema_counts": dict(schema_counts),
         "input_length": {
             "min": min(lengths) if lengths else 0,
             "max": max(lengths) if lengths else 0,
@@ -170,6 +292,15 @@ def validate(path: Path, *, source_root: Path | None = None, min_source_overlap:
         "incomplete_chunk_groups": incomplete_groups[:100],
         "errors": errors[:100],
         "source_fidelity_reviews": fidelity_reviews[:100],
+        "semantic_validation": {
+            "performed": False,
+            "lexical_evidence_check": True,
+            "min_output_support": min_output_support,
+            "interpretation": (
+                "Output/source token overlap routes weakly supported units to review; "
+                "it does not establish semantic entailment or factual correctness."
+            ),
+        },
         "status": "review" if needs_review else "ok",
     }
     return report
@@ -181,6 +312,7 @@ def main() -> None:
         Path(args.input),
         source_root=Path(args.source_root) if args.source_root else None,
         min_source_overlap=args.min_source_overlap,
+        min_output_support=args.min_output_support,
     )
     output = Path(args.report)
     output.parent.mkdir(parents=True, exist_ok=True)

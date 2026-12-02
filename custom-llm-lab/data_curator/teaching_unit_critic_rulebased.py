@@ -10,7 +10,7 @@ import duckdb
 import re
 import json
 from uuid import uuid4
-from datetime import datetime, UTC
+from datetime import datetime, timezone
 
 DB_PATH = "data_curator.db"
 BATCH_SIZE = 200
@@ -174,7 +174,7 @@ def main():
             e,
             r,
             notes,
-            datetime.now(UTC),
+            datetime.now(timezone.utc),
         ))
 
     con.executemany(

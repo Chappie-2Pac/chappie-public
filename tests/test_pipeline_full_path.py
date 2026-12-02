@@ -4,6 +4,8 @@ import hashlib
 import json
 from pathlib import Path
 
+import pytest
+
 from workflows.data_curation_pipeline import DataCurationPipeline, PipelineSpec
 
 
@@ -18,6 +20,7 @@ def _pipeline(tmp_path: Path, *, curator_root: Path | None = None) -> DataCurati
             run_id="regression",
             locks_enabled=False,
             steps=[],
+            external_teach_extractor=True,
         )
     )
 
@@ -71,6 +74,9 @@ def test_full_export_materializes_canonical_training_ready_units(tmp_path: Path)
     export_script = curator_root / "export_training_ready_units.py"
     export_script.write_text("# exercised through the pipeline stub\n", encoding="utf-8")
     pipeline = _pipeline(tmp_path, curator_root=curator_root)
+    (pipeline.workspace / "data_curator.db").parent.mkdir(parents=True, exist_ok=True)
+    (pipeline.workspace / "data_curator.db").write_bytes(b"fixture")
+    pipeline._write_ingest_marker(pipeline._ingest_marker_path(), 1)
     accepted = {"id": "accepted-1", "text": "accepted"}
 
     def fake_run_script(script: Path, *, extra_args=None, **_kwargs) -> None:
@@ -96,6 +102,108 @@ def test_full_export_materializes_canonical_training_ready_units(tmp_path: Path)
     assert pipeline.outputs["training_ready_units"] == str(canonical)
     assert pipeline.outputs["training_ready_units_accepted"] == str(accepted_path)
     assert pipeline.stats["export_ready"]["records"] == 1
+
+
+def test_full_export_blocks_empty_accepted_dataset(tmp_path: Path) -> None:
+    curator_root = tmp_path / "curator"
+    curator_root.mkdir()
+    export_script = curator_root / "export_training_ready_units.py"
+    export_script.write_text("# export fixture\n", encoding="utf-8")
+    pipeline = _pipeline(tmp_path, curator_root=curator_root)
+    (pipeline.workspace / "data_curator.db").parent.mkdir(parents=True, exist_ok=True)
+    (pipeline.workspace / "data_curator.db").write_bytes(b"fixture")
+    pipeline._write_ingest_marker(pipeline._ingest_marker_path(), 1)
+
+    def fake_run_script(script: Path, *, extra_args=None, **_kwargs) -> None:
+        prefix = Path(extra_args[extra_args.index("--output-prefix") + 1])
+        prefix.parent.mkdir(parents=True, exist_ok=True)
+        prefix.with_name(f"{prefix.name}.accepted.jsonl").write_text("", encoding="utf-8")
+        prefix.with_name(f"{prefix.name}.review.jsonl").write_text(
+            json.dumps({"id": "review-1"}) + "\n", encoding="utf-8"
+        )
+        prefix.with_name(f"{prefix.name}.rejected.jsonl").write_text("", encoding="utf-8")
+
+    pipeline._run_script = fake_run_script  # type: ignore[method-assign]
+
+    with pytest.raises(RuntimeError, match="no accepted teaching units"):
+        pipeline.step_export_ready()
+
+    assert pipeline.stats["export_ready"]["blocked_empty_accepted"] is True
+
+
+def test_full_export_reports_missing_ingest_prerequisites(tmp_path: Path) -> None:
+    curator_root = tmp_path / "curator"
+    curator_root.mkdir()
+    (curator_root / "export_training_ready_units.py").write_text(
+        "# export fixture\n", encoding="utf-8"
+    )
+    pipeline = _pipeline(tmp_path, curator_root=curator_root)
+
+    with pytest.raises(RuntimeError, match="requires the curator database"):
+        pipeline.step_export_ready()
+
+
+def test_extract_step_fails_on_unrecovered_diagnostics(tmp_path: Path) -> None:
+    pipeline = _pipeline(tmp_path)
+    extract_script = pipeline.spec.curator_root / "extract_content.py"
+    extract_script.write_text("# extraction fixture\n", encoding="utf-8")
+    pipeline.workspace.mkdir(parents=True, exist_ok=True)
+    candidates = pipeline.workspace / "train_candidates.jsonl"
+    candidates.write_text(
+        json.dumps({"path": str(tmp_path / "broken.pdf"), "name": "broken.pdf"}) + "\n",
+        encoding="utf-8",
+    )
+    report = pipeline.workspace / "extract_errors.jsonl"
+
+    def fake_run_script(_script: Path, *, extra_args=None, **_kwargs) -> None:
+        assert extra_args is not None
+        report.write_text(
+            json.dumps(
+                {
+                    "path": str(tmp_path / "broken.pdf"),
+                    "stage": "ocrmypdf",
+                    "error": "ocrmypdf_not_available",
+                    "recovered": False,
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+    pipeline._run_script = fake_run_script  # type: ignore[method-assign]
+
+    with pytest.raises(RuntimeError, match="Content extraction failed"):
+        pipeline.step_extract()
+
+    assert pipeline.stats["extract"]["failures"] == 1
+    assert pipeline.stats["extract"]["errors"] == 1
+
+
+def test_extract_stats_separate_recovered_fallbacks(tmp_path: Path) -> None:
+    pipeline = _pipeline(tmp_path)
+    pipeline.workspace.mkdir(parents=True, exist_ok=True)
+    report = pipeline.workspace / "extract_errors.jsonl"
+    report.write_text(
+        "\n".join(
+            [
+                json.dumps({"error": "suspicious_text", "recovered": True}),
+                json.dumps({"error": "pdftotext_empty", "recovered": True}),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    pipeline.outputs["extract_errors"] = str(report)
+
+    pipeline._update_extract_stats()
+
+    assert pipeline.stats["extract"] == {
+        "diagnostics": 2,
+        "recoveries": 2,
+        "failures": 0,
+        "errors": 0,
+        "error_report": str(report),
+    }
 
 
 def test_full_teaching_consumes_deduplicated_chunk_output(tmp_path: Path) -> None:
@@ -180,3 +288,51 @@ def test_full_teach_consumes_deduplicated_chunk_output(tmp_path: Path) -> None:
         )
     ]
     assert pipeline.outputs["teaching_input"] == str(dedup_path)
+
+
+def test_full_pipeline_uses_deterministic_teach_by_default(tmp_path: Path) -> None:
+    curator_root = tmp_path / "curator"
+    curator_root.mkdir()
+    (curator_root / "teaching_unit_extractor.py").write_text(
+        "# historical Ollama extractor\n", encoding="utf-8"
+    )
+    source = tmp_path / "lesson.md"
+    source.write_text("A sufficiently long deterministic lesson. " * 20, encoding="utf-8")
+    pipeline = DataCurationPipeline(
+        PipelineSpec(
+            task="deterministic-full-teach",
+            workspace_root=tmp_path / "runs",
+            curator_root=curator_root,
+            run_id="deterministic",
+            locks_enabled=False,
+        )
+    )
+    pipeline.workspace.mkdir(parents=True, exist_ok=True)
+    (pipeline.workspace / "scan_index.jsonl").write_text(
+        json.dumps({"path": str(source)}) + "\n", encoding="utf-8"
+    )
+    calls: list[Path] = []
+
+    def fake_run_script(script: Path, *, extra_args=None, **_kwargs) -> None:
+        calls.append(script)
+        output = Path(extra_args[extra_args.index("--output") + 1])
+        output.write_text(
+            json.dumps(
+                {
+                    "instruction": "Extract facts from the source.",
+                    "input": "A sufficiently long deterministic lesson.",
+                    "output": "- A sufficiently long deterministic lesson.",
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+    pipeline._run_script = fake_run_script  # type: ignore[method-assign]
+    pipeline._split_teaching_units = lambda *_args, **_kwargs: None  # type: ignore[method-assign]
+
+    pipeline.step_teach()
+
+    assert calls
+    assert calls[0].name == "build_teaching_units.py"
+    assert pipeline.stats["teach_backend"] == "deterministic_builder"

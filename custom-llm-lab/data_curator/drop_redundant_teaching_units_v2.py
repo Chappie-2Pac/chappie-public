@@ -11,7 +11,7 @@ import json
 import re
 from itertools import combinations
 from uuid import uuid4
-from datetime import datetime, UTC
+from datetime import datetime, timezone
 
 DB_PATH = "data_curator.db"
 
@@ -121,7 +121,7 @@ def main():
                     0.4,
                     0.95,
                     f"rule:redundant_topic={topic} keep={keep['unit_id']}",
-                    datetime.now(UTC),
+                    datetime.now(timezone.utc),
                 ),
             )
 

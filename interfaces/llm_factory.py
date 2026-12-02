@@ -13,6 +13,7 @@ def build_llm(config: ChappieConfig) -> LLMInterface:
             device=config.llm.device,
             torch_dtype=config.llm.torch_dtype,
             quantization=config.llm.quantization,
+            allow_download=config.llm.allow_download,
             max_gpu_memory_gb=config.llm.max_gpu_memory_gb,
             max_new_tokens=config.llm.max_new_tokens,
             temperature=config.llm.temperature,

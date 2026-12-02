@@ -63,6 +63,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="",
         help="Extra args for pip install (quoted)",
     )
+    parser.add_argument(
+        "--pip-extra",
+        action="append",
+        choices=["llm", "llama", "speech", "training", "dev"],
+        help="Install an additional project extra after requirements (repeatable)",
+    )
     return parser.parse_args(normalized_argv)
 
 
@@ -249,6 +255,15 @@ def main() -> int:
         + pip_args,
         cwd=ROOT,
     )
+    if rc != 0:
+        return rc
+
+    extras = ",".join(dict.fromkeys(args.pip_extra or []))
+    if extras:
+        rc = _run(
+            [str(venv_python), "-m", "pip", "install", f"{ROOT}[{extras}]"],
+            cwd=ROOT,
+        )
     return rc
 
 

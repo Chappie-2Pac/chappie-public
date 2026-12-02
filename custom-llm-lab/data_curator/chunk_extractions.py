@@ -13,7 +13,7 @@ import json
 import hashlib
 import uuid
 from pathlib import Path
-from datetime import datetime, UTC
+from datetime import datetime, timezone
 
 try:
     from semantic_chunker import semantic_chunks
@@ -99,7 +99,7 @@ def main():
                             "chunk_total": len(chunks),
                             "repair_status": "unchanged",
                     }),
-                    datetime.now(UTC),
+                    datetime.now(timezone.utc),
                 ]
             )
             inserted += 1

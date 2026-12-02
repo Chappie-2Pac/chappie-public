@@ -1,6 +1,7 @@
 import hashlib
 import json
 import sys
+from uuid import NAMESPACE_URL, uuid5
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
@@ -16,6 +17,7 @@ def test_export_routes_only_traceable_records_to_accepted():
     accepted, accepted_flags = route_record(
         {
             "text": "A useful source fact.",
+            "decision": "keep",
             "source_path": "lesson.txt",
             "source_file": "lesson.txt",
             "source_sha256": "a" * 64,
@@ -70,6 +72,34 @@ def test_export_marks_cross_language_sources_without_unsubstantiated_flag(tmp_pa
     assert "review_source_overlap" not in flags
 
 
+def test_export_routes_unreviewed_and_course_meta_units_out_of_accepted():
+    status, flags = route_record(
+        {
+            "text": "Thank you for enrolling in this course.",
+            "source_path": "lesson.txt",
+            "source_file": "lesson.txt",
+            "source_sha256": "a" * 64,
+            "extraction_method": "text_local",
+        }
+    )
+    assert status == "review"
+    assert "review_missing_decision" in flags
+    assert "review_course_meta" in flags
+
+    status, flags = route_record(
+        {
+            "text": "A source fact.",
+            "decision": "drop",
+            "source_path": "lesson.txt",
+            "source_file": "lesson.txt",
+            "source_sha256": "a" * 64,
+            "extraction_method": "text_local",
+        }
+    )
+    assert status == "rejected"
+    assert flags == ["rejected_review_decision"]
+
+
 def test_export_classifies_noisy_transcripts_separately(tmp_path):
     source = tmp_path / "transcript.txt"
     source.write_text(
@@ -105,12 +135,15 @@ def test_teaching_unit_extractor_carries_extraction_provenance(tmp_path):
         str(source),
     )
 
-    assert provenance == {
-        "source_file": source.name,
-        "source_path": str(source),
-        "source_sha256": source_hash,
-        "extraction_method": "speech_transcription",
-    }
+    assert provenance["source_file"] == source.name
+    assert provenance["source_path"] == str(source)
+    assert provenance["source_sha256"] == source_hash
+    assert provenance["extraction_method"] == "speech_transcription"
+    assert provenance["unit_id"].startswith("unit_")
+    assert provenance["source_id"].startswith("src_")
+    assert provenance["provenance_version"] == 1
+    assert provenance["citation"].startswith(source.name)
+    assert provenance["source_locator"]["kind"] == "source_chunk"
 
 
 def test_teaching_resume_key_distinguishes_legacy_chunks_without_indices():
@@ -164,7 +197,17 @@ def test_teaching_unit_extractor_main_writes_provenance(tmp_path, monkeypatch):
     monkeypatch.setattr(
         teaching_unit_extractor,
         "call_ollama",
-        lambda _prompt: json.dumps([{"type": "Concept", "core_idea": "Preserve provenance."}]),
+        lambda _prompt: json.dumps(
+            [
+                {
+                    "type": "Concept",
+                    "topic": "Provenance",
+                    "core_idea": "Preserve provenance.",
+                    "why_it_matters": "Traceability supports review.",
+                    "key_points": ["Keep the source hash."],
+                }
+            ]
+        ),
     )
     monkeypatch.setattr(teaching_unit_extractor.time, "sleep", lambda _seconds: None)
 
@@ -194,7 +237,17 @@ def test_teaching_unit_extractor_derives_provenance_from_chunk_directory(tmp_pat
     monkeypatch.setattr(
         teaching_unit_extractor,
         "call_ollama",
-        lambda _prompt: json.dumps([{"type": "Concept", "core_idea": "Derive provenance."}]),
+        lambda _prompt: json.dumps(
+            [
+                {
+                    "type": "Concept",
+                    "topic": "Provenance",
+                    "core_idea": "Derive provenance.",
+                    "why_it_matters": "Traceability supports review.",
+                    "key_points": ["Derive a stable source hash."],
+                }
+            ]
+        ),
     )
     monkeypatch.setattr(teaching_unit_extractor.time, "sleep", lambda _seconds: None)
 
@@ -235,6 +288,10 @@ def test_full_export_recomputes_missing_source_hash(tmp_path, monkeypatch):
         "INSERT INTO teaching_units VALUES (?, ?, ?, ?, ?)",
         ["unit-1", None, "curated", "Pipeline", json.dumps(content)],
     )
+    con.execute(
+        "INSERT INTO teaching_unit_reviews VALUES (?, ?, ?, ?, ?)",
+        ["unit-1", "keep", 0.9, 0.9, "reviewed"],
+    )
     con.close()
 
     prefix = tmp_path / "training_ready_units"
@@ -272,6 +329,7 @@ def test_ingest_preserves_provenance_in_db_content(tmp_path, monkeypatch):
     input_path.write_text(
         json.dumps(
             {
+                "unit_id": "unit_stable-ingest",
                 "topic": "Ingestion",
                 "core_idea": "Provenance survives database ingest.",
                 "source_file": source.name,
@@ -295,9 +353,11 @@ def test_ingest_preserves_provenance_in_db_content(tmp_path, monkeypatch):
     ingest_units.ingest()
 
     con = duckdb.connect(str(db_path), read_only=True)
-    stored = con.execute("SELECT content FROM teaching_units").fetchone()[0]
+    stored_id, stored = con.execute("SELECT unit_id, content FROM teaching_units").fetchone()
     con.close()
     content = json.loads(stored)
     assert content["source_sha256"] == source_hash
     assert content["extraction_method"] == "speech_transcription"
     assert content["raw"]["source_sha256"] == source_hash
+    assert content["unit_id"] == "unit_stable-ingest"
+    assert stored_id == str(uuid5(NAMESPACE_URL, "https://chappie.local/unit/unit_stable-ingest"))

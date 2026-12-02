@@ -400,7 +400,10 @@ Optional kann man vorab Teaching-Units bauen:
 ```
 python scripts/build_teaching_units.py --source assistants/chappie_trainer --output storage/teaching_units.jsonl
 ```
-Die Default-Pipeline nutzt das `accuracy-max,train-unsloth,train-curriculum`-Preset aus `storage/settings.json`, was Quality, Curriculum und Unsloth-Training gleichzeitig aktiviert.
+Eine frische Installation startet mit den sicheren lokalen Lite-Defaults.
+Eine vorhandene `storage/settings.json` kann bewusst ein anderes Preset wie
+`accuracy-max,train-unsloth,train-curriculum` aktivieren; solche gespeicherten
+Benutzereinstellungen werden nicht überschrieben.
 Training-Argumente gibst du mit `--pipeline-train-arg` ein (wiederholbar). Chappie fasst Paare wie `--pipeline-train-arg --seed=42` intern zu `--pipeline-train-arg=--seed=42` zusammen, damit `argparse` nicht über das `--` stolpert. `--pipeline-train-allow-download` gibt dem Training die Erlaubnis, Modelle zu laden.
 
 Pipeline schreibt pro Quelle eigene Teaching-Units-Dateien nach `storage/pipelines/<run_id>/teaching_units_by_source/`
@@ -596,7 +599,11 @@ Jeder Run schreibt `pipeline_summary.json` im Workspace (auch bei Fehlern).
 Zusatz: `pipeline_status.json` zeigt den aktuellen Schritt/Status waehrend des Laufs.
 Optional auf STDOUT:
 ```
-python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-print-summary ...
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
+  --pipeline-task "Example Summary" \
+  --pipeline-source storage/example_run/input \
+  --pipeline-allow "*.md" \
+  --pipeline-lite --pipeline-print-summary
 ```
 Cleanup nach Inbox-Run (explizit bestaetigen):
 ```
@@ -631,6 +638,15 @@ Quality-Gate:
 ```
 python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-quality
 ```
+Der Teaching-Unit-Quality-Gate exportiert standardmaessig niemals den
+ungefilterten Datensatz, wenn er alle Einheiten verwirft. Fuer einen bewusst
+unsicheren Diagnose-Lauf kann dieses Verhalten explizit aktiviert werden:
+```
+python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
+  --pipeline-teach-quality --pipeline-teach-quality-allow-fallback
+```
+Der Lauf markiert den Fallback in `pipeline_summary.json`; fuer eine
+1.0-Abnahme darf dieser Schalter nicht verwendet werden.
 Quality-Gate mit Datensatz-Keywords:
 ```
 python scripts/add_dataset_keywords.py --input storage/pipelines/<id>/training_ready_units.jsonl --in-place
@@ -700,6 +716,10 @@ Default-Dateien:
 - `storage/config.json` (LLM-Defaults)
 - `storage/config.llm.provider` (Provider: none/transformers/llama_cpp)
 Env-Overrides: `CHAPPIE__LLM__MODEL_PATH=/pfad/model.gguf`
+Transformers-Modelle werden standardmaessig nur lokal geladen; Downloads
+bleiben deaktiviert (`llm.allow_download=false`). Nutze fuer einen bewussten
+Download den expliziten LLM-Download-Pfad und verweise danach auf das lokale
+Modell.
 Optional: `storage/settings.json` -> `pipeline_workspace_root` fuer externen Pipeline-Output.
 Auto-Load von persistiertem Memory (optional):
 `CHAPPIE__MEMORY_POLICY__LOAD_PERSISTED_ON_START=true`
@@ -711,6 +731,7 @@ Auto-Load von persistiertem Memory (optional):
 
 ## Abhaengigkeiten (optional)
 - LLM: `pip install .[llm]` (inkl. bitsandbytes fuer 4bit)
+- llama.cpp (optional, lokaler GGUF-Adapter): `python scripts/install_llama_cpp.py --variant cpu` und danach `pip install -e ".[llama]"`
 - Speech: `pip install .[speech]`
 - Workflows/YAML: `pip install PyYAML`
 - Pipeline: externe Dependencies aus `data_curator` (pdfminer, bs4, docx, pptx, duckdb)
@@ -720,6 +741,11 @@ Auto-Load von persistiertem Memory (optional):
 - Vosk-Modelle sind sprachspezifisch (z.B. de/en getrennt).
 - Tesseract benoetigt Sprachpakete (z.B. `deu`, `eng`).
 - YAML-Config optional (benoetigt PyYAML).
+
+Ollama ist fuer Chappie 1.0 keine Voraussetzung und wird im Standardpfad
+nicht aufgerufen. Der historische Ollama-Extractor ist nur ein ausdruecklich
+angeforderter Vergleichslauf (`--pipeline-external-teach-extractor`) und
+bleibt wegen der externen Server-/Modellabhaengigkeit optional.
 
 ## Fehlerbehebung
 Diagnose:

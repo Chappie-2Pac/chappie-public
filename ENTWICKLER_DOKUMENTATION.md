@@ -29,6 +29,15 @@ Optional:
 pip install -e .[llm,speech]
 ```
 
+Llama.cpp ist ein separates, optionales lokales Backend:
+```
+python scripts/install_llama_cpp.py --variant cpu
+pip install -e ".[llama]"
+```
+Der Installer legt die versionierte CLI in `.venv/bin` ab und verifiziert den
+Download. CUDA bleibt eine explizite Plattformentscheidung; es gibt keinen
+stillen CPU-Fallback.
+
 ## Config Loader
 - JSON/YAML via `--config`
 - Env-Overrides mit `CHAPPIE__` und `__` als Trenner
@@ -151,7 +160,12 @@ Standard ist Lite-Mode ohne externes Repo. Fuer den vollen Ablauf:
 `python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-full`.
 Optional laeuft die Pipeline gegen:
 `./custom-llm-lab/data_curator` (falls vorhanden). Alternativ via `--pipeline-curator-root`.
-Voraussetzung fuer den externen Curator: `duckdb` im venv.
+Voraussetzung fuer den externen Curator: `duckdb` im venv. Die Teaching-Unit-
+Erzeugung bleibt auch im Full-Mode standardmaessig deterministisch und nutzt
+keinen versteckten Ollama-Aufruf. Ollama ist keine 1.0-Voraussetzung. Der
+historische Ollama-Extractor kann fuer einen expliziten Vergleichslauf mit
+`--pipeline-external-teach-extractor` aktiviert werden; dafuer muss das
+konfigurierte Ollama-Modell vorhanden sein.
 Python 3.11 empfohlen (falls `datetime.UTC` verwendet wird).
 Sie erzeugt Outputs in `storage/pipelines/<run_id>/` und speichert
 Artefakte in `storage/artifacts/`.
@@ -160,6 +174,11 @@ Run-Defaults (Workflow/Pipeline): `storage/settings.json` -> `workflow_defaults`
 Interaktive Runs zeigen Settings vor Start (`--no-run-settings` zum Ueberspringen).
 Pipeline-Quelle kann als Default gesetzt werden (`pipeline_defaults.pipeline_source`).
 Teach-Quality Defaults: `pipeline_defaults.teach_quality` und `pipeline_defaults.teach_quality_preset`.
+Der interne Teach-Quality-Gate ist fail-closed: bei null akzeptierten Units
+bricht `export_ready` ab, damit keine ungefilterten Einheiten als Trainingsdaten
+ausgegeben werden. Der ausschliesslich diagnostische Override
+`--pipeline-teach-quality-allow-fallback` muss bewusst gesetzt sein und wird
+in den Laufstatistiken als `fallback_used` festgehalten.
 Download-Cap:
 - `pipeline_defaults.download_max_bytes` (0 = unlimited) wirkt auf HTTP-Downloads und Magnet-Backends.
 

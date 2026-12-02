@@ -5,6 +5,7 @@ from pathlib import Path
 
 
 def test_wrapper_skips_review_and_preserves_provenance(tmp_path):
+    repo_root = Path(__file__).resolve().parents[3]
     source = tmp_path / "input.jsonl"
     output = tmp_path / "output.jsonl"
     rows = [
@@ -29,7 +30,7 @@ def test_wrapper_skips_review_and_preserves_provenance(tmp_path):
     subprocess.run(
         [
             sys.executable,
-            "custom-llm-lab/data_curator/wrap_for_mistral_instruct.py",
+            str(repo_root / "custom-llm-lab/data_curator/wrap_for_mistral_instruct.py"),
             "--input",
             str(source),
             "--output",
