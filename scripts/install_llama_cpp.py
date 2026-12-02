@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import os
 import platform
+import posixpath
 import shutil
 import subprocess
 import sys
@@ -90,16 +91,83 @@ def _verify(path: Path, expected: str) -> None:
         raise RuntimeError(f"SHA256 mismatch for {path.name}: got {digest}, expected {expected}")
 
 
+def _archive_name(value: str, *, label: str) -> str:
+    """Normalize a tar member name without allowing traversal."""
+
+    raw = str(value or "")
+    if not raw or "\x00" in raw or raw.startswith("/"):
+        raise RuntimeError(f"Unsafe archive {label}: {value!r}")
+    normalized = posixpath.normpath(raw)
+    if normalized in {"", ".", ".."} or normalized.startswith("../"):
+        raise RuntimeError(f"Unsafe archive {label}: {value!r}")
+    return normalized
+
+
+def _archive_link_target(member_name: str, linkname: str, *, hardlink: bool) -> str:
+    """Return a normalized in-archive target for a symlink or hardlink."""
+
+    if not linkname or "\x00" in linkname or linkname.startswith("/"):
+        raise RuntimeError(f"Unsafe archive link: {member_name} -> {linkname!r}")
+    if hardlink:
+        return _archive_name(linkname, label=f"hardlink target for {member_name}")
+    return _archive_name(
+        posixpath.join(posixpath.dirname(member_name), linkname),
+        label=f"link target for {member_name}",
+    )
+
+
+def _resolve_archive_path(
+    path: str,
+    members: dict[str, tarfile.TarInfo],
+    seen: tuple[str, ...] = (),
+) -> str:
+    """Resolve archive symlink components while keeping the result in-root."""
+
+    normalized = _archive_name(path, label="path")
+    parts = normalized.split("/")
+    for index in range(1, len(parts) + 1):
+        prefix = "/".join(parts[:index])
+        member = members.get(prefix)
+        if member is None or not member.issym():
+            continue
+        if prefix in seen:
+            chain = " -> ".join((*seen, prefix))
+            raise RuntimeError(f"Cyclic archive link: {chain}")
+        target = _archive_link_target(prefix, member.linkname, hardlink=False)
+        suffix = "/".join(parts[index:])
+        combined = target if not suffix else posixpath.join(target, suffix)
+        return _resolve_archive_path(combined, members, (*seen, prefix))
+    return normalized
+
+
 def _safe_extract(archive: Path, destination: Path) -> None:
     with tarfile.open(archive, "r:gz") as handle:
         root = destination.resolve()
-        for member in handle.getmembers():
-            if member.issym() or member.islnk():
-                raise RuntimeError(f"Archive links are not allowed: {member.name}")
-            target = (destination / member.name).resolve()
+        members = handle.getmembers()
+        normalized_members: dict[str, tarfile.TarInfo] = {}
+        for member in members:
+            name = _archive_name(member.name, label="member")
+            if name in normalized_members:
+                raise RuntimeError(f"Duplicate archive member: {member.name}")
+            if not (member.isdir() or member.isfile() or member.issym() or member.islnk()):
+                raise RuntimeError(f"Unsupported archive member type: {member.name}")
+            member.name = name
+            normalized_members[name] = member
+
+        for member in members:
+            resolved = _resolve_archive_path(member.name, normalized_members)
+            target = (destination / resolved).resolve()
             if target != root and root not in target.parents:
                 raise RuntimeError(f"Unsafe archive member: {member.name}")
-        handle.extractall(destination)
+            if member.issym():
+                _archive_link_target(member.name, member.linkname, hardlink=False)
+            elif member.islnk():
+                link_target = _archive_link_target(member.name, member.linkname, hardlink=True)
+                resolved_link = _resolve_archive_path(link_target, normalized_members)
+                link_path = (destination / resolved_link).resolve()
+                if link_path != root and root not in link_path.parents:
+                    raise RuntimeError(f"Unsafe archive hardlink: {member.name}")
+        handle.extractall(destination, members=members)
 
 
 def _install_bundle(archive: Path, *, output_dir: Path, release: str, variant: str, force: bool) -> Path:

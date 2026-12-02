@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import tarfile
 
 import pytest
@@ -31,7 +32,7 @@ def test_llama_installer_dry_run_is_non_mutating(tmp_path, capsys):
     assert "sha256=" in capsys.readouterr().out
 
 
-def test_llama_installer_rejects_archive_links(tmp_path):
+def test_llama_installer_rejects_external_archive_links(tmp_path):
     archive = tmp_path / "malicious.tar.gz"
     with tarfile.open(archive, "w:gz") as handle:
         info = tarfile.TarInfo("bundle/llama-cli")
@@ -39,5 +40,27 @@ def test_llama_installer_rejects_archive_links(tmp_path):
         info.linkname = "/etc/passwd"
         handle.addfile(info)
 
-    with pytest.raises(RuntimeError, match="links are not allowed"):
+    with pytest.raises(RuntimeError, match="Unsafe archive link"):
         install_llama_cpp._safe_extract(archive, tmp_path / "out")
+
+
+def test_llama_installer_accepts_internal_relative_symlink_chain(tmp_path):
+    archive = tmp_path / "valid.tar.gz"
+    with tarfile.open(archive, "w:gz") as handle:
+        payload = b"library"
+        info = tarfile.TarInfo("bundle/libdemo.so.1.0.0")
+        info.size = len(payload)
+        handle.addfile(info, io.BytesIO(payload))
+        link = tarfile.TarInfo("bundle/libdemo.so.1")
+        link.type = tarfile.SYMTYPE
+        link.linkname = "libdemo.so.1.0.0"
+        handle.addfile(link)
+        link = tarfile.TarInfo("bundle/libdemo.so")
+        link.type = tarfile.SYMTYPE
+        link.linkname = "libdemo.so.1"
+        handle.addfile(link)
+
+    output = tmp_path / "out"
+    install_llama_cpp._safe_extract(archive, output)
+    assert (output / "bundle/libdemo.so").is_symlink()
+    assert (output / "bundle/libdemo.so").resolve().read_text() == "library"
