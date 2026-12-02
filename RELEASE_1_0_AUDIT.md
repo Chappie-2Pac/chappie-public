@@ -74,8 +74,9 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - [x] README, Benutzer-, Entwickler- und Help-Dokumentation beschreiben den
       tatsaechlichen Standardpfad.
 - [x] Installer-/Backend-Voraussetzungen und optionale Grenzen sind explizit.
-- [ ] Release-Metadaten, Versionsnummer, Changelog und Audit-Bundle stimmen
-      nach dem finalen Commit und Public-Staging ueberein.
+- [x] Release-Metadaten, Versionsnummer, Changelog und Audit-Bundle stimmen
+      im finalen Public-Staging ueberein; der Export schreibt den exakten
+      Quellcommit und SHA-256-Dateiinventar in die Manifestdateien.
 - [x] Git-Status enthaelt ausser den bekannten Nutzer-Aenderungen in
       `LEARN_BOOK.md` und `LEARN_NOTICES.md` keine unbeabsichtigten Runtime-
       Artefakte.
@@ -86,8 +87,8 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Die QA-Härtungen sind in den lokalen QA-Commits enthalten; der Public-
   Exporter liest genau den Git-Tree und schreibt den exakten Commit in sein
   Manifest.
-- Root-Suite: `pytest` zuletzt `358 passed, 1 skipped`; `testsuite.py` zuletzt
-  `296 passed`; die explizite Curator-Suite zuletzt `62 passed, 1 skipped`.
+- Root-Suite: `pytest` zuletzt `362 passed, 1 skipped`; `testsuite.py` zuletzt
+  `300 passed`; die explizite Curator-Suite zuletzt `62 passed, 1 skipped`.
   Der modellabhängige Skip ist dokumentiert.
 - Ein PDF-End-to-End-Lauf meldete `diagnostics=4`, `recoveries=4`,
   `failures=0`; echte unreparierte Extraktionsfehler führen jetzt zu Exit 1.
@@ -101,6 +102,11 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Der aktuelle Arbeitsbaum enthaelt die bestehenden Nutzer-Aenderungen in
   `LEARN_BOOK.md` und `LEARN_NOTICES.md`; sie gehoeren nicht in automatische
   Release-Commits.
+- Das Public-Staging enthält 569 Quelldateien und 26 bewusst ausgeschlossene
+  interne/private Pfade. Im exportierten Baum bestanden `pytest` mit `361
+  passed, 2 skipped`, `testsuite.py` mit `299 passed, 1 skipped`, die Curator-
+  Suite mit `62 passed, 1 skipped`, Python-Kompilierung, beide Rust-Offline-
+  Builds, ein sauberes Wheel und `gitleaks dir` ohne Treffer.
 
 ## Entscheidungsregel
 

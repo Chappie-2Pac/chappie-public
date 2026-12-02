@@ -80,8 +80,8 @@ dem normalen Geheimnisscan.
 
 ## Abnahmeprotokoll (laufender QA-Stand)
 
-- Root-Suite: `pytest` zuletzt `358 passed, 1 skipped`; `testsuite.py` zuletzt
-  `296 passed`; die explizite Curator-Suite zuletzt `62 passed, 1 skipped`.
+- Root-Suite: `pytest` zuletzt `362 passed, 1 skipped`; `testsuite.py` zuletzt
+  `300 passed`; die explizite Curator-Suite zuletzt `62 passed, 1 skipped`.
   Der Skip ist der modellabhängige historische
   Generations-Smoke-Test; der Adapter importiert jetzt sicher und ist lokal
   konfigurierbar.
@@ -104,8 +104,11 @@ dem normalen Geheimnisscan.
 - Ein Teil-/Resume-Lauf übersprang vorhandene Marker korrekt; fehlende
   Full-Curator-Voraussetzungen und ein leerer akzeptierter Export brechen mit
   verständlicher, fail-closed Meldung ab.
-- Das finale Public-Release-Staging wird aus dem finalen lokalen Commit gebaut;
-  GitHub-Push/Tag/Release bleibt ausdrücklich benutzerfreigabepflichtig.
+- Das finale Public-Staging enthält 569 Quelldateien und 26 bewusst
+  ausgeschlossene interne/private Pfade. Der exportierte Baum bestand die
+  Offline-Suites, Python-Kompilierung, beide Rust-Builds, den Wheel-Bau und
+  `gitleaks dir`; GitHub-Push/Tag/Release bleibt ausdrücklich
+  benutzerfreigabepflichtig.
 
 ## Rust-Engine-Abnahme
 
