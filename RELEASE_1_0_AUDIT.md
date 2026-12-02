@@ -38,7 +38,7 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - [x] Systemdependency-Dry-Run und bereits installierte Abhaengigkeiten.
 - [x] Diagnostics ohne falsche positive/negative Backendmeldung.
 - [x] Rust `chunk` und `dedup`: Build, Format, Unit-Smoke und reale Pipeline.
-- [x] Deterministische Pipeline: scan bis train-stub, ein fail-closed
+- [x] Deterministische Pipeline: scan bis train, ein fail-closed
       Fehlerpfad und Resume mit wiederverwendeten Step-Markern sind getestet.
 - [x] Lokales Qwen-2.5-3B-Training mit explizitem Real-Training (1 Epoche,
       3 Schritte, lokales Modell, GPU, Adapter- und Report-Erzeugung).
