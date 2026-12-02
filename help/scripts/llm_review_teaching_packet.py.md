@@ -21,6 +21,9 @@ as truncated are otherwise left pending. The command writes an atomic
 checkpoint after every unit and can be resumed with the same reviewer,
 model, profile, and packet. Invalid JSON, unknown rubric dimensions, missing
 evidence, model errors, and uncertain responses remain pending.
+Prompts above the conservative tokenizer limit (`--max-input-tokens`, default
+8192) are recorded as pending before generation; this prevents long noisy
+records from turning a diagnostic run into an avoidable GPU-OOM.
 
 Profiles:
 

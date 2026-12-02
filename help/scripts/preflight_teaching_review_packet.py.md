@@ -14,8 +14,14 @@ Beispiel:
 ```bash
 python scripts/preflight_teaching_review_packet.py \
   --input <gold_packet.json> \
+  --records <quality_filtered.jsonl> \
   --report <gold_packet.preflight.json>
 ```
+
+`--records` lädt die vollständige, bytegleich zum Packet-Builder verwendete
+JSONL-Evidenz und prüft die `input_sha256`-Bindung. Ohne `--records` ist die
+Vorprüfung weiterhin zulässig, bewertet dann aber nur die Packet-Auszüge und
+ist kein Vollständigkeitsnachweis.
 
 `--require-no-risks` ist ein optionaler Triage-Fehlerausgang. Auch dann bleibt
 `promotion` im Report immer `blocked`; ein Risiko ist ein Hinweis fuer die

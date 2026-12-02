@@ -106,9 +106,21 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - [x] Der interaktive Reviewer speichert nach jeder vollständig bewerteten Unit
       atomar und beendet sich bei EOF/`q` ohne Teilentscheidung; zwei getrennte
       Reviewer-Dateien bleiben Voraussetzung für das Gate.
+- [x] Der interaktive Gold-Review kann die vollständige, hashgebundene JSONL-
+      Evidenz laden (`--records`), prüft Packet-Präfixe, Quellenhashes und
+      fehlende IDs und bindet beide Reviewer-Dateien an denselben
+      `records_sha256`. Ohne diese Volltextspur bleibt eine gekürzte Anzeige
+      ausdrücklich ungeeignet als Vollständigkeitsbeweis.
+- [x] Der Reviewer kennzeichnet seine Dateien als
+      `reviewer_kind=human_independent`; der Agreement-Gate lädt bei
+      `--records` alle Packet-IDs, prüft jede Volltext-Evidenz und verwirft
+      einzelne Entscheidungen ohne `full_jsonl_record`-Bindung oder mit
+      gekürzter Evidenz.
 - [x] Eine deterministische, nicht-promotende Packet-Vorprüfung misst
       Quellenstützung, Quellen-/Ausgabedeckung, Kürzungen, Provenienzform,
-      Quality-Flags und Duplikatrisiken; ihr Ergebnis bleibt immer `blocked`.
+      Quality-Flags und Duplikatrisiken; sie kann dieselben Kennzahlen mit
+      `--records` gegen vollständige, hashgebundene Evidenz berechnen. Ihr
+      Ergebnis bleibt immer `blocked`.
 - [x] Eine lokale, checkpoint-fähige LLM-Triage hydratisiert vollständige
       JSONL-Evidenz, bindet Packet- und Quellen-Datei-Hashes, bleibt bei
       Unsicherheit pending und kennzeichnet ihre Ergebnisse als
@@ -137,8 +149,8 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Die QA-Härtungen sind in den lokalen QA-Commits enthalten; der Public-
   Exporter liest genau den Git-Tree und schreibt den exakten Commit in sein
   Manifest.
-- Aktueller QA-Lauf: Root-Suite `521 passed, 1 skipped`, `testsuite.py`
-  `453 passed` und Curator-Suite `68 passed`.
+- Aktueller QA-Lauf: Root-Suite `533 passed, 1 skipped`, `testsuite.py`
+  `465 passed` und Curator-Suite `68 passed`.
 - Ein PDF-End-to-End-Lauf meldete `diagnostics=4`, `recoveries=4`,
   `failures=0`; echte unreparierte Extraktionsfehler führen jetzt zu Exit 1.
 - Das Gold-Set `quality_fixtures/example_run_intro.*` läuft mit vollständiger
@@ -157,20 +169,21 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Die frühere Legacy-Ollama-Extractor-Option ist auch aus dem öffentlichen
   CLI-Argumentparser entfernt; der Standardpfad ist ausschließlich der
   deterministische Builder.
-- Der breite deterministische Builder-Lauf verwendet jetzt standardmaessig
+- Der aktuelle breite deterministische Builder-Lauf verwendet standardmaessig
   4.000-Zeichen-Quellenfenster und 6.000 Zeichen Ausgabebudget. Er erzeugte
-  5.085 provenance-vollstaendige Units aus 2.598 von 2.627 Inhaltsquellen.
-  Die 29 nicht-lehrhaltigen Kurzdateien sind mit Hash und Klassifikation im
-  Coverage-Fixture nachvollziehbar; die deterministische Inhaltsabdeckung ist
-  damit 1.0. Das
-  Quality-Gate pruefte bei allen 5.085 Builder-Units die Extractive-Fidelity,
-  akzeptierte 3.297 und routete 1.788 wegen verbleibender
-  Quellenabdeckungs-/Boundary-/Noise-/Duplikat-/Kursmetadaten-Signale zur
-  Review. 507 Units unterschritten die 75%-Quellenabdeckung, 4 enthielten
-  mindestens eine nicht quellgleiche Bulletzeile; 560
-  Near-Duplicate-Paare wurden erkannt, davon 159 als Unit-Review markiert.
-  Nur 7 Units blieben wegen echter Ausgabebegrenzung als `review_boundary`
-  markiert. Der Audit-Bericht markiert den Lauf deshalb weiterhin als `review`.
+  5.085 provenance-vollstaendige Units aus 2.598 von 2.627 Inhaltsquellen;
+  die 29 nicht-lehrhaltigen Kurzdateien sind mit Hash und Klassifikation im
+  Coverage-Fixture nachvollziehbar, die deterministische Inhaltsabdeckung ist
+  damit 1.0. Das Quality-Gate behielt alle 5.085 Units, akzeptierte 3.474 und
+  routete 1.611 zur Review. Die aktuellen Review-Signale sind 704
+  Encoding-, 617 Noise-, 223 Duplicate-, 147 Near-Duplicate-, 22
+  Kursmetadaten-, 18 Short- und 1 Extractive-Fidelity-Faehnchen; 554
+  Near-Duplicate-Paare wurden erkannt. Die Strukturvalidierung meldet keine
+  doppelten IDs und keine unvollstaendigen oder inkonsistenten Chunk-Gruppen,
+  aber 1 Unit mit NUL-beschaedigter Quelle bleibt korrekt in `review`.
+  Der reproduzierbare Lauf ist deshalb weiterhin nicht semantisch abgenommen;
+  seine Kennzahlen und Packet-Hashes sind in
+  `quality_fixtures/broad_v9_gold_200_manifest.example.json` festgehalten.
 - Der Full-Pipeline-Ingest dedupliziert identische stabile Unit-IDs jetzt vor
   DuckDB. Im aktuellen Fixture-Smoke wurden 7 eindeutige Units erfolgreich
   ingestiert; ein anschliessender `export_ready`-Lauf blockierte die 12 Units
@@ -201,6 +214,11 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
   blieb ebenfalls vollständig `pending`. Beide Spuren sind Diagnose- und
   Belastbarkeitstests, keine menschlichen Reviewer und kein Ersatz fuer den
   offenen 200er-Goldstandard.
+- Der interaktive Reviewer wurde nachgeschärft: Für die echte Gold-Abnahme
+  müssen Reviewer die vollständige `quality_filtered.jsonl` mit `--records`
+  laden; die Auswertung kann denselben Hash mit `--records` erzwingen. Damit
+  ist die Review-Evidenz reproduzierbar gebunden, die menschliche Bewertung
+  selbst bleibt weiterhin offen und wird nicht automatisiert simuliert.
 - Die ignorierten Laufzeitdateien unter
   `work/quality_master_20261101_final/` sind historische Arbeitsberichte und
   kein Release-Artefakt. Ihr mechanischer `FINAL-COMPLETION`-Status bedeutet
@@ -213,13 +231,13 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
   Promotion-Semantik. Der separate Trainingsvertrag blockiert zusätzlich
   Quality-/Provenienz-Reviews vor jedem lokalen Trainer.
 - Die nicht-promotende Vorprüfung des aktuellen 200er-Gold-Packets erfasste
-  20 Controls und 200 `pending`-Entscheidungen. 195 Units tragen mindestens
-  ein Triage-Risiko (u.a. 180 bestehende Quality-Flags, 190 gekürzte
-  Quellen-Auszuege, 158 gekürzte Ausgaben, 38 niedrige Quellenabdeckungen,
-  17 schwache lexikalische Ausgabestützen, 26 nicht wortgleiche Ausgabezeilen
-  und 39 Duplikat-Treffer; Kategorien können sich überschneiden). Fünf Units
-  waren in dieser Vorprüfung risikofrei; auch dort bleibt `promotion: blocked`,
-  weil die Vorprüfung keine semantische oder menschliche Freigabe ersetzt.
+  20 Controls und 200 `pending`-Entscheidungen gegen die vollständige,
+  hashgebundene JSONL-Evidenz. 180 Units tragen mindestens ein vorhandenes
+  Quality-Flag; 32 Units liegen in 16 identischen Ausgabegruppen. 20 Units
+  waren in dieser Volltext-Vorprüfung risikofrei. Packet-Auszugkürzungen
+  werden dabei nicht fälschlich als Volltext-Risiko gezählt; auch der
+  Volltextbericht bleibt `promotion: blocked`, weil die Vorprüfung keine
+  semantische oder menschliche Freigabe ersetzt.
 - Der Curator-Export des historischen DB-Bestands ergab 66 akzeptierte,
   1.959 Review- und 2 verworfene Records. Die 1.879 Quellen ohne explizite
   Review-Entscheidung bleiben fail-closed außerhalb des Trainingssets.

@@ -17,6 +17,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.llm_review_teaching_packet import (
+    ReviewDataError,
+    _load_full_records,
+)
+
 
 REVIEW_DIMENSIONS = (
     "source_faithfulness",
@@ -37,18 +46,99 @@ def _complete_review(review: object) -> bool:
     if not isinstance(review, dict) or review.get("decision") not in {"accept", "reject"}:
         return False
     dimensions = review.get("dimensions")
-    return isinstance(dimensions, dict) and all(
+    if not isinstance(dimensions, dict) or not all(
         dimensions.get(name) in {"pass", "fail"} for name in REVIEW_DIMENSIONS
-    ) and (review["decision"] != "accept" or all(
+    ):
+        return False
+    if review["decision"] == "accept" and any(
+        value == "fail" for value in dimensions.values()
+    ):
+        return False
+    if review["decision"] == "reject" and not any(
+        value == "fail" for value in dimensions.values()
+    ):
+        return False
+    evidence_truncated = review.get("evidence_truncated")
+    if review["decision"] == "accept" and isinstance(evidence_truncated, dict) and any(
+        evidence_truncated.get(name) is True for name in ("source", "unit")
+    ):
+        return False
+    return review["decision"] != "accept" or all(
         dimensions.get(name) == "pass" for name in REVIEW_DIMENSIONS
-    ))
+    )
+
+
+def _ask_dimensions() -> tuple[dict[str, str], bool]:
+    dimensions: dict[str, str] = {}
+    for name in REVIEW_DIMENSIONS:
+        while True:
+            value = _ask(f"{name} [p=pass, f=fail, q=save+quit]: ")
+            if value is None or value.casefold() == "q":
+                return dimensions, True
+            if value.casefold() in _DIMENSIONS:
+                dimensions[name] = _DIMENSIONS[value.casefold()]
+                break
+            print("Ungültig: bitte p, f oder q eingeben.")
+    return dimensions, False
 
 
 def _packet_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _load_reviews(path: Path, reviewer: str, packet_sha256: str) -> dict[str, dict[str, Any]]:
+def _text(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "\n".join(str(item) for item in value if isinstance(item, (str, int, float)))
+    return ""
+
+
+def _human_evidence(
+    item: dict[str, Any],
+    record: dict[str, Any] | None,
+) -> tuple[str, str, bool, bool, str]:
+    """Return review evidence while preserving truncation as an explicit risk.
+
+    The automated reviewer intentionally leaves truncated evidence pending. A
+    human reviewer can still inspect the available full record, but must not be
+    allowed to accept it as complete; the caller enforces that policy after the
+    rubric dimensions are entered.
+    """
+
+    if record is None:
+        source = _text(item.get("source_excerpt"))
+        output = _text(item.get("unit_output"))
+        source_truncated = bool(item.get("source_truncated"))
+        unit_truncated = bool(item.get("unit_truncated"))
+        origin = "packet_excerpt"
+    else:
+        packet_hash = str(item.get("source_sha256") or "").strip()
+        record_hash = str(record.get("source_sha256") or "").strip()
+        if packet_hash and record_hash != packet_hash:
+            raise ReviewDataError("source_sha256 differs between packet and full record")
+        source = _text(record.get("input") or record.get("source_excerpt") or record.get("source_text"))
+        output = _text(record.get("output") or record.get("unit_output") or record.get("text"))
+        packet_source = _text(item.get("source_excerpt"))
+        packet_output = _text(item.get("unit_output"))
+        if packet_source and not source.startswith(packet_source):
+            raise ReviewDataError("full source does not contain the packet excerpt prefix")
+        if packet_output and not output.startswith(packet_output):
+            raise ReviewDataError("full output does not contain the packet excerpt prefix")
+        source_truncated = bool(record.get("input_truncated") or record.get("source_truncated"))
+        unit_truncated = bool(record.get("output_truncated") or record.get("unit_truncated"))
+        origin = "full_jsonl_record"
+    if not source or not output:
+        raise ReviewDataError("source or unit output is empty")
+    return source, output, source_truncated, unit_truncated, origin
+
+
+def _load_reviews(
+    path: Path,
+    reviewer: str,
+    packet_sha256: str,
+    records_sha256: str | None,
+) -> dict[str, dict[str, Any]]:
     if not path.exists():
         return {}
     payload = json.loads(path.read_text(encoding="utf-8"))
@@ -66,6 +156,14 @@ def _load_reviews(path: Path, reviewer: str, packet_sha256: str) -> dict[str, di
     stored_packet_sha256 = payload.get("packet_sha256")
     if stored_packet_sha256 != packet_sha256:
         raise ValueError(f"Review output is bound to a different packet: {path}")
+    stored_records_sha256 = payload.get("records_sha256")
+    if records_sha256 and stored_records_sha256 != records_sha256:
+        if stored_records_sha256 is None and not payload.get("reviews"):
+            pass
+        else:
+            raise ValueError(f"Review output is bound to a different records file: {path}")
+    if not records_sha256 and stored_records_sha256:
+        raise ValueError(f"Review output requires its original full records file: {path}")
     reviews = payload.get("reviews", payload)
     if not isinstance(reviews, dict):
         raise ValueError(f"Review output must contain an object named 'reviews': {path}")
@@ -99,6 +197,8 @@ def _write_reviews(
     packet_path: Path,
     reviewer: str,
     packet_sha256: str,
+    records_path: Path | None,
+    records_sha256: str | None,
     reviews: dict[str, dict[str, Any]],
     packet_count: int,
 ) -> None:
@@ -111,6 +211,9 @@ def _write_reviews(
         "rubric_version": "teaching-unit-rubric-v1",
         "packet": str(packet_path),
         "packet_sha256": packet_sha256,
+        "records": str(records_path) if records_path else None,
+        "records_sha256": records_sha256,
+        "evidence_mode": "full_jsonl_record" if records_path else "packet_excerpt",
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "packet_items": packet_count,
         "reviewed_items": completed,
@@ -132,14 +235,25 @@ def _ask(prompt: str) -> str | None:
         return None
 
 
-def _display_item(index: int, total: int, item: dict[str, Any]) -> None:
+def _display_item(
+    index: int,
+    total: int,
+    item: dict[str, Any],
+    *,
+    source: str,
+    output: str,
+    source_truncated: bool,
+    unit_truncated: bool,
+    evidence_mode: str,
+) -> None:
     print("\n" + "=" * 78)
     print(f"Unit {index}/{total}: {_record_id(item)}")
     print(f"Quelle: {item.get('source_file') or item.get('source_path') or '-'}")
-    source_marker = " [Auszug gekürzt]" if item.get("source_truncated") else ""
-    unit_marker = " [Ausgabe gekürzt]" if item.get("unit_truncated") else ""
-    print("\n[Quelle/Auszug]" + source_marker + "\n" + str(item.get("source_excerpt") or ""))
-    print("\n[Teaching Unit]" + unit_marker + "\n" + str(item.get("unit_output") or ""))
+    source_marker = " [Quelle ist als gekürzt markiert; Vollständigkeit nicht abnehmbar]" if source_truncated else ""
+    unit_marker = " [Ausgabe ist als gekürzt markiert; Vollständigkeit nicht abnehmbar]" if unit_truncated else ""
+    print(f"\n[Evidenz: {evidence_mode}]")
+    print("\n[Quelle/Volltext]" + source_marker + "\n" + source)
+    print("\n[Teaching Unit/Volltext]" + unit_marker + "\n" + output)
 
 
 def review_packet(
@@ -148,6 +262,7 @@ def review_packet(
     *,
     reviewer: str,
     limit: int = 0,
+    records_path: Path | None = None,
 ) -> dict[str, Any]:
     packet = json.loads(packet_path.read_text(encoding="utf-8"))
     if not isinstance(packet, dict) or packet.get("schema") != "teaching-unit-review-v1":
@@ -164,7 +279,41 @@ def review_packet(
         raise ValueError("Packet contains duplicate ids")
 
     packet_sha256 = _packet_sha256(packet_path)
-    reviews = _load_reviews(output_path, reviewer, packet_sha256)
+    records: dict[str, dict[str, Any]] = {}
+    records_sha256: str | None = None
+    hydrated_evidence: dict[str, tuple[str, str, bool, bool, str]] = {}
+    if records_path:
+        try:
+            records, records_sha256 = _load_full_records(records_path, set(ids))
+            packet_input_sha256 = str(packet.get("input_sha256") or "").strip()
+            if not packet_input_sha256:
+                raise ReviewDataError(
+                    "packet has no input_sha256; rebuild it before a full-evidence review"
+                )
+            if records_sha256 != packet_input_sha256:
+                raise ReviewDataError("full records hash differs from packet input_sha256")
+            missing = sorted(set(ids) - set(records))
+            if missing:
+                raise ReviewDataError(
+                    f"full records file is missing packet ids: {missing[:5]}"
+                )
+            for item in items:
+                record_id = _record_id(item)
+                source, output, source_truncated, unit_truncated, evidence_mode = _human_evidence(
+                    item,
+                    records[record_id],
+                )
+                hydrated_evidence[record_id] = (
+                    source,
+                    output,
+                    source_truncated,
+                    unit_truncated,
+                    evidence_mode,
+                )
+        except ReviewDataError as exc:
+            raise ValueError(str(exc)) from exc
+
+    reviews = _load_reviews(output_path, reviewer, packet_sha256, records_sha256)
     unknown = sorted(set(reviews) - set(ids))
     if unknown:
         raise ValueError(f"Review output contains ids not present in packet: {unknown[:5]}")
@@ -173,6 +322,8 @@ def review_packet(
         packet_path=packet_path,
         reviewer=reviewer,
         packet_sha256=packet_sha256,
+        records_path=records_path,
+        records_sha256=records_sha256,
         reviews=reviews,
         packet_count=len(items),
     )
@@ -185,7 +336,23 @@ def review_packet(
             continue
         if limit and completed_this_session >= limit:
             break
-        _display_item(index, len(items), item)
+        if records_path:
+            source, output, source_truncated, unit_truncated, evidence_mode = hydrated_evidence[record_id]
+        else:
+            try:
+                source, output, source_truncated, unit_truncated, evidence_mode = _human_evidence(item, None)
+            except ReviewDataError as exc:
+                raise ValueError(f"{record_id}: {exc}") from exc
+        _display_item(
+            index,
+            len(items),
+            item,
+            source=source,
+            output=output,
+            source_truncated=source_truncated,
+            unit_truncated=unit_truncated,
+            evidence_mode=evidence_mode,
+        )
         while True:
             raw_choice = _ask("Entscheidung [a=accept, r=reject, s=skip, q=save+quit]: ")
             choice = raw_choice.casefold() if raw_choice is not None else None
@@ -203,23 +370,54 @@ def review_packet(
         if choice == "s":
             continue
 
-        dimensions: dict[str, str] = {}
-        for name in REVIEW_DIMENSIONS:
-            while True:
-                value = _ask(f"{name} [p=pass, f=fail, q=save+quit]: ")
-                if value is None or value.casefold() == "q":
-                    interrupted = True
-                    break
-                if value.casefold() in _DIMENSIONS:
-                    dimensions[name] = _DIMENSIONS[value.casefold()]
-                    break
-                print("Ungültig: bitte p, f oder q eingeben.")
-            if interrupted:
-                break
+        dimensions, interrupted = _ask_dimensions()
         if interrupted:
             break
-        if decision == "accept" and any(value == "fail" for value in dimensions.values()):
-            print("Accept ist mit einer fehlgeschlagenen Rubrikdimension nicht zulässig.")
+        while True:
+            failed_dimensions = [
+                name for name, value in dimensions.items() if value == "fail"
+            ]
+            if decision == "accept" and failed_dimensions:
+                print("Accept ist mit einer fehlgeschlagenen Rubrikdimension nicht zulässig.")
+                while True:
+                    correction = _ask("Bitte r=reject oder q=save+quit eingeben: ")
+                    if correction is None or correction.casefold() == "q":
+                        interrupted = True
+                        break
+                    if correction.casefold() == "r":
+                        decision = "reject"
+                        break
+                    print("Ungültig: bitte r oder q eingeben.")
+                if interrupted:
+                    break
+                continue
+            if decision == "reject" and not failed_dimensions:
+                print("Reject benötigt mindestens eine fehlgeschlagene Rubrikdimension.")
+                while True:
+                    correction = _ask(
+                        "Bitte d=Dimensionen erneut, a=accept oder q=save+quit eingeben: "
+                    )
+                    if correction is None or correction.casefold() == "q":
+                        interrupted = True
+                        break
+                    if correction.casefold() == "a":
+                        decision = "accept"
+                        break
+                    if correction.casefold() == "d":
+                        dimensions, interrupted = _ask_dimensions()
+                        break
+                    print("Ungültig: bitte d, a oder q eingeben.")
+                if interrupted:
+                    break
+                continue
+            break
+        if interrupted:
+            break
+        if decision == "accept" and (source_truncated or unit_truncated):
+            print(
+                "Accept ist mit gekürzter Quelle/Ausgabe nicht zulässig; "
+                "die Unit muss als reject bewertet werden."
+            )
             while True:
                 correction = _ask("Bitte r=reject oder q=save+quit eingeben: ")
                 if correction is None or correction.casefold() == "q":
@@ -239,6 +437,11 @@ def review_packet(
             "decision": decision,
             "dimensions": dimensions,
             "notes": notes,
+            "evidence_mode": evidence_mode,
+            "evidence_truncated": {
+                "source": source_truncated,
+                "unit": unit_truncated,
+            },
             "reviewer": reviewer,
             "reviewed_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -248,6 +451,8 @@ def review_packet(
             packet_path=packet_path,
             reviewer=reviewer,
             packet_sha256=packet_sha256,
+            records_path=records_path,
+            records_sha256=records_sha256,
             reviews=reviews,
             packet_count=len(items),
         )
@@ -258,6 +463,8 @@ def review_packet(
         packet_path=packet_path,
         reviewer=reviewer,
         packet_sha256=packet_sha256,
+        records_path=records_path,
+        records_sha256=records_sha256,
         reviews=reviews,
         packet_count=len(items),
     )
@@ -278,6 +485,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--input", type=Path, required=True, help="Pending teaching-unit packet JSON")
     parser.add_argument("--output", type=Path, required=True, help="Reviewer-specific JSON output")
     parser.add_argument("--reviewer", required=True, help="Stable reviewer identifier")
+    parser.add_argument(
+        "--records",
+        type=Path,
+        help=(
+            "Full quality-filtered JSONL for the packet; recommended for a gold gate. "
+            "The file is hash-bound and every packet prefix is verified."
+        ),
+    )
     parser.add_argument("--limit", type=int, default=0, help="Maximum new units this session; 0 means all")
     args = parser.parse_args(argv)
     if not args.reviewer.strip():
@@ -290,7 +505,13 @@ def main(argv: list[str] | None = None) -> int:
     except OSError:
         parser.error("--input and --output paths could not be resolved")
     try:
-        review_packet(args.input, args.output, reviewer=args.reviewer.strip(), limit=args.limit)
+        review_packet(
+            args.input,
+            args.output,
+            reviewer=args.reviewer.strip(),
+            limit=args.limit,
+            records_path=args.records,
+        )
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"review_teaching_packet: {exc}", file=sys.stderr)
         return 2

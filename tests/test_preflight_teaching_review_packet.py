@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -107,3 +108,54 @@ def test_preflight_keeps_unknown_or_missing_provenance_visible(tmp_path: Path) -
         "missing_source_path",
         "missing_source_sha256",
     }
+
+
+def test_preflight_can_measure_hash_bound_full_evidence(tmp_path: Path) -> None:
+    packet = tmp_path / "packet.json"
+    records = tmp_path / "records.jsonl"
+    packet.write_text(
+        json.dumps(
+            {
+                "schema": "teaching-unit-review-v1",
+                "items": [
+                    _item(
+                        "u1",
+                        "Full source",
+                        "- Full unit",
+                        source_excerpt="Full source",
+                        unit_output="- Full unit",
+                        source_truncated=True,
+                        unit_truncated=True,
+                    )
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    records.write_text(
+        json.dumps(
+            {
+                "unit_id": "u1",
+                "source_sha256": "a" * 64,
+                "input": "Full source text with additional context.",
+                "output": "- Full unit output with additional detail.",
+                "output_truncated": True,
+            }
+        ) + "\n",
+        encoding="utf-8",
+    )
+    packet_payload = json.loads(packet.read_text(encoding="utf-8"))
+    packet_payload["input_sha256"] = hashlib.sha256(records.read_bytes()).hexdigest()
+    packet.write_text(json.dumps(packet_payload), encoding="utf-8")
+
+    report = inspect_packet(packet, records_path=records)
+
+    item = report["items"][0]
+    assert report["status"] == "ok"
+    assert report["evidence_mode"] == "full_jsonl_record"
+    assert report["records_sha256"]
+    assert item["source_chars"] > len("Full source")
+    assert item["packet_source_truncated"] is True
+    assert item["source_truncated"] is False
+    assert "truncated_source_excerpt" not in item["risks"]
+    assert "truncated_unit_evidence" in item["risks"]

@@ -9,6 +9,8 @@ import pytest
 from scripts.llm_review_teaching_packet import (
     REVIEW_DIMENSIONS,
     ReviewFormatError,
+    ReviewDataError,
+    _complete,
     parse_model_review,
     review_packet,
 )
@@ -34,6 +36,16 @@ class _FakeLLM:
     def generate(self, prompt: str, **kwargs: object) -> str:
         self.calls.append(prompt)
         return self.responses.pop(0)
+
+
+class _TokenCountingLLM(_FakeLLM):
+    class _Tokenizer:
+        chat_template = None
+
+        def __call__(self, prompt: str, **_: object) -> dict[str, list[int]]:
+            return {"input_ids": list(range(len(prompt)))}
+
+    _tokenizer = _Tokenizer()
 
 
 def _packet(path: Path) -> list[dict[str, object]]:
@@ -89,6 +101,12 @@ def _records(path: Path) -> None:
     )
 
 
+def _bind_packet_to_records(packet: Path, records: Path) -> None:
+    payload = json.loads(packet.read_text(encoding="utf-8"))
+    payload["input_sha256"] = hashlib.sha256(records.read_bytes()).hexdigest()
+    packet.write_text(json.dumps(payload) + "\n", encoding="utf-8")
+
+
 def test_model_parser_is_strict_and_fail_closed() -> None:
     parsed = parse_model_review(_response())
     assert parsed["decision"] == "accept"
@@ -103,6 +121,10 @@ def test_model_parser_is_strict_and_fail_closed() -> None:
     with pytest.raises(ReviewFormatError):
         parse_model_review(json.dumps(unknown))
 
+    assert _complete({"decision": "reject", "dimensions": {
+        name: "pass" for name in REVIEW_DIMENSIONS
+    }}) is False
+
 
 def test_automated_review_hydrates_full_records_and_resumes_checkpoint(tmp_path: Path) -> None:
     packet = tmp_path / "packet.json"
@@ -110,6 +132,7 @@ def test_automated_review_hydrates_full_records_and_resumes_checkpoint(tmp_path:
     output = tmp_path / "review.json"
     _packet(packet)
     _records(records)
+    _bind_packet_to_records(packet, records)
     first = _FakeLLM([_response()])
 
     checkpoint = review_packet(
@@ -130,6 +153,10 @@ def test_automated_review_hydrates_full_records_and_resumes_checkpoint(tmp_path:
     assert checkpoint["packet_sha256"] == hashlib.sha256(packet.read_bytes()).hexdigest()
     assert checkpoint["records_sha256"] == hashlib.sha256(records.read_bytes()).hexdigest()
     assert first.calls and "complete first source" in first.calls[0]
+    assert checkpoint["reviews"]["u1"]["evidence_truncated"] == {
+        "source": False,
+        "unit": False,
+    }
 
     second = _FakeLLM([_response("reject", failed="specificity")])
     checkpoint = review_packet(
@@ -153,6 +180,7 @@ def test_automated_review_keeps_uncertain_output_pending(tmp_path: Path) -> None
     output = tmp_path / "review.json"
     _packet(packet)
     _records(records)
+    _bind_packet_to_records(packet, records)
     unknown = json.loads(_response())
     unknown["dimensions"]["completeness"] = "unknown"
     fake = _FakeLLM([json.dumps(unknown), json.dumps(unknown)])
@@ -170,3 +198,49 @@ def test_automated_review_keeps_uncertain_output_pending(tmp_path: Path) -> None
     assert checkpoint["pending_items"] == 2
     assert set(checkpoint["failed_items"]) == {"u1", "u2"}
     assert len(fake.calls) == 4
+
+
+def test_automated_review_rejects_overlong_prompts_before_generation(tmp_path: Path) -> None:
+    packet = tmp_path / "packet.json"
+    records = tmp_path / "records.jsonl"
+    output = tmp_path / "review.json"
+    _packet(packet)
+    _records(records)
+    _bind_packet_to_records(packet, records)
+    fake = _TokenCountingLLM([])
+
+    checkpoint = review_packet(
+        packet,
+        output,
+        reviewer="automated-long",
+        model_id="fake-model",
+        profile="faithful",
+        records_path=records,
+        retries=0,
+        max_input_tokens=5,
+        llm=fake,
+    )
+
+    assert checkpoint["reviewed_items"] == 0
+    assert checkpoint["pending_items"] == 2
+    assert not fake.calls
+    assert all("configured maximum" in error["reason"] for error in checkpoint["failed_items"].values())
+
+
+def test_automated_review_requires_packet_input_hash_for_full_records(tmp_path: Path) -> None:
+    packet = tmp_path / "packet.json"
+    records = tmp_path / "records.jsonl"
+    output = tmp_path / "review.json"
+    _packet(packet)
+    _records(records)
+
+    with pytest.raises(ReviewDataError, match="input_sha256"):
+        review_packet(
+            packet,
+            output,
+            reviewer="automated-unbound",
+            model_id="fake-model",
+            records_path=records,
+            retries=0,
+            llm=_FakeLLM([]),
+        )

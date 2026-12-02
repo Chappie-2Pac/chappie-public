@@ -8,6 +8,7 @@ JSONL or promotes a unit into a training export.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -130,6 +131,7 @@ def build(
     control_count: int = 0,
 ) -> dict[str, Any]:
     all_records = list(_records(input_path))
+    input_sha256 = hashlib.sha256(input_path.read_bytes()).hexdigest()
     flagged = [
         record
         for record in all_records
@@ -225,6 +227,7 @@ def build(
     report = {
         "schema": "teaching-unit-review-v1",
         "input": str(input_path),
+        "input_sha256": input_sha256,
         "excerpt_chars": excerpt_chars,
         "total_records": len(all_records),
         "flagged_records": len(flagged),

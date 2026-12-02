@@ -24,6 +24,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.teaching_unit_quality import content_tokens
+from scripts.llm_review_teaching_packet import ReviewDataError, _load_full_records
 
 
 SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
@@ -66,11 +67,38 @@ def _identity_issues(item: dict[str, Any]) -> list[str]:
     return issues
 
 
+def _full_record_evidence(
+    item: dict[str, Any],
+    record: dict[str, Any],
+) -> tuple[str, str, bool, bool]:
+    packet_hash = str(item.get("source_sha256") or "").strip()
+    record_hash = str(record.get("source_sha256") or "").strip()
+    if packet_hash and record_hash != packet_hash:
+        raise ReviewDataError("source_sha256 differs between packet and full record")
+    source = _text(record.get("input") or record.get("source_excerpt") or record.get("source_text"))
+    output = _text(record.get("output") or record.get("unit_output") or record.get("text"))
+    packet_source = _text(item.get("source_excerpt"))
+    packet_output = _text(item.get("unit_output"))
+    if packet_source and not source.startswith(packet_source):
+        raise ReviewDataError("full source does not contain the packet excerpt prefix")
+    if packet_output and not output.startswith(packet_output):
+        raise ReviewDataError("full output does not contain the packet excerpt prefix")
+    if not source or not output:
+        raise ReviewDataError("source or unit output is empty")
+    return (
+        source,
+        output,
+        bool(record.get("input_truncated") or record.get("source_truncated")),
+        bool(record.get("output_truncated") or record.get("unit_truncated")),
+    )
+
+
 def inspect_packet(
     packet_path: Path,
     *,
     min_output_support: float = 0.5,
     min_source_coverage: float = 0.75,
+    records_path: Path | None = None,
 ) -> dict[str, Any]:
     packet_sha256 = hashlib.sha256(packet_path.read_bytes()).hexdigest()
     payload = json.loads(packet_path.read_text(encoding="utf-8"))
@@ -99,6 +127,32 @@ def inspect_packet(
     output_to_ids: dict[str, list[str]] = defaultdict(list)
     item_reports: list[dict[str, Any]] = []
     risk_counts: Counter[str] = Counter()
+    records: dict[str, dict[str, Any]] = {}
+    records_sha256: str | None = None
+    if records_path:
+        try:
+            records, records_sha256 = _load_full_records(
+                records_path,
+                {_record_id(item) for item in items if _record_id(item)},
+            )
+            missing = sorted(
+                {_record_id(item) for item in items if _record_id(item)} - set(records)
+            )
+            if missing:
+                errors.append({"kind": "full_records_missing_ids", "ids": missing[:100]})
+            packet_input_sha256 = str(payload.get("input_sha256") or "").strip()
+            if not packet_input_sha256:
+                errors.append({"kind": "packet_missing_input_sha256"})
+            elif packet_input_sha256 != records_sha256:
+                errors.append({
+                    "kind": "records_packet_hash_mismatch",
+                    "expected": packet_input_sha256,
+                    "actual": records_sha256,
+                })
+        except (OSError, ReviewDataError) as exc:
+            errors.append({"kind": "full_records_error", "error": str(exc)})
+            records = {}
+    evidence_mode = "full_jsonl_record" if records_path else "packet_excerpt"
     for index, item in enumerate(items):
         record_id = _record_id(item)
         risks: list[str] = []
@@ -108,8 +162,20 @@ def inspect_packet(
             risks.append("duplicate_id")
         normalized_ids.add(record_id)
 
+        packet_source_truncated = bool(item.get("source_truncated"))
+        packet_unit_truncated = bool(item.get("unit_truncated"))
+        source_truncated = packet_source_truncated
+        unit_truncated = packet_unit_truncated
         source = _text(item.get("source_excerpt"))
         output = _text(item.get("unit_output"))
+        if records_path and record_id in records:
+            try:
+                source, output, source_truncated, unit_truncated = _full_record_evidence(
+                    item,
+                    records[record_id],
+                )
+            except ReviewDataError as exc:
+                errors.append({"kind": "full_record_evidence_error", "id": record_id, "error": str(exc)})
         source_tokens = content_tokens(source)
         output_tokens = content_tokens(output)
         supported_tokens = source_tokens & output_tokens
@@ -135,10 +201,16 @@ def inspect_packet(
             risks.append("low_source_coverage")
         if unmatched_lines:
             risks.append("unmatched_output_lines")
-        if item.get("source_truncated"):
-            risks.append("truncated_source_excerpt")
-        if item.get("unit_truncated"):
-            risks.append("truncated_unit_output")
+        if records_path:
+            if source_truncated:
+                risks.append("truncated_source_evidence")
+            if unit_truncated:
+                risks.append("truncated_unit_evidence")
+        else:
+            if source_truncated:
+                risks.append("truncated_source_excerpt")
+            if unit_truncated:
+                risks.append("truncated_unit_output")
         quality_flags = [str(flag) for flag in item.get("quality_flags", []) if flag]
         if quality_flags:
             risks.append("existing_quality_flags")
@@ -161,6 +233,11 @@ def inspect_packet(
                 "provenance_issues": provenance_issues,
                 "source_chars": len(source),
                 "unit_chars": len(output),
+                "evidence_mode": evidence_mode,
+                "packet_source_truncated": packet_source_truncated,
+                "packet_unit_truncated": packet_unit_truncated,
+                "source_truncated": source_truncated,
+                "unit_truncated": unit_truncated,
                 "source_token_count": len(source_tokens),
                 "unit_token_count": len(output_tokens),
                 "supported_token_count": len(supported_tokens),
@@ -190,6 +267,9 @@ def inspect_packet(
         "schema": "teaching-unit-review-preflight-v1",
         "packet": str(packet_path),
         "packet_sha256": packet_sha256,
+        "records": str(records_path) if records_path else None,
+        "records_sha256": records_sha256,
+        "evidence_mode": evidence_mode,
         "packet_schema": payload.get("schema"),
         "thresholds": {
             "min_output_support": min_output_support,
@@ -221,6 +301,11 @@ def inspect_packet(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, required=True, help="Review packet JSON")
+    parser.add_argument(
+        "--records",
+        type=Path,
+        help="Full quality-filtered JSONL; hash-bound evidence replaces packet excerpts",
+    )
     parser.add_argument("--report", type=Path, required=True, help="Preflight report JSON")
     parser.add_argument("--min-output-support", type=float, default=0.5)
     parser.add_argument("--min-source-coverage", type=float, default=0.75)
@@ -237,6 +322,7 @@ def main(argv: list[str] | None = None) -> int:
             args.input,
             min_output_support=args.min_output_support,
             min_source_coverage=args.min_source_coverage,
+            records_path=args.records,
         )
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

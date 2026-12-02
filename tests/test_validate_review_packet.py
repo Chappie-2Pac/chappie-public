@@ -49,6 +49,38 @@ def test_resolved_review_packet_is_structurally_valid(tmp_path):
     assert data["promotion"] == "eligible_for_separate_review"
 
 
+def test_reject_without_failed_dimension_is_blocked(tmp_path):
+    packet = tmp_path / "packet.json"
+    report = tmp_path / "report.json"
+    dimensions = {
+        name: "pass"
+        for name in (
+            "source_faithfulness",
+            "specificity",
+            "completeness",
+            "no_invented_claims",
+            "duplicate_free",
+        )
+    }
+    packet.write_text(json.dumps({
+        "schema": "teaching-unit-review-v1",
+        "items": [
+            {"id": "u1", "review_decision": "reject", "review_dimensions": dimensions},
+            {"id": "u2", "review_decision": "repair", "review_dimensions": dimensions},
+        ],
+    }) + "\n", encoding="utf-8")
+
+    result = subprocess.run(
+        [sys.executable, "scripts/validate_review_packet.py", "--input", str(packet), "--report", str(report), "--require-resolved"],
+        check=False,
+    )
+
+    assert result.returncode != 0
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert data["promotion"] == "blocked"
+    assert [error["id"] for error in data["errors"] if error["kind"] == "reject_without_failed_dimension"] == ["u1", "u2"]
+
+
 def test_malformed_packet_is_reported_without_traceback_or_missing_promotion(tmp_path):
     packet = tmp_path / "packet.json"
     report = tmp_path / "report.json"

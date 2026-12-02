@@ -56,6 +56,7 @@ def test_interactive_reviewer_writes_explicit_dimensions_and_can_resume(tmp_path
 
     payload = json.loads(output.read_text(encoding="utf-8"))
     assert payload["reviewer"] == "reviewer-a"
+    assert payload["reviewer_kind"] == "human_independent"
     assert payload["reviewed_items"] == 2
     assert payload["pending_items"] == 0
     assert payload["reviews"]["u1"]["decision"] == "accept"
@@ -131,3 +132,92 @@ def test_interactive_reviewer_refuses_automated_checkpoint(tmp_path: Path) -> No
     )
     assert result.returncode == 2
     assert "cannot be resumed" in result.stderr
+
+
+def test_interactive_reviewer_can_use_hash_bound_full_records(tmp_path: Path) -> None:
+    packet = tmp_path / "packet.json"
+    records = tmp_path / "quality.jsonl"
+    output = tmp_path / "review_full.json"
+    packet.write_text(
+        json.dumps(
+            {
+                "schema": "teaching-unit-review-v1",
+                "items": [
+                    {
+                        "id": "u1",
+                        "source_file": "one.md",
+                        "source_sha256": "a" * 64,
+                        "source_excerpt": "Full source",
+                        "unit_output": "Full unit",
+                        "source_truncated": True,
+                        "unit_truncated": True,
+                    }
+                ],
+            }
+        ) + "\n",
+        encoding="utf-8",
+    )
+    records.write_text(
+        json.dumps(
+            {
+                "unit_id": "u1",
+                "source_sha256": "a" * 64,
+                "input": "Full source text with the rest of the evidence.",
+                "output": "Full unit output with the rest of the answer.",
+            }
+        ) + "\n",
+        encoding="utf-8",
+    )
+    packet_payload = json.loads(packet.read_text(encoding="utf-8"))
+    packet_payload["input_sha256"] = hashlib.sha256(records.read_bytes()).hexdigest()
+    packet.write_text(json.dumps(packet_payload) + "\n", encoding="utf-8")
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "scripts/review_teaching_packet.py",
+            "--input", str(packet),
+            "--output", str(output),
+            "--reviewer", "reviewer-full",
+            "--records", str(records),
+        ],
+        input="q\n",
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    assert payload["evidence_mode"] == "full_jsonl_record"
+    assert payload["reviewer_kind"] == "human_independent"
+    assert payload["records_sha256"] == hashlib.sha256(records.read_bytes()).hexdigest()
+    assert "Full source text with the rest of the evidence." in result.stdout
+    assert "Full unit output with the rest of the answer." in result.stdout
+    assert "full_jsonl_record" in result.stdout
+
+
+def test_interactive_reviewer_reject_requires_failed_dimension(tmp_path: Path) -> None:
+    packet = tmp_path / "packet.json"
+    output = tmp_path / "review_contract.json"
+    _packet(packet)
+    input_data = "r\n" + ("p\n" * 5) + "d\nf\n" + ("p\n" * 4) + "needs repair\nq\n"
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "scripts/review_teaching_packet.py",
+            "--input", str(packet),
+            "--output", str(output),
+            "--reviewer", "reviewer-contract",
+        ],
+        input=input_data,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    assert payload["reviewed_items"] == 1
+    assert payload["reviews"]["u1"]["decision"] == "reject"
+    assert payload["reviews"]["u1"]["dimensions"]["source_faithfulness"] == "fail"
+    assert "Reject benötigt mindestens eine fehlgeschlagene" in result.stdout

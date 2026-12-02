@@ -290,7 +290,15 @@ def validate(
             input_text = _record_input(record, schema)
             output_text = _record_output(record, schema)
             lengths.append(len(input_text))
-            if TRAILING_MARKER_RE.search(input_text) or TRAILING_MARKER_RE.search(output_text):
+            generated_boundaries = (
+                record.get("input_boundary_safe") is True
+                and record.get("output_boundary_safe") is True
+                and record.get("output_truncated") is False
+            )
+            if (
+                (TRAILING_MARKER_RE.search(input_text) or TRAILING_MARKER_RE.search(output_text))
+                and not generated_boundaries
+            ):
                 counts["trailing_cut_markers"] += 1
             if record.get("output_truncated") is True:
                 counts["declared_output_truncation"] += 1

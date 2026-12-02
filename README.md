@@ -420,19 +420,19 @@ Teach-LLM refinement:
 
 Teaching-unit audit:
 - `python scripts/audit_teaching_units.py --units <units.jsonl> --source-root <sources> --report <audit.json>` reports source coverage, skip reasons, provenance, structural quality, and a deterministic human-review sample; `--manual-review <review.json>` records explicit rubric decisions.
-- `python scripts/build_teaching_review_packet.py --input <quality.jsonl> --output <review.json>` creates a bounded, pending-only review packet from flagged Units; it never promotes records.
-- `python scripts/preflight_teaching_review_packet.py --input <packet.json> --report <preflight.json>` creates non-promoting triage metrics for source support, source/output coverage, truncation, provenance, quality flags, and duplicate risks; it can never unlock a review gate.
+- `python scripts/build_teaching_review_packet.py --input <quality_filtered.jsonl> --output <gold_packet.json>` creates a bounded, pending-only review packet from flagged Units; it never promotes records and records the input SHA-256 in the packet.
+- `python scripts/preflight_teaching_review_packet.py --input <packet.json> --records <quality_filtered.jsonl> --report <preflight.json>` creates non-promoting triage metrics against the complete, hash-bound source/unit evidence; without `--records` it reports packet-excerpt risks. It measures source support, source/output coverage, truncation, provenance, quality flags, and duplicate risks and can never unlock a review gate.
 - For a gold-sample packet, add `--limit 200 --include-accepted --stratified --control-count 20`; this reserves 20 explicit accepted controls and round-robins the remaining review strata, while all decisions remain pending until humans review them.
-- `python scripts/review_teaching_packet.py --input <packet.json> --output <review_a.json> --reviewer reviewer-a` provides an interrupt-safe interactive reviewer; it saves after each completed Unit and requires an explicit decision plus all five dimensions.
-- `python scripts/evaluate_review_agreement.py --packet <gold_packet.json> --review-a <review_a.json> --review-b <review_b.json> --report <agreement.json>` verifies exact packet identity, controls, observed agreement, and Cohen's kappa; the default 200-item/20-control/0.8-kappa gate remains blocked until real reviews and any adjudication are supplied.
+- `python scripts/review_teaching_packet.py --input <packet.json> --records <quality_filtered.jsonl> --output <review_a.json> --reviewer reviewer-a` provides an interrupt-safe interactive reviewer; with `--records` it displays the complete, hash-bound source and unit evidence instead of a possibly truncated packet excerpt. It saves after each completed Unit and requires an explicit decision plus all five dimensions.
+- Run the same command with a different independent reviewer identity and output file. Then `python scripts/evaluate_review_agreement.py --packet <gold_packet.json> --records <quality_filtered.jsonl> --review-a <review_a.json> --review-b <review_b.json> --report <agreement.json> --mode human-gate` verifies exact packet/evidence identity, all packet IDs and evidence prefixes, controls, observed agreement, and Cohen's kappa; completed review items without full evidence remain blocked. The default 200-item/20-control/0.8-kappa gate remains blocked until real reviews and any adjudication are supplied.
 - The deterministic builder defaults to 4,000-character source windows and a
   6,000-character extractive output budget. This keeps ordinary long sources
   complete while still routing encoding, noise, duplicate, and semantic-review
   cases to the fail-closed review path; both limits can be overridden explicitly.
 
 Automated Teaching-Unit triage:
-- scripts/llm_review_teaching_packet.py can run a checkpointed local-model review against the full JSONL records. It writes reviewer_kind=automated_llm, human_review_required=true, and promotion=blocked.
-- evaluate_review_agreement.py supports a diagnostics mode and a human-gate mode. Automated agreement is useful evidence but cannot unlock a release; human-gate requires reviewer_kind=human_independent for the submitted reviewer files.
+- scripts/llm_review_teaching_packet.py can run a checkpointed local-model review against the full JSONL records. It writes reviewer_kind=automated_llm, human_review_required=true, and promotion=blocked; `--max-input-tokens` rejects oversized prompts before generation instead of risking an avoidable GPU-OOM.
+- evaluate_review_agreement.py supports a diagnostics mode and a human-gate mode. Automated agreement is useful evidence but cannot unlock a release; human-gate requires `--records`, matching packet/JSONL SHA-256 values, `evidence_mode=full_jsonl_record`, and `reviewer_kind=human_independent` for the submitted reviewer files.
 
 Download cap:
 - `--pipeline-download-max-bytes 0` disables the per-file cap (unlimited).

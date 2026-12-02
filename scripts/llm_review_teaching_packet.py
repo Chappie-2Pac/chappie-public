@@ -38,6 +38,7 @@ SCHEMA = "teaching-unit-review-v1"
 RUBRIC_VERSION = "teaching-unit-rubric-v1"
 PROMPT_VERSION = "teaching-unit-llm-review-v2"
 REVIEWER_KIND = "automated_llm"
+DEFAULT_MAX_INPUT_TOKENS = 8192
 _PASS = {"pass", "passed", "ok"}
 _FAIL = {"fail", "failed", "reject", "rejected"}
 _ACCEPT = {"accept", "accepted", "retain"}
@@ -296,9 +297,43 @@ def _complete(review: object) -> bool:
         return False
     if any(dimensions[name] not in {"pass", "fail"} for name in REVIEW_DIMENSIONS):
         return False
-    return review["decision"] == "reject" or all(
-        dimensions[name] == "pass" for name in REVIEW_DIMENSIONS
-    )
+    failed = any(dimensions[name] == "fail" for name in REVIEW_DIMENSIONS)
+    if review["decision"] == "accept":
+        return not failed
+    return failed
+
+
+def _prompt_token_count(llm: Any, prompt: str) -> int | None:
+    """Count the actual chat-formatted prompt when a local tokenizer is available."""
+
+    tokenizer = getattr(llm, "_tokenizer", None)
+    if tokenizer is None:
+        return None
+    rendered = prompt
+    if getattr(tokenizer, "chat_template", None) and hasattr(tokenizer, "apply_chat_template"):
+        try:
+            rendered = tokenizer.apply_chat_template(
+                [{"role": "user", "content": prompt}],
+                tokenize=False,
+                add_generation_prompt=True,
+            )
+        except TypeError:
+            rendered = tokenizer.apply_chat_template(
+                [{"role": "user", "content": prompt}],
+                tokenize=False,
+            )
+    encoded = tokenizer(rendered, add_special_tokens=True, truncation=False)
+    input_ids = encoded.get("input_ids") if hasattr(encoded, "get") else None
+    if input_ids is None:
+        return None
+    shape = getattr(input_ids, "shape", None)
+    if shape is not None and len(shape):
+        return int(shape[-1])
+    if isinstance(input_ids, list):
+        if input_ids and isinstance(input_ids[0], list):
+            return len(input_ids[0])
+        return len(input_ids)
+    return None
 
 
 def _load_checkpoint(
@@ -372,6 +407,7 @@ def _write_checkpoint(
     failed_items: dict[str, dict[str, Any]],
     packet_count: int,
     evidence_mode: str,
+    max_input_tokens: int,
 ) -> dict[str, Any]:
     completed = sum(_complete(review) for review in reviews.values())
     payload = {
@@ -394,6 +430,7 @@ def _write_checkpoint(
         "failed_items": failed_items,
         "review_dimensions": list(REVIEW_DIMENSIONS),
         "evidence_mode": evidence_mode,
+        "max_input_tokens": max_input_tokens,
         "human_review_required": True,
         "promotion": "blocked",
         "reviews": reviews,
@@ -435,14 +472,15 @@ def review_packet(
     quantization: str = "4bit",
     max_gpu_memory_gb: float = 5.0,
     max_new_tokens: int = 192,
+    max_input_tokens: int = DEFAULT_MAX_INPUT_TOKENS,
     llm: Any | None = None,
     llm_factory: Callable[..., Any] | None = None,
     only_ids: set[str] | None = None,
 ) -> dict[str, Any]:
     if not reviewer.strip():
         raise ReviewDataError("reviewer must not be empty")
-    if retries < 0 or limit < 0:
-        raise ReviewDataError("retries and limit must be non-negative")
+    if retries < 0 or limit < 0 or max_input_tokens <= 0:
+        raise ReviewDataError("retries and limit must be non-negative; max_input_tokens must be positive")
     packet, packet_sha256 = _packet(packet_path)
     items = packet["items"]
     packet_ids = {_record_id(item) for item in items}
@@ -455,6 +493,18 @@ def review_packet(
     records_sha256: str | None = None
     if records_path:
         records, records_sha256 = _load_full_records(records_path, packet_ids)
+        missing_records = sorted(packet_ids - set(records))
+        if missing_records:
+            raise ReviewDataError(
+                f"full records file is missing packet ids: {missing_records[:5]}"
+            )
+        packet_input_sha256 = str(packet.get("input_sha256") or "").strip()
+        if not packet_input_sha256:
+            raise ReviewDataError(
+                "packet has no input_sha256; rebuild it before a full-evidence review"
+            )
+        if records_sha256 != packet_input_sha256:
+            raise ReviewDataError("full records hash differs from packet input_sha256")
     evidence_mode = "full_jsonl_record" if records_path else "packet_excerpt"
     reviews, failed_items, run_id = _load_checkpoint(
         output_path,
@@ -480,6 +530,7 @@ def review_packet(
         failed_items=failed_items,
         packet_count=len(items),
         evidence_mode=evidence_mode,
+        max_input_tokens=max_input_tokens,
     )
     if llm is None:
         if llm_factory is not None:
@@ -504,6 +555,9 @@ def review_packet(
                 max_new_tokens=max_new_tokens,
                 temperature=temperature,
             )
+    load_backend = getattr(llm, "_load_backend", None)
+    if callable(load_backend) and getattr(llm, "_tokenizer", None) is None:
+        load_backend()
     attempted_this_run = 0
     target_items = [item for item in items if _record_id(item) in selected_ids]
     for position, item in enumerate(target_items, start=1):
@@ -520,6 +574,11 @@ def review_packet(
                 raise ReviewDataError("no matching full JSONL record")
             source, output, _, _, origin = _full_evidence(item, record)
             prompt = _prompt(item, source, output, profile)
+            prompt_tokens = _prompt_token_count(llm, prompt)
+            if prompt_tokens is not None and prompt_tokens > max_input_tokens:
+                raise ReviewDataError(
+                    f"prompt has {prompt_tokens} tokens; configured maximum is {max_input_tokens}"
+                )
             parsed: dict[str, Any] | None = None
             last_error: Exception | None = None
             for attempt in range(retries + 1):
@@ -547,6 +606,7 @@ def review_packet(
                 "model_id": model_id,
                 "prompt_profile": profile,
                 "evidence_mode": origin,
+                "evidence_truncated": {"source": False, "unit": False},
                 "evidence_sha256": hashlib.sha256(
                     (source + "\0" + output).encode("utf-8")
                 ).hexdigest(),
@@ -573,6 +633,7 @@ def review_packet(
             failed_items=failed_items,
             packet_count=len(items),
             evidence_mode=evidence_mode,
+            max_input_tokens=max_input_tokens,
         )
         print(
             f"[{position}/{len(target_items)}] {record_id}: "
@@ -592,6 +653,7 @@ def review_packet(
         failed_items=failed_items,
         packet_count=len(items),
         evidence_mode=evidence_mode,
+        max_input_tokens=max_input_tokens,
     )
     fcntl.flock(output_lock.fileno(), fcntl.LOCK_UN)
     output_lock.close()
@@ -636,6 +698,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--quantization", choices=("none", "4bit", "8bit"), default="4bit")
     parser.add_argument("--max-gpu-memory-gb", type=float, default=5.0)
     parser.add_argument("--max-new-tokens", type=int, default=192)
+    parser.add_argument(
+        "--max-input-tokens",
+        type=int,
+        default=DEFAULT_MAX_INPUT_TOKENS,
+        help="Fail closed before generation when a prompt exceeds this tokenizer length",
+    )
     args = parser.parse_args(argv)
     if (
         args.limit < 0
@@ -643,11 +711,12 @@ def main(argv: list[str] | None = None) -> int:
         or not 0.0 <= args.temperature <= 2.0
         or args.max_gpu_memory_gb <= 0
         or args.max_new_tokens <= 0
+        or args.max_input_tokens <= 0
     ):
         parser.error(
             "--limit and --retries must be non-negative; "
             "--temperature must be between 0 and 2; "
-            "--max-gpu-memory-gb and --max-new-tokens must be positive"
+            "--max-gpu-memory-gb, --max-new-tokens, and --max-input-tokens must be positive"
         )
     only_ids: set[str] | None = None
     if args.only_ids:
@@ -679,6 +748,7 @@ def main(argv: list[str] | None = None) -> int:
             quantization=args.quantization,
             max_gpu_memory_gb=args.max_gpu_memory_gb,
             max_new_tokens=args.max_new_tokens,
+            max_input_tokens=args.max_input_tokens,
             only_ids=only_ids,
         )
     except (OSError, ValueError, JSONDecodeError) as exc:

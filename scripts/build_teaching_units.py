@@ -33,6 +33,7 @@ DEFAULT_MAX_FILE_BYTES = 8 * 1024 * 1024
 DEFAULT_MAX_INPUT_CHARS = 4000
 DEFAULT_MAX_OUTPUT_CHARS = 6000
 DEFAULT_OVERLAP_CHARS = 400
+_LIST_ITEM = re.compile(r"^(?:[-*+]\s+|•\s+|\d+[.)]\s+)(.+)$")
 
 
 @dataclass
@@ -230,19 +231,46 @@ def _split_plain_sections(text: str, source: str) -> List[Section]:
     return [Section(title=Path(source).stem, body=text, source=source, source_path=source, source_file=Path(source).name, source_sha256=_source_sha256(source), extraction_method="local_text")]
 
 
-def _extract_bullets(text: str) -> List[str]:
-    bullets = []
-    for line in text.splitlines():
-        stripped = line.strip()
-        match = re.match(r"^(?:[-*+]\s+|•\s+|\d+[.)]\s+)(.+)$", stripped)
-        if match:
-            bullets.append(match.group(1).strip())
-    return [b for b in bullets if b]
-
-
 def _split_sentences(text: str) -> List[str]:
     parts = re.split(r"(?<=[.!?])\s+", text.strip())
     return [p.strip() for p in parts if p.strip()]
+
+
+def _note_parts(text: str) -> Iterable[str]:
+    """Keep prose and explicit list items in source order."""
+
+    def meaningful(part: str) -> bool:
+        # Transcript/PDF extraction often turns page decoration into hundreds
+        # of dot-only lines.  They carry no teaching content and can consume
+        # the output budget, but NUL-only corruption must remain visible for
+        # the quality gate instead of disappearing silently.
+        return bool(re.search(r"\w", part, re.UNICODE)) or "\x00" in part
+
+    lines: List[str] = []
+    in_list_item = False
+
+    def flush() -> Iterable[str]:
+        block = "\n".join(lines).strip()
+        if block:
+            if in_list_item:
+                if meaningful(block):
+                    yield block
+            else:
+                yield from (part for part in _split_sentences(block) if meaningful(part))
+
+    for line in text.split("\n"):
+        match = _LIST_ITEM.match(line.strip())
+        if match:
+            yield from flush()
+            lines = [match.group(1).strip()]
+            in_list_item = True
+        elif in_list_item and not line.strip():
+            yield from flush()
+            lines = []
+            in_list_item = False
+        else:
+            lines.append(line)
+    yield from flush()
 
 
 def _readable_cut(text: str, max_chars: int) -> tuple[str, bool]:
@@ -271,15 +299,7 @@ def _readable_cut(text: str, max_chars: int) -> tuple[str, bool]:
 
 
 def _extract_notes(text: str, max_chars: int) -> tuple[str, bool]:
-    bullets = _extract_bullets(text)
-    if bullets:
-        lines = [f"- {item}" for item in bullets]
-    else:
-        sentences = _split_sentences(text)
-        if not sentences:
-            return "", False
-        lines = [f"- {sent}" for sent in sentences]
-    notes = "\n".join(lines).strip()
+    notes = "\n".join(f"- {part}" for part in _note_parts(text))
     return _readable_cut(notes, max_chars)
 
 
@@ -386,16 +406,19 @@ def build_units(
         body = section.body.strip()
         if len(body) < min_chars:
             continue
-        windows = semantic_chunks(body, max_input_chars, overlap_chars)
-        chunk_total = len(windows)
-        source_id = _stable_source_id(section)
-        for idx, window in enumerate(windows, start=1):
+        candidates: List[tuple[dict, str, bool]] = []
+        for window in semantic_chunks(body, max_input_chars, overlap_chars):
             window_text = window["text"].strip()
             if len(window_text) < min_chars:
                 continue
             notes, notes_truncated = _extract_notes(window_text, max_output_chars)
             if not notes:
                 continue
+            candidates.append((window, notes, notes_truncated))
+        chunk_total = len(candidates)
+        source_id = _stable_source_id(section)
+        for idx, (window, notes, notes_truncated) in enumerate(candidates, start=1):
+            window_text = window["text"].strip()
             instruction = (
                 "Extract key facts from the source excerpt as bullet points. "
                 "Use exact terminology from the text and do not add new information."

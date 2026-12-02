@@ -3,6 +3,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from scripts.teaching_unit_quality import extractive_source_coverage
+
 
 def test_build_teaching_units_from_markdown(tmp_path):
     sample = tmp_path / "sample.md"
@@ -68,6 +70,31 @@ def test_long_input_uses_readable_boundaries_and_preserves_chunk_metadata(tmp_pa
     assert all(len(record["source_sha256"]) == 64 for record in records)
     assert all(record["char_end"] > record["char_start"] for record in records)
     assert all(not record["input"].endswith(("Sentence", "contains", "useful")) for record in records)
+
+
+def test_skipped_short_windows_do_not_create_phantom_chunk_gaps(tmp_path):
+    sample = tmp_path / "short-tail.md"
+    sentences = [f"Sentence number {index} contains useful source facts." for index in range(12)]
+    sample.write_text("# Short tail\n\n" + " ".join(sentences), encoding="utf-8")
+
+    output = tmp_path / "teaching_units.jsonl"
+    subprocess.run(
+        [
+            sys.executable,
+            str(Path("scripts") / "build_teaching_units.py"),
+            "--source", str(sample),
+            "--output", str(output),
+            "--min-chars", "100",
+            "--max-input-chars", "120",
+            "--overlap-chars", "0",
+        ],
+        check=True,
+    )
+
+    records = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+    assert records
+    assert {record["chunk_index"] for record in records} == set(range(1, len(records) + 1))
+    assert {record["chunk_total"] for record in records} == {len(records)}
 
 
 def test_long_output_is_marked_when_safely_bounded(tmp_path):
@@ -153,3 +180,40 @@ def test_horizontal_rules_do_not_hide_the_rest_of_a_plain_text_source(tmp_path):
     record = json.loads(output.read_text(encoding="utf-8").splitlines()[0])
     assert "Hello everyone." in record["output"]
     assert "clear prompts guide language models." in record["output"]
+
+
+def test_mixed_prose_and_lists_preserve_source_context(tmp_path):
+    sample = tmp_path / "lesson.txt"
+    sample.write_text(
+        "A running average tracks the central tendency of sensor measurements.\n\n"
+        "1. Add the current observation to the running sum\n"
+        "   before computing the average.\n"
+        "2. Divide by the total count of recorded observations.\n\n"
+        "An empty observation set has no defined average.\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "teaching_units.jsonl"
+
+    subprocess.run(
+        [
+            sys.executable,
+            str(Path("scripts") / "build_teaching_units.py"),
+            "--source", str(sample),
+            "--output", str(output),
+        ],
+        check=True,
+    )
+
+    record = json.loads(output.read_text(encoding="utf-8"))
+    assert record["output"].splitlines() == [
+        "- A running average tracks the central tendency of sensor measurements.",
+        "- Add the current observation to the running sum",
+        "   before computing the average.",
+        "- Divide by the total count of recorded observations.",
+        "- An empty observation set has no defined average.",
+    ]
+    assert record["output_truncated"] is False
+    flags, evidence = extractive_source_coverage(record)
+    assert flags == []
+    assert evidence["source_coverage_ratio"] == 1.0
+    assert evidence["output_line_match_ratio"] == 1.0

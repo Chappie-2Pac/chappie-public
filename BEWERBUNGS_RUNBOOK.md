@@ -136,8 +136,10 @@ und benötigen eine ausdrückliche Freigabe.
 
 Für die noch offene semantische Abnahme werden zwei unabhängige Review-Dateien
 mit identischen Unit-IDs benötigt. Jede Datei muss das Schema
-`teaching-unit-review-v1`, eine eigene Reviewer-ID und den SHA-256-Hash des
-exakt bewerteten Packets tragen. Pro Unit stehen `decision`
+`teaching-unit-review-v1`, eine eigene Reviewer-ID sowie die Hash-Bindung an
+das exakt bewertete Packet und bei der echten Gold-Abnahme an die vollständige
+`quality_filtered.jsonl` tragen; der interaktive Pfad setzt
+`reviewer_kind=human_independent`. Pro Unit stehen `decision`
 (`accept`/`reject`) und alle fünf Rubrikdimensionen. Der Auswerter bleibt
 standardmäßig bei weniger als 200 gemeinsamen Units, weniger als 20 Controls,
 fehlenden Dimensionen, falschem Packet-Hash, Cohen-Kappa unter 0,8 oder
@@ -145,22 +147,41 @@ ungeklärten Entscheidungs- bzw. Rubrikdifferenzen blockiert:
 
 ```bash
 python3 scripts/build_teaching_review_packet.py \
-  --input <quality_units.jsonl> --output <gold_packet.json> \
+  --input <quality_filtered.jsonl> --output <gold_packet.json> \
   --limit 200 --include-accepted --stratified --control-count 20
 
 python3 scripts/preflight_teaching_review_packet.py \
-  --input <gold_packet.json> --report <gold_packet.preflight.json>
+  --input <gold_packet.json> --records <quality_filtered.jsonl> \
+  --report <gold_packet.preflight.json>
 
 python3 scripts/review_teaching_packet.py \
-  --input <gold_packet.json> --output <review_a.json> --reviewer reviewer-a
+  --input <gold_packet.json> --records <quality_filtered.jsonl> \
+  --output <review_a.json> --reviewer reviewer-a
 python3 scripts/review_teaching_packet.py \
-  --input <gold_packet.json> --output <review_b.json> --reviewer reviewer-b
+  --input <gold_packet.json> --records <quality_filtered.jsonl> \
+  --output <review_b.json> --reviewer reviewer-b
 
 python3 scripts/evaluate_review_agreement.py \
   --packet <gold_packet.json> \
+  --records <quality_filtered.jsonl> \
   --review-a <review_a.json> --review-b <review_b.json> \
-  --report <agreement.json>
+  --report <agreement.json> --mode human-gate
 ```
+
+Bleiben Entscheidungs- oder Rubrikdifferenzen bestehen, bewertet ein dritter
+unabhängiger Reviewer die betroffenen Units mit derselben Volltextdatei. Die
+Adjudication-Datei kann mit demselben interaktiven Pfad erzeugt werden:
+
+```bash
+python3 scripts/review_teaching_packet.py \
+  --input <gold_packet.json> --records <quality_filtered.jsonl> \
+  --output <adjudication.json> --reviewer adjudicator-c
+```
+
+Anschließend wird sie zusätzlich über `--adjudication <adjudication.json>` an
+den Auswerter übergeben. Die Datei
+`<quality_filtered.jsonl>` muss dabei bytegleich die JSONL-Datei sein, aus der das
+Packet gebaut wurde; Packet und JSONL sollten gemeinsam archiviert werden.
 
 Der Packet-Befehl erzeugt nur eine nachvollziehbare Stichprobe: alle 200
 Entscheidungen bleiben zunächst `pending`. Die 20 Controls sind akzeptierte
@@ -181,7 +202,7 @@ hash-gebundene Lauf verwendet werden:
       --output <automated_review_a.json> \
       --reviewer automated-qwen-a \
       --profile faithful \
-      --records <quality_units.jsonl>
+      --records <quality_filtered.jsonl>
 
 Für eine zweite technische Gegenprobe kann derselbe Befehl mit einer anderen
 Reviewer-ID und dem Profil skeptical laufen. Unsichere, gekürzte oder

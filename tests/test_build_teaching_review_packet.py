@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -58,6 +59,7 @@ def test_teaching_review_packet_is_bounded_and_pending(tmp_path):
     report = json.loads(packet.read_text(encoding="utf-8"))
     assert report["total_records"] == 3
     assert report["flagged_records"] == 2
+    assert report["input_sha256"] == hashlib.sha256(source.read_bytes()).hexdigest()
     assert report["packet_items"] == 1
     assert report["items"][0]["id"] == "review-high"
     assert report["items"][0]["review_decision"] == "pending"

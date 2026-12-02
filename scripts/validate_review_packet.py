@@ -108,6 +108,14 @@ def validate(path: Path, require_resolved: bool = False) -> dict[str, Any]:
             dimensions.get(name) == "fail" for name in REVIEW_DIMENSIONS
         ):
             errors.append({"index": index, "id": record_id, "kind": "retain_with_failed_dimension"})
+        if decision in {"reject", "repair"} and not any(
+            dimensions.get(name) == "fail" for name in REVIEW_DIMENSIONS
+        ):
+            errors.append({
+                "index": index,
+                "id": record_id,
+                "kind": "reject_without_failed_dimension",
+            })
     if require_resolved and counts["decision_pending"]:
         errors.append({"kind": "pending_decisions", "count": counts["decision_pending"]})
     return {

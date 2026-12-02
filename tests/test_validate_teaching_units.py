@@ -3,6 +3,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from scripts.validate_teaching_units import validate
+
 
 def test_validator_reports_truncation_marker_and_missing_fields(tmp_path):
     source = tmp_path / "units.jsonl"
@@ -39,6 +41,26 @@ def test_validator_reports_truncation_marker_and_missing_fields(tmp_path):
     assert report["status"] == "review"
     assert report["counts"]["trailing_cut_markers"] == 1
     assert report["counts"]["missing_required_fields"] == 1
+
+
+def test_validator_does_not_call_source_ellipsis_a_cut_for_safe_builder_units(tmp_path):
+    source = tmp_path / "units.jsonl"
+    source.write_text(
+        json.dumps(
+            {
+                "id": "builder",
+                "instruction": "Extract facts.",
+                "input": "A source passage ends with an intentional ellipsis...",
+                "output": "- A source passage ends with an intentional ellipsis...",
+                "input_boundary_safe": True,
+                "output_boundary_safe": True,
+                "output_truncated": False,
+            }
+        ) + "\n",
+        encoding="utf-8",
+    )
+    report = validate(source)
+    assert report["counts"].get("trailing_cut_markers", 0) == 0
 
 
 def test_validator_detects_incomplete_chunk_groups(tmp_path):

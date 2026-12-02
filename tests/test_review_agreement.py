@@ -359,3 +359,182 @@ def test_cli_requires_independent_reviewers_and_packet_binding(tmp_path: Path) -
     assert result.returncode == 1
     data = json.loads(report.read_text(encoding="utf-8"))
     assert any(error["kind"] == "packet_hash_mismatch" for error in data["errors"])
+
+
+def test_cli_binds_full_evidence_to_both_reviewers(tmp_path: Path) -> None:
+    packet = tmp_path / "packet.json"
+    records = tmp_path / "records.jsonl"
+    review_a = tmp_path / "a.json"
+    review_b = tmp_path / "b.json"
+    report = tmp_path / "report.json"
+    packet.write_text(
+        json.dumps({
+            "schema": "teaching-unit-review-v1",
+            "items": [{"id": f"u{i}", "control": i == 0} for i in range(10)],
+        }) + "\n",
+        encoding="utf-8",
+    )
+    records.write_text(
+        "".join(
+            json.dumps({"unit_id": f"u{i}", "input": f"source {i}", "output": f"unit {i}"}) + "\n"
+            for i in range(10)
+        ),
+        encoding="utf-8",
+    )
+    packet_payload = json.loads(packet.read_text(encoding="utf-8"))
+    packet_payload["input_sha256"] = hashlib.sha256(records.read_bytes()).hexdigest()
+    packet.write_text(json.dumps(packet_payload) + "\n", encoding="utf-8")
+    packet_hash = hashlib.sha256(packet.read_bytes()).hexdigest()
+    records_hash = hashlib.sha256(records.read_bytes()).hexdigest()
+    full_reviews = {
+        record_id: {
+            **review,
+            "evidence_mode": "full_jsonl_record",
+            "evidence_truncated": {"source": False, "unit": False},
+        }
+        for record_id, review in _varied_reviews().items()
+    }
+    payload_base = {
+        "schema": "teaching-unit-review-v1",
+        "reviewer_kind": "human_independent",
+        "packet_sha256": packet_hash,
+        "records_sha256": records_hash,
+        "evidence_mode": "full_jsonl_record",
+        "reviews": full_reviews,
+    }
+    for path, reviewer in ((review_a, "human-a"), (review_b, "human-b")):
+        path.write_text(json.dumps({**payload_base, "reviewer": reviewer}) + "\n", encoding="utf-8")
+
+    command = [
+        sys.executable,
+        "scripts/evaluate_review_agreement.py",
+        "--packet", str(packet),
+        "--records", str(records),
+        "--review-a", str(review_a),
+        "--review-b", str(review_b),
+        "--report", str(report),
+        "--mode", "human-gate",
+        "--min-items", "4",
+        "--min-controls", "1",
+        "--min-kappa", "0",
+    ]
+    result = subprocess.run(command, check=False, capture_output=True, text=True)
+    assert result.returncode == 0
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert data["human_gate"] == "pass"
+    assert data["reviewer_metadata"]["a"]["records_sha256"] == records_hash
+
+    changed = json.loads(review_b.read_text(encoding="utf-8"))
+    changed["records_sha256"] = "0" * 64
+    review_b.write_text(json.dumps(changed) + "\n", encoding="utf-8")
+    result = subprocess.run(command, check=False, capture_output=True, text=True)
+    assert result.returncode == 1
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert any(error["kind"] == "records_hash_mismatch" for error in data["errors"])
+
+
+def test_cli_rejects_missing_full_records_and_unbound_review_items(tmp_path: Path) -> None:
+    packet = tmp_path / "packet.json"
+    records = tmp_path / "records.jsonl"
+    review_a = tmp_path / "a.json"
+    review_b = tmp_path / "b.json"
+    report = tmp_path / "report.json"
+    packet.write_text(
+        json.dumps({
+            "schema": "teaching-unit-review-v1",
+            "items": [{"id": f"u{i}", "control": i == 0} for i in range(2)],
+        }) + "\n",
+        encoding="utf-8",
+    )
+    records.write_text(
+        json.dumps({"unit_id": "u0", "input": "source", "output": "unit"}) + "\n",
+        encoding="utf-8",
+    )
+    packet_payload = json.loads(packet.read_text(encoding="utf-8"))
+    packet_payload["input_sha256"] = hashlib.sha256(records.read_bytes()).hexdigest()
+    packet.write_text(json.dumps(packet_payload) + "\n", encoding="utf-8")
+    packet_hash = hashlib.sha256(packet.read_bytes()).hexdigest()
+    records_hash = hashlib.sha256(records.read_bytes()).hexdigest()
+    review_payload = {
+        "schema": "teaching-unit-review-v1",
+        "reviewer": "human-a",
+        "reviewer_kind": "human_independent",
+        "packet_sha256": packet_hash,
+        "records_sha256": records_hash,
+        "evidence_mode": "full_jsonl_record",
+        "reviews": {
+            "u0": {
+                **_review(),
+                "evidence_mode": "packet_excerpt",
+                "evidence_truncated": {"source": False, "unit": False},
+            },
+            "u1": _review(),
+        },
+    }
+    review_a.write_text(json.dumps(review_payload) + "\n", encoding="utf-8")
+    review_b.write_text(json.dumps({**review_payload, "reviewer": "human-b"}) + "\n", encoding="utf-8")
+    command = [
+        sys.executable,
+        "scripts/evaluate_review_agreement.py",
+        "--packet", str(packet),
+        "--records", str(records),
+        "--review-a", str(review_a),
+        "--review-b", str(review_b),
+        "--report", str(report),
+        "--mode", "human-gate",
+        "--min-items", "1",
+        "--min-controls", "1",
+        "--min-kappa", "0",
+    ]
+    result = subprocess.run(command, check=False, capture_output=True, text=True)
+    assert result.returncode == 1
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert any(error["kind"] == "full_records_missing_ids" for error in data["errors"])
+    assert any(error["kind"] == "review_item_evidence_not_full" for error in data["errors"])
+
+
+def test_human_gate_requires_full_records_argument(tmp_path: Path) -> None:
+    packet = tmp_path / "packet.json"
+    review_a = tmp_path / "a.json"
+    review_b = tmp_path / "b.json"
+    report = tmp_path / "report.json"
+    packet.write_text(
+        json.dumps({
+            "schema": "teaching-unit-review-v1",
+            "items": [{"id": f"u{i}", "control": i == 0} for i in range(10)],
+        }) + "\n",
+        encoding="utf-8",
+    )
+    packet_hash = hashlib.sha256(packet.read_bytes()).hexdigest()
+    for path, reviewer in ((review_a, "human-a"), (review_b, "human-b")):
+        path.write_text(
+            json.dumps({
+                "schema": "teaching-unit-review-v1",
+                "reviewer": reviewer,
+                "reviewer_kind": "human_independent",
+                "packet_sha256": packet_hash,
+                "reviews": _varied_reviews(),
+            }) + "\n",
+            encoding="utf-8",
+        )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "scripts/evaluate_review_agreement.py",
+            "--packet", str(packet),
+            "--review-a", str(review_a),
+            "--review-b", str(review_b),
+            "--report", str(report),
+            "--mode", "human-gate",
+            "--min-items", "4",
+            "--min-controls", "1",
+            "--min-kappa", "0",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 1
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert any(error["kind"] == "full_records_file_required" for error in data["errors"])

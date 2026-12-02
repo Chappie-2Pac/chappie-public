@@ -13,9 +13,16 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import sys
 from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.llm_review_teaching_packet import ReviewDataError, _full_evidence, _load_full_records
 
 
 REVIEW_DIMENSIONS = (
@@ -115,6 +122,9 @@ def load_reviews(
             "reviewer",
             "packet",
             "packet_sha256",
+            "records",
+            "records_sha256",
+            "evidence_mode",
             "reviewer_kind",
             "role",
             "rubric_version",
@@ -144,6 +154,8 @@ def load_reviews(
             "raw_decision": raw.get("decision", raw.get("review_decision")),
             "dimensions": dimensions,
             "notes": str(raw.get("notes") or raw.get("review_notes") or ""),
+            "evidence_mode": raw.get("evidence_mode"),
+            "evidence_truncated": raw.get("evidence_truncated"),
         }
         raw_decision = str(raw.get("decision", raw.get("review_decision")) or "").strip().casefold()
         if decision is None and raw_decision != "pending":
@@ -151,7 +163,11 @@ def load_reviews(
     return records, errors, metadata
 
 
-def _review_contract_errors(reviews: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+def _review_contract_errors(
+    reviews: dict[str, dict[str, Any]],
+    *,
+    require_full_evidence: bool = False,
+) -> list[dict[str, Any]]:
     """Return semantic contract errors that a loader cannot infer from labels alone."""
 
     errors: list[dict[str, Any]] = []
@@ -188,6 +204,30 @@ def _review_contract_errors(reviews: dict[str, dict[str, Any]]) -> list[dict[str
                 "kind": "reject_without_failed_dimension",
                 "id": record_id,
             })
+        evidence_truncated = review.get("evidence_truncated")
+        if decision == "accept" and isinstance(evidence_truncated, dict) and any(
+            evidence_truncated.get(name) is True for name in ("source", "unit")
+        ):
+            errors.append({
+                "kind": "accept_with_truncated_evidence",
+                "id": record_id,
+            })
+        if require_full_evidence and decision in {"accept", "reject"}:
+            if review.get("evidence_mode") != "full_jsonl_record":
+                errors.append({
+                    "kind": "review_item_evidence_not_full",
+                    "id": record_id,
+                    "evidence_mode": review.get("evidence_mode"),
+                })
+            if (
+                not isinstance(evidence_truncated, dict)
+                or any(evidence_truncated.get(name) is True for name in ("source", "unit"))
+            ):
+                errors.append({
+                    "kind": "review_item_evidence_truncated_or_unmarked",
+                    "id": record_id,
+                    "evidence_truncated": evidence_truncated,
+                })
     return errors
 
 
@@ -223,16 +263,26 @@ def evaluate(
     min_items: int = 200,
     min_kappa: float = 0.8,
     min_controls: int = 20,
+    require_full_evidence: bool = False,
 ) -> dict[str, Any]:
     errors = [
         *[dict(error, reviewer="a") for error in (errors_a or [])],
         *[dict(error, reviewer="b") for error in (errors_b or [])],
         *(extra_errors or []),
-        *[dict(error, reviewer="a") for error in _review_contract_errors(reviewer_a)],
-        *[dict(error, reviewer="b") for error in _review_contract_errors(reviewer_b)],
+        *[dict(error, reviewer="a") for error in _review_contract_errors(
+            reviewer_a,
+            require_full_evidence=require_full_evidence,
+        )],
+        *[dict(error, reviewer="b") for error in _review_contract_errors(
+            reviewer_b,
+            require_full_evidence=require_full_evidence,
+        )],
         *[
             dict(error, reviewer="adjudication")
-            for error in _review_contract_errors(adjudication or {})
+            for error in _review_contract_errors(
+                adjudication or {},
+                require_full_evidence=require_full_evidence,
+            )
         ],
     ]
     ids_a = set(reviewer_a)
@@ -405,6 +455,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--review-a", type=Path, required=True)
     parser.add_argument("--review-b", type=Path, required=True)
     parser.add_argument("--packet", type=Path, required=True, help="The exact packet both reviewers must cover")
+    parser.add_argument(
+        "--records",
+        type=Path,
+        help=(
+            "Full JSONL evidence used by both reviewers; when supplied, both review files "
+            "must carry the matching records hash and full_jsonl_record evidence mode."
+        ),
+    )
     parser.add_argument("--adjudication", type=Path)
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--min-items", type=int, default=200)
@@ -416,7 +474,8 @@ def main(argv: list[str] | None = None) -> int:
         default="diagnostics",
         help=(
             "diagnostics reports agreement without asserting human provenance; "
-            "human-gate additionally requires reviewer_kind=human_independent"
+            "human-gate additionally requires reviewer_kind=human_independent "
+            "and --records full-evidence binding"
         ),
     )
     args = parser.parse_args(argv)
@@ -436,12 +495,66 @@ def main(argv: list[str] | None = None) -> int:
 
     reviewer_a = str(metadata_a.get("reviewer") or "").strip()
     reviewer_b = str(metadata_b.get("reviewer") or "").strip()
+    if args.mode == "human-gate" and not args.records:
+        extra_errors.append({
+            "kind": "full_records_file_required",
+            "reviewer": "metadata",
+            "message": "human-gate requires --records so the complete evidence is hash-bound",
+        })
     if not reviewer_a:
         extra_errors.append({"kind": "missing_reviewer_identity", "reviewer": "a"})
     if not reviewer_b:
         extra_errors.append({"kind": "missing_reviewer_identity", "reviewer": "b"})
     if reviewer_a and reviewer_b and reviewer_a == reviewer_b:
         extra_errors.append({"kind": "reviewer_identity_not_independent", "reviewer": reviewer_a})
+
+    records_sha256 = ""
+    if args.records:
+        try:
+            records_sha256 = hashlib.sha256(args.records.read_bytes()).hexdigest()
+        except OSError as exc:
+            extra_errors.append({"kind": "records_read_error", "reviewer": "records", "error": str(exc)})
+    metadata_records = {
+        label: str(metadata.get("records_sha256") or "").strip()
+        for label, metadata in (("a", metadata_a), ("b", metadata_b))
+    }
+    if metadata_records["a"] or metadata_records["b"]:
+        if not metadata_records["a"] or not metadata_records["b"]:
+            extra_errors.append({
+                "kind": "review_evidence_mismatch",
+                "reviewer": "metadata",
+                "records_sha256": metadata_records,
+            })
+        elif metadata_records["a"] != metadata_records["b"]:
+            extra_errors.append({
+                "kind": "records_hash_mismatch_between_reviewers",
+                "reviewer": "metadata",
+                "records_sha256": metadata_records,
+            })
+        if metadata_a.get("evidence_mode") != metadata_b.get("evidence_mode"):
+            extra_errors.append({
+                "kind": "review_evidence_mode_mismatch",
+                "reviewer": "metadata",
+                "evidence_mode": {
+                    "a": metadata_a.get("evidence_mode"),
+                    "b": metadata_b.get("evidence_mode"),
+                },
+            })
+    if args.records:
+        for label, metadata in (("a", metadata_a), ("b", metadata_b)):
+            if metadata.get("evidence_mode") != "full_jsonl_record":
+                extra_errors.append({
+                    "kind": "review_evidence_not_full",
+                    "reviewer": label,
+                    "evidence_mode": metadata.get("evidence_mode"),
+                })
+            if not records_sha256 or metadata.get("records_sha256") != records_sha256:
+                extra_errors.append({
+                    "kind": "records_hash_mismatch",
+                    "reviewer": label,
+                    "expected": records_sha256 or None,
+                    "actual": metadata.get("records_sha256"),
+                })
 
     packet_sha256 = ""
     packet_payload: object | None = None
@@ -491,6 +604,20 @@ def main(argv: list[str] | None = None) -> int:
                 "reviewer": "adjudication",
                 "reviewer_kind": adjudication_metadata.get("reviewer_kind"),
             })
+        if args.records:
+            if adjudication_metadata.get("evidence_mode") != "full_jsonl_record":
+                extra_errors.append({
+                    "kind": "review_evidence_not_full",
+                    "reviewer": "adjudication",
+                    "evidence_mode": adjudication_metadata.get("evidence_mode"),
+                })
+            if not records_sha256 or adjudication_metadata.get("records_sha256") != records_sha256:
+                extra_errors.append({
+                    "kind": "records_hash_mismatch",
+                    "reviewer": "adjudication",
+                    "expected": records_sha256 or None,
+                    "actual": adjudication_metadata.get("records_sha256"),
+                })
     expected_ids: set[str] | None = None
     expected_control_ids: set[str] | None = None
     if packet_payload is None:
@@ -518,6 +645,57 @@ def main(argv: list[str] | None = None) -> int:
                 for item in packet_items
                 if isinstance(item, dict) and item.get("control") is True
             }
+            if args.records:
+                packet_input_sha256 = str(packet_payload.get("input_sha256") or "").strip()
+                if not packet_input_sha256:
+                    extra_errors.append({
+                        "kind": "packet_missing_input_sha256",
+                        "reviewer": "packet",
+                    })
+                elif not records_sha256 or packet_input_sha256 != records_sha256:
+                    extra_errors.append({
+                        "kind": "records_packet_hash_mismatch",
+                        "reviewer": "packet",
+                        "expected": packet_input_sha256,
+                        "actual": records_sha256 or None,
+                    })
+                try:
+                    full_records, full_records_hash = _load_full_records(
+                        args.records,
+                        expected_ids,
+                    )
+                    missing_records = sorted(expected_ids - set(full_records))
+                    if missing_records:
+                        extra_errors.append({
+                            "kind": "full_records_missing_ids",
+                            "reviewer": "records",
+                            "ids": missing_records[:100],
+                        })
+                    if records_sha256 and full_records_hash != records_sha256:
+                        extra_errors.append({
+                            "kind": "records_hash_mismatch_during_load",
+                            "reviewer": "records",
+                        })
+                    for item in packet_items:
+                        record_id = str(item.get("id") or item.get("unit_id") or "").strip()
+                        record = full_records.get(record_id)
+                        if record is None:
+                            continue
+                        try:
+                            _full_evidence(item, record)
+                        except ReviewDataError as exc:
+                            extra_errors.append({
+                                "kind": "full_record_evidence_error",
+                                "reviewer": "records",
+                                "id": record_id,
+                                "error": str(exc),
+                            })
+                except (OSError, ReviewDataError) as exc:
+                    extra_errors.append({
+                        "kind": "full_records_error",
+                        "reviewer": "records",
+                        "error": str(exc),
+                    })
         except (AttributeError, TypeError, ValueError) as exc:
             extra_errors.append({"kind": "invalid_packet", "reviewer": "packet", "error": str(exc)})
     report = evaluate(
@@ -532,6 +710,7 @@ def main(argv: list[str] | None = None) -> int:
         min_items=args.min_items,
         min_kappa=args.min_kappa,
         min_controls=args.min_controls,
+        require_full_evidence=bool(args.records),
     )
     report["packet_sha256"] = packet_sha256 or None
     report["reviewer_metadata"] = {
@@ -539,6 +718,8 @@ def main(argv: list[str] | None = None) -> int:
             "reviewer": reviewer_a or None,
             "schema": metadata_a.get("schema"),
             "packet_sha256": metadata_a.get("packet_sha256"),
+            "records_sha256": metadata_a.get("records_sha256"),
+            "evidence_mode": metadata_a.get("evidence_mode"),
             "reviewer_kind": metadata_a.get("reviewer_kind"),
             "role": metadata_a.get("role"),
             "rubric_version": metadata_a.get("rubric_version"),
@@ -549,6 +730,8 @@ def main(argv: list[str] | None = None) -> int:
             "reviewer": reviewer_b or None,
             "schema": metadata_b.get("schema"),
             "packet_sha256": metadata_b.get("packet_sha256"),
+            "records_sha256": metadata_b.get("records_sha256"),
+            "evidence_mode": metadata_b.get("evidence_mode"),
             "reviewer_kind": metadata_b.get("reviewer_kind"),
             "role": metadata_b.get("role"),
             "rubric_version": metadata_b.get("rubric_version"),
@@ -561,6 +744,8 @@ def main(argv: list[str] | None = None) -> int:
             "reviewer": str(adjudication_metadata.get("reviewer") or "").strip() or None,
             "schema": adjudication_metadata.get("schema"),
             "packet_sha256": adjudication_metadata.get("packet_sha256"),
+            "records_sha256": adjudication_metadata.get("records_sha256"),
+            "evidence_mode": adjudication_metadata.get("evidence_mode"),
             "reviewer_kind": adjudication_metadata.get("reviewer_kind"),
             "role": adjudication_metadata.get("role"),
             "rubric_version": adjudication_metadata.get("rubric_version"),

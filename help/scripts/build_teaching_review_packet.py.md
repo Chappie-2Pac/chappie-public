@@ -27,9 +27,31 @@ python scripts/build_teaching_review_packet.py \
 ```
 
 Die Controls sind bereits akzeptierte Vergleichsfälle, keine unabhängigen
-semantischen Goldlabels. Zwei unabhängige Reviewer-Dateien werden anschließend
-mit `scripts/review_teaching_packet.py` erzeugt und mit
-`scripts/evaluate_review_agreement.py --packet <gold_packet.json> ...`
-ausgewertet. Der Auswerter bindet beide Dateien an den exakten Packet-Hash und
-blockiert bei fehlenden Reviews, fehlenden Rubrikdimensionen oder ungeklärten
-Entscheidungs- bzw. Rubrikdifferenzen.
+semantischen Goldlabels. Für die echte Gold-Prüfung muss dieselbe, bytegleiche
+JSONL-Datei mit `--records` verwendet werden; der Packet-Builder schreibt ihre
+`input_sha256`-Bindung in das Packet:
+
+```bash
+python3 scripts/review_teaching_packet.py \
+  --input storage/pipelines/<run_id>/teaching_gold_200.json \
+  --records storage/pipelines/<run_id>/quality_filtered.jsonl \
+  --output storage/pipelines/<run_id>/review_a.json \
+  --reviewer reviewer-a
+python3 scripts/review_teaching_packet.py \
+  --input storage/pipelines/<run_id>/teaching_gold_200.json \
+  --records storage/pipelines/<run_id>/quality_filtered.jsonl \
+  --output storage/pipelines/<run_id>/review_b.json \
+  --reviewer reviewer-b
+python3 scripts/evaluate_review_agreement.py \
+  --packet storage/pipelines/<run_id>/teaching_gold_200.json \
+  --records storage/pipelines/<run_id>/quality_filtered.jsonl \
+  --review-a storage/pipelines/<run_id>/review_a.json \
+  --review-b storage/pipelines/<run_id>/review_b.json \
+  --report storage/pipelines/<run_id>/agreement.json \
+  --mode human-gate
+```
+
+Der Auswerter bindet beide Dateien an den exakten Packet- und JSONL-Hash,
+verlangt `evidence_mode=full_jsonl_record` und blockiert bei fehlenden
+Reviews, fehlenden Rubrikdimensionen oder ungeklärten Entscheidungs- bzw.
+Rubrikdifferenzen.
