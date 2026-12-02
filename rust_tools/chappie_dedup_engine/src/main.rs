@@ -158,6 +158,11 @@ fn main() -> anyhow::Result<()> {
 
     let mut seen_hashes: HashSet<String> = HashSet::new();
     let mut shingle_sets: Vec<HashSet<String>> = Vec::new();
+    // Bounded posting lists keep near-duplicate checks sub-quadratic on large
+    // corpora. Common shingles are poor candidates; the exact Jaccard check
+    // below still decides every retained candidate.
+    const MAX_SHINGLE_POSTINGS: usize = 256;
+    let mut shingle_index: HashMap<String, Vec<usize>> = HashMap::new();
     let mut invalid_json = 0usize;
     let mut missing_text = 0usize;
     let mut short_text = 0usize;
@@ -196,14 +201,29 @@ fn main() -> anyhow::Result<()> {
 
             let sh = shingles(&norm, args.shingle_size);
             let mut duplicate = false;
-            for prev in &shingle_sets {
-                if jaccard(&sh, prev) >= args.jaccard_threshold {
-                    duplicate = true;
-                    break;
+            let mut candidate_indices: HashSet<usize> = HashSet::new();
+            for shingle in &sh {
+                if let Some(postings) = shingle_index.get(shingle) {
+                    candidate_indices.extend(postings.iter().copied());
+                }
+            }
+            for candidate_index in candidate_indices {
+                if let Some(prev) = shingle_sets.get(candidate_index) {
+                    if jaccard(&sh, prev) >= args.jaccard_threshold {
+                        duplicate = true;
+                        break;
+                    }
                 }
             }
             if duplicate {
                 continue;
+            }
+            let record_index = shingle_sets.len();
+            for shingle in &sh {
+                let postings = shingle_index.entry(shingle.clone()).or_default();
+                if postings.len() < MAX_SHINGLE_POSTINGS {
+                    postings.push(record_index);
+                }
             }
             shingle_sets.push(sh);
 
