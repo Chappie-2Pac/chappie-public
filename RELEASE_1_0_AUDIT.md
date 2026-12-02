@@ -163,6 +163,14 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
   1.788 `pending` und `promotion: blocked`; der Review-Pfad hat keine
   Promotion-Semantik. Der separate Trainingsvertrag blockiert zusätzlich
   Quality-/Provenienz-Reviews vor jedem lokalen Trainer.
+- Die nicht-promotende Vorprüfung des aktuellen 200er-Gold-Packets erfasste
+  20 Controls und 200 `pending`-Entscheidungen. 195 Units tragen mindestens
+  ein Triage-Risiko (u.a. 180 bestehende Quality-Flags, 190 gekürzte
+  Quellen-Auszuege, 158 gekürzte Ausgaben, 38 niedrige Quellenabdeckungen,
+  17 schwache lexikalische Ausgabestützen, 26 nicht wortgleiche Ausgabezeilen
+  und 39 Duplikat-Treffer; Kategorien können sich überschneiden). Fünf Units
+  waren in dieser Vorprüfung risikofrei; auch dort bleibt `promotion: blocked`,
+  weil die Vorprüfung keine semantische oder menschliche Freigabe ersetzt.
 - Der Curator-Export des historischen DB-Bestands ergab 66 akzeptierte,
   1.959 Review- und 2 verworfene Records. Die 1.879 Quellen ohne explizite
   Review-Entscheidung bleiben fail-closed außerhalb des Trainingssets.
