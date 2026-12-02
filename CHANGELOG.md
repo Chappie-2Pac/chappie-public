@@ -37,6 +37,8 @@ been published.
   avoidable truncation while keeping every remaining boundary case fail-closed.
 - The quality gate now records deterministic extractive source coverage and
   exact output-line fidelity, routing incomplete or non-source lines to review.
+- The source audit now resolves inventory-relative paths and treats ambiguous
+  duplicate basenames as review instead of claiming false coverage.
 - The lexical quality checks are deliberately not presented as semantic proof;
   human review remains required for claims of factual or semantic perfection.
 

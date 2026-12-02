@@ -86,3 +86,34 @@ def test_teaching_unit_audit_records_explicit_rubric_review(tmp_path: Path):
     assert report["manual_sample_pending"] == 0
     assert report["manual_review_pass"] is True
     assert report["manual_review_sample"][0]["review_status"] == "accept"
+
+
+def test_teaching_unit_audit_does_not_guess_duplicate_basenames(tmp_path: Path):
+    source_root = tmp_path / "sources"
+    first = source_root / "one" / "lesson.txt"
+    second = source_root / "two" / "lesson.txt"
+    first.parent.mkdir(parents=True)
+    second.parent.mkdir(parents=True)
+    first.write_text("First lesson source.", encoding="utf-8")
+    second.write_text("Second lesson source.", encoding="utf-8")
+    units = tmp_path / "units.jsonl"
+    units.write_text(
+        json.dumps(
+            {
+                "unit_id": "ambiguous",
+                "source_file": "lesson.txt",
+                "input": "First lesson source.",
+                "output": "- First lesson source.",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    report = audit(units, source_root, sample_size=0)
+
+    assert report["source_inventory"]["represented_sources"] == 0
+    assert report["source_inventory"]["unit_reference_issues"] == {
+        "ambiguous_source_basename": 1
+    }
+    assert report["status"] == "review"

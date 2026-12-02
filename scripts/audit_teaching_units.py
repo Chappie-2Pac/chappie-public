@@ -95,6 +95,54 @@ def _source_name(unit: dict[str, Any]) -> str | None:
     return Path(value.strip()).name
 
 
+def _source_value(unit: dict[str, Any]) -> str | None:
+    value = unit.get("source_path") or unit.get("source_file") or unit.get("source")
+    if isinstance(value, dict):
+        value = value.get("path") or value.get("file")
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return value.strip()
+
+
+def _resolve_source_key(
+    unit: dict[str, Any],
+    source_root: Path,
+    inventory_by_relative: dict[str, Path],
+    inventory_by_name: dict[str, list[str]],
+) -> tuple[str | None, str | None]:
+    """Resolve a unit to one inventory-relative path without basename guessing."""
+
+    raw = _source_value(unit)
+    if not raw:
+        return None, "missing_source_reference"
+
+    candidate = Path(raw).expanduser()
+    if candidate.is_absolute():
+        try:
+            relative = candidate.resolve().relative_to(source_root)
+        except ValueError:
+            return None, "source_outside_inventory"
+        key = relative.as_posix()
+        return (key, None) if key in inventory_by_relative else (None, "source_not_in_inventory")
+
+    direct = (source_root / candidate).resolve()
+    try:
+        relative = direct.relative_to(source_root)
+    except ValueError:
+        return None, "source_outside_inventory"
+    direct_key = relative.as_posix()
+    if direct_key in inventory_by_relative:
+        return direct_key, None
+
+    basename = candidate.name
+    matches = inventory_by_name.get(basename, [])
+    if len(matches) == 1:
+        return matches[0], None
+    if len(matches) > 1:
+        return None, "ambiguous_source_basename"
+    return None, "source_not_in_inventory"
+
+
 def _file_metadata(path: Path, source_root: Path) -> dict[str, Any]:
     relative = path.relative_to(source_root).as_posix()
     try:
@@ -134,21 +182,44 @@ def audit(
         (path for path in source_root.rglob("*") if path.is_file()),
         key=lambda path: path.relative_to(source_root).as_posix(),
     ) if source_root.is_dir() else []
+    inventory_by_relative = {
+        path.relative_to(source_root).as_posix(): path for path in inventory
+    }
+    inventory_by_name: dict[str, list[str]] = defaultdict(list)
+    for relative in inventory_by_relative:
+        inventory_by_name[Path(relative).name].append(relative)
     unit_counts: Counter[str] = Counter()
     unit_statuses: dict[str, Counter[str]] = defaultdict(Counter)
+    source_reference_issues: Counter[str] = Counter()
+    source_reference_examples: list[dict[str, str]] = []
     for unit in units:
-        name = _source_name(unit)
-        if name:
-            unit_counts[name] += 1
+        key, issue = _resolve_source_key(
+            unit,
+            source_root,
+            inventory_by_relative,
+            inventory_by_name,
+        )
+        if key:
+            unit_counts[key] += 1
             status = str(unit.get("quality_status") or unit.get("decision") or "unclassified")
-            unit_statuses[name][status] += 1
+            unit_statuses[key][status] += 1
+        elif issue:
+            source_reference_issues[issue] += 1
+            if len(source_reference_examples) < 20:
+                source_reference_examples.append(
+                    {
+                        "unit_id": str(unit.get("unit_id") or unit.get("id") or ""),
+                        "reference": _source_value(unit) or "",
+                        "reason": issue,
+                    }
+                )
 
     source_records: list[dict[str, Any]] = []
     status_counts: Counter[str] = Counter()
     for path in inventory:
         record = _file_metadata(path, source_root)
-        name = path.name
-        if name in unit_counts:
+        relative = record["relative_path"]
+        if relative in unit_counts:
             status = "represented"
             reason = "at_least_one_unit_emitted"
         elif path.suffix.lower() not in allowed:
@@ -176,8 +247,8 @@ def audit(
             {
                 "status": status,
                 "reason": reason,
-                "unit_count": unit_counts.get(name, 0),
-                "unit_statuses": dict(sorted(unit_statuses.get(name, {}).items())),
+                "unit_count": unit_counts.get(relative, 0),
+                "unit_statuses": dict(sorted(unit_statuses.get(relative, {}).items())),
             }
         )
         status_counts[reason] += 1
@@ -258,6 +329,8 @@ def audit(
             "represented_sources": represented,
             "coverage": round(represented / total_sources, 6) if total_sources else None,
             "status_reasons": dict(sorted(status_counts.items())),
+            "unit_reference_issues": dict(sorted(source_reference_issues.items())),
+            "unit_reference_issue_examples": source_reference_examples,
             "sources": source_records,
         },
         "units": {
@@ -286,6 +359,7 @@ def audit(
         "status": "review" if (
             parse_errors
             or represented < total_sources
+            or source_reference_issues
             or validation_report.get("status") != "ok"
             or manual_pending
             or manual_rejected
