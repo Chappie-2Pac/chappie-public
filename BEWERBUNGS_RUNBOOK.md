@@ -138,6 +138,9 @@ python3 scripts/build_teaching_review_packet.py \
   --input <quality_units.jsonl> --output <gold_packet.json> \
   --limit 200 --include-accepted --stratified --control-count 20
 
+python3 scripts/preflight_teaching_review_packet.py \
+  --input <gold_packet.json> --report <gold_packet.preflight.json>
+
 python3 scripts/review_teaching_packet.py \
   --input <gold_packet.json> --output <review_a.json> --reviewer reviewer-a
 python3 scripts/review_teaching_packet.py \
@@ -154,6 +157,11 @@ Entscheidungen bleiben zunächst `pending`. Die 20 Controls sind akzeptierte
 Vergleichsfälle, keine unabhängigen semantischen Goldlabels. Erst zwei echte,
 unabhängige Review-Mappings und gegebenenfalls ein separat gebundener Tiebreaker
 können dieses Gate lösen.
+
+Die Vorprüfung liefert dafür nur eine nicht-promotende Triage: lexikalische
+Quellenstützung, Quellen-/Ausgabedeckung, Kürzungen, Provenienzform,
+Quality-Flags und Duplikatrisiken. Ihr Report bleibt immer
+`promotion: blocked` und ersetzt keine menschliche Semantikprüfung.
 
 ## 6. Ehrliche Gesprächsformulierung
 

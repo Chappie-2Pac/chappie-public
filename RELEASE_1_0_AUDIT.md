@@ -84,6 +84,9 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - [x] Der interaktive Reviewer speichert nach jeder vollständig bewerteten Unit
       atomar und beendet sich bei EOF/`q` ohne Teilentscheidung; zwei getrennte
       Reviewer-Dateien bleiben Voraussetzung für das Gate.
+- [x] Eine deterministische, nicht-promotende Packet-Vorprüfung misst
+      Quellenstützung, Quellen-/Ausgabedeckung, Kürzungen, Provenienzform,
+      Quality-Flags und Duplikatrisiken; ihr Ergebnis bleibt immer `blocked`.
 - [ ] Der semantische Goldstandard mit 200 realen Units, 20 Kontrollfällen,
       zwei unabhängigen Reviewern, Tiebreaker und gemessenen Release-Metriken
       ist noch nicht abgeschlossen.
