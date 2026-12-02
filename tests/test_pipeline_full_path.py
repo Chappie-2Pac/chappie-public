@@ -197,6 +197,17 @@ def test_training_gate_drops_quality_review_rows_before_custom_training(tmp_path
     assert pipeline.stats["training_dataset_gate"]["review_or_rejected_records_dropped"] == 1
 
 
+def test_relative_training_dataset_resolves_workspace_then_project_cwd(tmp_path: Path, monkeypatch) -> None:
+    pipeline = _pipeline(tmp_path)
+    pipeline.spec.training_dataset = "fixtures/accepted.jsonl"
+    monkeypatch.chdir(tmp_path)
+    fixture = tmp_path / "fixtures" / "accepted.jsonl"
+    fixture.parent.mkdir(parents=True, exist_ok=True)
+    fixture.write_text(json.dumps({"quality_status": "accepted"}) + "\n", encoding="utf-8")
+
+    assert pipeline._resolve_training_dataset() == fixture
+
+
 def test_resume_ingest_marker_checks_database_count_and_input_hash(tmp_path: Path) -> None:
     import duckdb
 

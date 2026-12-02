@@ -6060,7 +6060,22 @@ class DataCurationPipeline:
     def _resolve_training_dataset(self) -> Optional[Path]:
         if self.spec.training_dataset:
             path = Path(self.spec.training_dataset)
-            return path if path.is_absolute() else self.workspace / path
+            if path.is_absolute():
+                return path
+            # A relative path may point either at a dataset produced inside
+            # this run or at a user-supplied fixture/source from the project
+            # or current working directory.  Preserve the historical
+            # workspace-first behavior while making the CLI usable with
+            # documented relative project paths as well.
+            candidates = (
+                self.workspace / path,
+                ROOT / path,
+                Path.cwd() / path,
+            )
+            for candidate in candidates:
+                if candidate.exists():
+                    return candidate
+            return self.workspace / path
 
         candidates = [
             (self.workspace / "training_mistral_instruct.jsonl", "training_mistral_instruct.jsonl"),
