@@ -115,8 +115,8 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Die QA-Härtungen sind in den lokalen QA-Commits enthalten; der Public-
   Exporter liest genau den Git-Tree und schreibt den exakten Commit in sein
   Manifest.
-- Aktueller QA-Lauf: Root-Suite `501 passed, 1 skipped`, `testsuite.py`
-  `433 passed` und Curator-Suite `68 passed`.
+- Aktueller QA-Lauf: Root-Suite `503 passed, 1 skipped`, `testsuite.py`
+  `435 passed` und Curator-Suite `68 passed`.
 - Ein PDF-End-to-End-Lauf meldete `diagnostics=4`, `recoveries=4`,
   `failures=0`; echte unreparierte Extraktionsfehler führen jetzt zu Exit 1.
 - Das Gold-Set `quality_fixtures/example_run_intro.*` läuft mit vollständiger
