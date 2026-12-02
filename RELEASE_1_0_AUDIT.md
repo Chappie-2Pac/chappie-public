@@ -166,7 +166,7 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Der aktuelle Arbeitsbaum enthaelt bewusst getrennte, nicht exportierte
   Nutzerarbeitsdateien; sie gehoeren nicht in automatische Release-Commits.
 - Der zuletzt aufgezeichnete Source-only-Public-Export des QA-Kandidaten
-  enthielt 582 Quelldateien und schloss 33 bewusst interne/private Pfade aus,
+  enthielt 583 Quelldateien und schloss 33 bewusst interne/private Pfade aus,
   davon 7 historische Legacy-Ollama-Dateien; der exakte Quellcommit und die
   nach jedem weiteren Commit neu zu prüfende Dateizahl stehen im
   Public-Manifest. Das zugehörige Staging bestand mit
