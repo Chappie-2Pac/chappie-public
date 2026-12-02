@@ -76,6 +76,9 @@ class LlamaCppLLM(LLMInterface):
             str(self.threads),
             "--temp",
             str(temp),
+            "--single-turn",
+            "--no-display-prompt",
+            "--no-show-timings",
         ]
 
         if self.gpu_layers is not None and self.gpu_layers >= 0:
@@ -87,6 +90,7 @@ class LlamaCppLLM(LLMInterface):
 
         output = result.stdout or ""
         text = self._strip_prompt(output, full_prompt)
+        text = self._strip_cli_noise(text)
         text = self._apply_stop_sequences(text, stop)
         return text.strip()
 
@@ -108,6 +112,15 @@ class LlamaCppLLM(LLMInterface):
         if idx == -1:
             return output
         return output[idx + len(prompt):]
+
+    @staticmethod
+    def _strip_cli_noise(output: str) -> str:
+        """Remove llama-cli's interactive footer from subprocess output."""
+        for marker in ("\n[ Prompt:", "\nExiting..."):
+            idx = output.find(marker)
+            if idx != -1:
+                output = output[:idx]
+        return output
 
     def _apply_stop_sequences(self, text: str, stop: Optional[List[str]]) -> str:
         if not stop:
