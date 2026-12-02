@@ -68,6 +68,9 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
       Wahrheit bleibt eine menschliche Abnahmegrenze und wird nicht simuliert.
 - [x] Das Fixture-Gold-Set und eine formale 12-Unit-Fidelity-Stichprobe sind
       mit expliziten Rubrikentscheidungen dokumentiert.
+- [x] Der Review-Auswerter misst gemeinsame Stichprobe, beobachtete
+      Übereinstimmung, Cohen-Kappa, Rubrikdimensionen und Adjudication; fehlende
+      Reviews bleiben fail-closed.
 - [ ] Der semantische Goldstandard mit 200 realen Units, 20 Kontrollfällen,
       zwei unabhängigen Reviewern, Tiebreaker und gemessenen Release-Metriken
       ist noch nicht abgeschlossen.
@@ -147,9 +150,10 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
   Review-Entscheidung bleiben fail-closed außerhalb des Trainingssets.
 - Der aktuelle Arbeitsbaum enthaelt bewusst getrennte, nicht exportierte
   Nutzerarbeitsdateien; sie gehoeren nicht in automatische Release-Commits.
-- Der aktuelle frische Source-only-Public-Export des QA-Kandidaten enthält
-  576 Quelldateien und 33 bewusst ausgeschlossene interne/private Pfade, davon
-  7 historische Legacy-Ollama-Dateien; der exakte Quellcommit steht im
+- Der zuletzt aufgezeichnete Source-only-Public-Export des QA-Kandidaten
+  enthielt 577 Quelldateien und schloss 33 bewusst interne/private Pfade aus,
+  davon 7 historische Legacy-Ollama-Dateien; der exakte Quellcommit und die
+  nach jedem weiteren Commit neu zu prüfende Dateizahl stehen im
   Public-Manifest. Das zugehörige Staging bestand mit
   `pytest` `463 passed, 7 skipped`, `testsuite.py` `403 passed, 1 skipped`,
   Curator-Tests `60 passed, 5 skipped`, Python-Kompilierung, Gitleaks,

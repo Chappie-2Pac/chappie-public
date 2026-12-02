@@ -514,7 +514,7 @@ python scripts/fast_transcriber.py --allowlist storage/tmp_video_allowlist_large
 `fast_transcriber.py` keeps faster-whisper busy by chunking media, skipping keyword matches, dropping garbled transcripts, and writing per-file JSON results before any pipeline run; use it to warm-up the GPU + detect/suppress bad inputs (float32 retries are invoked only when necessary). Chappie now runs the fast transcriber automatically (`--pipeline-fast-transcribe`, on by default) before the built-in transcribe step so larger runs reuse the faster pipeline output by default.
 Durchsatz-Tuner (summary analysieren, Batch-size / max_chars empfehlen):
 ```
-python scripts/throughput_tuner.py --summary storage/pipelines/20260105_203000_large/pipeline_summary.json
+python scripts/throughput_tuner.py --summary storage/pipelines/<run_id>/pipeline_summary.json
 ```
 Großer Durchsatz-Benchmark:
 ```

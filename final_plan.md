@@ -22,8 +22,15 @@
 - Keine stillen Modell-Downloads: Training nur mit lokalen Modellen oder explizitem Download-Flag.
 
 ## Known blockers (current)
-- No active blockers. GPU tests can fail if a pipeline is already using the GPU.
-- Jetson install works via GitHub; SSH not required (local screen install planned). USB deploy deferred.
+- The release candidate still has an open semantic Teaching-Unit review gate:
+  historical source coverage, pending curator decisions, and the planned
+  two-reviewer/200-unit gold-standard evidence are not complete yet.
+- GPU tests can fail if another pipeline is already using the GPU; this is a
+  runtime-resource boundary, not a reason to silently fall back to CPU.
+- Jetson installation is supported from a checked-out repository or a
+  user-approved historical source; no public Chappie 1.0 GitHub release exists
+  yet. SSH is not required (local screen install planned). USB deploy remains
+  deferred.
 
 ## Potential gaps / watchouts (audit list)
 - ~~PDF extraction in `custom-llm-lab/data_curator/extract_content.py` needs `pdfminer.six` in
@@ -299,8 +306,10 @@ Erledigt:
 - Transcribe: Text/HTML/JSON-Unterstuetzung + Resume-Flag im Pipeline-Transcribe.
 - Batch-Curation: Skip bereits gestagter Dateien (per Manifest).
 - Chatlog-Pipeline (PDF-Review) inkl. Teaching-Units abgeschlossen.
-- Downloads-Batch `20251228_145225_batch01` komplett durch Pipeline (Teach/Quality/Eval/Train).
-- Downloads-Batch `20251228_185719_batch01` komplett durch Pipeline.
+- Historische Downloads-Batch-Snapshots `20251228_145225_batch01` und
+  `20251228_185719_batch01` liefen komplett durch Pipeline
+  (Teach/Quality/Eval/Train); diese IDs sind archivierte QA-Nachweise und kein
+  erforderlicher aktueller Input.
 - Interface-Layer-Stack + Sidebar + Background Task Manager (CLI bleibt aktiv).
 - Xbox-Style UI Akzente (gruen, idle lava animation).
 - Frontend-LLM deaktiviert (Policy-Gate + Settings).
@@ -342,14 +351,17 @@ Offen (naechste Schritte):
    batch_size nur senden wenn unterstuetzt, Auto-Tune entsprechend anpassen oder Version pinnen.~~
    (done: support gating + tuner updates)
 4) B4 Dataset-Lineage + Versionierung starten.
-5) USB Deploy: deferred (GitHub install ok; local screen install geplant).
+5) USB Deploy: deferred (repository-based install is documented; local screen
+   install planned).
 
 ## Aktuelle Kurz-ToDo (neu, Weekly Limit):
 9) ~~Pro-Quelle Teaching-Units: pro Datei eigene Teaching-Units-Datei, inkl. Zitat/Original-Auszug
    + Vollstaendigkeits-Report (top-to-bottom, keine Luecken).~~ (done)
 10) ~~Code-/Script-Analyse erweitern (weitere Sprachen, kontextbewahrendes Chunking).~~ (done)
 11) ~~Pipeline-Qualitaetsreport: Coverage + fehlende/geskipte Quellen klar listen.~~ (done)
-12) ~~Transcribe-Qualitaet fuer Video bestaetigen (garbled retry + Resume-Run).~~ (done: code support; tests deferred)
+12) Transcribe-Qualitaet fuer Video: garbled retry + Resume-Code ist vorhanden;
+    ein reproduzierbarer End-to-End-Test mit einem validierten Videodatensatz
+    bleibt offen.
 13) ~~Audit aller Netzwerkpfade ausserhalb der Pipeline (mistral_download, model_manager,
     refine_teaching_units, custom-llm-lab LLM-Skripte) + Access Guard/Policy.~~ (done: A2.4)
 14) ~~Localhost-Policy fuer unterstuetzte HTTP-Backends klar definieren (explizite Zustimmung + Logging).~~ (done: A2.5; Ollama excluded)

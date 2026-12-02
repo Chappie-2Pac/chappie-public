@@ -124,6 +124,18 @@ Der Public-Exporter liest ausschließlich den Git-Tree und erzeugt ein
 SHA-256-Manifest. GitHub-Push, Tag und Release sind davon getrennte Schritte
 und benötigen eine ausdrückliche Freigabe.
 
+Für die noch offene semantische Abnahme werden zwei unabhängige Review-Dateien
+mit identischen `unit_id`-Schlüsseln benötigt. Jede Datei enthält pro Unit
+`decision` (`accept`/`reject`) und die fünf Rubrikdimensionen. Der Auswerter
+bleibt standardmäßig bei weniger als 200 gemeinsamen Units, fehlenden
+Dimensionen, Cohen-Kappa unter 0,8 oder ungeklärten Differenzen blockiert:
+
+```bash
+python3 scripts/evaluate_review_agreement.py \
+  --review-a <review_a.json> --review-b <review_b.json> \
+  --report <agreement.json>
+```
+
 ## 6. Ehrliche Gesprächsformulierung
 
 > Chappie ist ein technisch weit fortgeschrittener, lokaler Release Candidate

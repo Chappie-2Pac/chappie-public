@@ -109,9 +109,10 @@ dem normalen Geheimnisscan.
 - Ein Teil-/Resume-Lauf übersprang vorhandene Marker korrekt; fehlende
   Full-Curator-Voraussetzungen und ein leerer akzeptierter Export brechen mit
   verständlicher, fail-closed Meldung ab.
-- Der aktuelle Source-only-Public-Staging-Snapshot des QA-Kandidaten enthält
-  576 Quelldateien und 33 bewusst ausgeschlossene interne/private Pfade, davon
-  7 historische Legacy-Ollama-Dateien. Im exportierten Baum liefen `pytest`
+- Der zuletzt aufgezeichnete Source-only-Public-Staging-Snapshot des
+  QA-Kandidaten enthielt 577 Quelldateien und schloss 33 bewusst
+  interne/private Pfade aus, davon 7 historische Legacy-Ollama-Dateien. Im
+  exportierten Baum liefen `pytest`
   mit `463 passed, 7 skipped`, `testsuite.py` mit `403 passed, 1 skipped` und
   die Curator-Suite mit `60 passed, 5 skipped`; Python-Kompilierung, Gitleaks,
   Wheel, Installer-Dry-Run, Rust-Tests/-Builds und ein realer CLI-Smoke sind
