@@ -131,7 +131,10 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
   Ein-Satz-/Outline-Ausgaben wurden verworfen; vollständige quelltreue
   Einheiten wurden akzeptiert.
   Die akzeptierten Fälle sind nur formal quelltreue extraktive Ausgaben; daraus
-  folgt keine fachliche, didaktische oder aktualitätsbezogene Perfektion.
+  folgt keine fachliche, didaktische oder aktualitätsbezogene Perfektion. Das
+  Bewertungsartefakt liegt unter
+  `quality_fixtures/broad_v6_manual_review.example.json`; es ist ausdrücklich
+  keine Zwei-Reviewer-/200-Unit-Goldstandard-Abnahme.
 - Aus dem Quality-Gate-Lauf wurde ein reproduzierbares Review-Paket mit 1.788
   markierten Units und ausstehender Rubrik erzeugt. Die Paketvalidierung meldet
   1.788 `pending` und `promotion: blocked`; der Review-Pfad hat keine
@@ -143,11 +146,14 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Der aktuelle Arbeitsbaum enthaelt die bestehenden Nutzer-Aenderungen in
   `LEARN_BOOK.md` und `LEARN_NOTICES.md`; sie gehoeren nicht in automatische
   Release-Commits.
-- Der bisherige Public-Export-Snapshot von Commit `b6c5389` enthielt 570
-  Quelldateien und 33 bewusst ausgeschlossene interne/private Pfade, davon 7
-  historische Legacy-Ollama-Dateien. Nach Abschluss dieser Regressionen wird
-  ein neuer frischer Source-only-Snapshot mit eigener Manifest- und Testbilanz
-  erzeugt; ältere Staging-Zahlen gelten nicht automatisch für den neuen Stand.
+- Der aktuelle frische Source-only-Public-Export von Commit `036c558` enthält
+  575 Quelldateien und 33 bewusst ausgeschlossene interne/private Pfade, davon
+  7 historische Legacy-Ollama-Dateien. Das zugehörige Staging bestand mit
+  `pytest` `459 passed, 7 skipped`, `testsuite.py` `401 passed, 1 skipped`,
+  Curator-Tests `58 passed, 5 skipped`, Python-Kompilierung, Gitleaks,
+  Installer-Dry-Run, beiden Rust-Crates mit je 5 Unit-Tests, Release-Builds,
+  Wheel-Bau und einem realen tmux-CLI-Start/Exit. Diese lokale Bilanz ist noch
+  kein GitHub-Release; Push/Tag bleibt benutzerfreigabepflichtig.
 
 ## Entscheidungsregel
 
