@@ -40,6 +40,8 @@ llm = [
     "huggingface_hub>=0.23.0",
     "bitsandbytes",
     "requests>=2.31.0",
+    "accelerate>=0.30.0",
+    "sentencepiece>=0.2.0",
 ]
 
 llama = [
