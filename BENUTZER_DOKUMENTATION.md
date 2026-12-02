@@ -400,6 +400,12 @@ Optional kann man vorab Teaching-Units bauen:
 ```
 python scripts/build_teaching_units.py --source assistants/chappie_trainer --output storage/teaching_units.jsonl
 ```
+Der deterministische Builder verwendet standardmaessig 4.000 Zeichen pro
+Quellenfenster und 6.000 Zeichen fuer die extraktive Ausgabe. Dadurch werden
+laengere Quellen an nachvollziehbaren Grenzen geteilt, statt still abgeschnitten
+zu werden. Beide Grenzen koennen mit `--max-input-chars` und
+`--max-output-chars` bewusst angepasst werden; abgeschnittene Ausgaben bleiben
+als Review-Fall markiert.
 Eine frische Installation startet mit den sicheren lokalen Lite-Defaults.
 Eine vorhandene `storage/settings.json` kann bewusst ein anderes Preset wie
 `accuracy-max,train-unsloth,train-curriculum` aktivieren; solche gespeicherten

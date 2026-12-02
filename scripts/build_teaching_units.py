@@ -25,8 +25,13 @@ from semantic_chunker import semantic_chunks
 
 DEFAULT_ALLOWED_EXT = {".md", ".txt", ".rst", ".pdf"}
 DEFAULT_MAX_FILE_BYTES = 8 * 1024 * 1024
-DEFAULT_MAX_INPUT_CHARS = 16000
-DEFAULT_MAX_OUTPUT_CHARS = 4000
+# Keep the deterministic extractor's source window below the default output
+# budget.  With the old 16k/4k defaults, ordinary 5--8k source files were
+# silently converted into truncated teaching units and had to be routed to
+# review.  A smaller window preserves complete extractive bullets while the
+# larger output budget leaves room for bullet prefixes and line breaks.
+DEFAULT_MAX_INPUT_CHARS = 4000
+DEFAULT_MAX_OUTPUT_CHARS = 6000
 DEFAULT_OVERLAP_CHARS = 400
 
 

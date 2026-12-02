@@ -32,6 +32,9 @@ been published.
   a complete bullet list. Course completion/marketing boilerplate is routed to
   explicit review flags, and `audit_teaching_units.py` can record rubric
   decisions by stable unit ID.
+- The deterministic builder now defaults to 4,000-character source windows
+  and a 6,000-character extractive output budget, substantially reducing
+  avoidable truncation while keeping every remaining boundary case fail-closed.
 - The lexical quality checks are deliberately not presented as semantic proof;
   human review remains required for claims of factual or semantic perfection.
 

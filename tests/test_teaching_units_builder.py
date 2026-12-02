@@ -99,6 +99,36 @@ def test_long_output_is_marked_when_safely_bounded(tmp_path):
     assert not record["output"].endswith(("Important", "fact", "is"))
 
 
+def test_default_window_and_output_budget_keep_normal_long_sources_complete(tmp_path):
+    sample = tmp_path / "default-limits.txt"
+    sentences = [
+        f"The source contains complete fact number {index} with enough detail."
+        for index in range(90)
+    ]
+    sample.write_text("\n\n".join(sentences), encoding="utf-8")
+    output = tmp_path / "teaching_units.jsonl"
+
+    subprocess.run(
+        [
+            sys.executable,
+            str(Path("scripts") / "build_teaching_units.py"),
+            "--source",
+            str(sample),
+            "--output",
+            str(output),
+            "--min-chars",
+            "10",
+        ],
+        check=True,
+    )
+
+    records = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+    assert len(records) > 1
+    assert all(len(record["input"]) <= 4000 for record in records)
+    assert all(len(record["output"]) <= 6000 for record in records)
+    assert all(record["output_truncated"] is False for record in records)
+
+
 def test_horizontal_rules_do_not_hide_the_rest_of_a_plain_text_source(tmp_path):
     sample = tmp_path / "horizontal-rule.txt"
     sample.write_text(

@@ -102,11 +102,14 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
   Extractor-Dateien bleiben nur als private Archivspur und werden vom Public-
   Export ausgeschlossen. Der lokale 3B-Transformer-Pfad und llama.cpp sind
   getrennte, geprüfte optionale Pfade.
-- Der breite deterministische Builder-Lauf erzeugte nach dem Horizontalregel-
-  Fix 2.800 provenance-vollständige Units aus 2.598 von 2.627 Quellen. Das
-  Quality-Gate akzeptierte 1.159 und routete 1.641 wegen Boundary/Noise/
-  Duplikat-/Kursmetadaten-Signalen zur Review; 157 Near-Duplicate-Paare wurden
-  erkannt. Der Audit-Bericht markiert den Lauf deshalb weiterhin als `review`.
+- Der breite deterministische Builder-Lauf verwendet jetzt standardmaessig
+  4.000-Zeichen-Quellenfenster und 6.000 Zeichen Ausgabebudget. Er erzeugte
+  5.085 provenance-vollstaendige Units aus 2.598 von 2.627 Quellen. Das
+  Quality-Gate akzeptierte 3.603 und routete 1.482 wegen verbleibender
+  Boundary/Noise/Duplikat-/Kursmetadaten-Signale zur Review; 560
+  Near-Duplicate-Paare wurden erkannt, davon 159 als Unit-Review markiert.
+  Nur 7 Units blieben wegen echter Ausgabebegrenzung als `review_boundary`
+  markiert. Der Audit-Bericht markiert den Lauf deshalb weiterhin als `review`.
 - Die unabhängige v3-Stichprobe erfasste 11 vollständige Rubrikentscheidungen
   (8 accept, 3 reject) und ließ 1 Near-Duplicate-Fall bewusst `pending`.
   Die akzeptierten Fälle sind nur formal quelltreue extraktive Ausgaben; daraus

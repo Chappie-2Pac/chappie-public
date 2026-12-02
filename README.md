@@ -405,6 +405,10 @@ Teach-LLM refinement:
 
 Teaching-unit audit:
 - `python scripts/audit_teaching_units.py --units <units.jsonl> --source-root <sources> --report <audit.json>` reports source coverage, skip reasons, provenance, structural quality, and a deterministic human-review sample; `--manual-review <review.json>` records explicit rubric decisions.
+- The deterministic builder defaults to 4,000-character source windows and a
+  6,000-character extractive output budget. This keeps ordinary long sources
+  complete while still routing encoding, noise, duplicate, and semantic-review
+  cases to the fail-closed review path; both limits can be overridden explicitly.
 
 Download cap:
 - `--pipeline-download-max-bytes 0` disables the per-file cap (unlimited).
