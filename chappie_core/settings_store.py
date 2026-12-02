@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import shutil
@@ -732,6 +733,58 @@ def _coerce_bool(
     return safe_default
 
 
+def _coerce_scalar(
+    value: Any,
+    *,
+    default: Any,
+    path: str,
+    issues: List[str],
+) -> Any:
+    """Normalize primitive settings values without allowing malformed numbers."""
+
+    if isinstance(default, int) and not isinstance(default, bool):
+        parsed: Optional[int] = None
+        if isinstance(value, int) and not isinstance(value, bool):
+            parsed = value
+        elif isinstance(value, float) and math.isfinite(value) and value.is_integer():
+            parsed = int(value)
+        elif isinstance(value, str) and value.strip():
+            try:
+                parsed = int(value.strip(), 10)
+            except ValueError:
+                parsed = None
+        if parsed is not None:
+            return parsed
+    elif isinstance(default, float):
+        parsed_float: Optional[float] = None
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            candidate = float(value)
+            if math.isfinite(candidate):
+                parsed_float = candidate
+        elif isinstance(value, str) and value.strip():
+            try:
+                candidate = float(value.strip())
+            except ValueError:
+                candidate = math.nan
+            if math.isfinite(candidate):
+                parsed_float = candidate
+        if parsed_float is not None:
+            return parsed_float
+    elif isinstance(default, str) and isinstance(value, str):
+        return value
+    else:
+        # ``None``-typed defaults intentionally remain permissive; dedicated
+        # normalizers handle those fields when they have a meaningful schema.
+        return value
+
+    _settings_issue(
+        issues,
+        path,
+        f"invalid value {value!r}; using the safe default {default!r}",
+    )
+    return copy.deepcopy(default)
+
+
 def _normalize_known_types(
     defaults: Dict[str, Any],
     values: Dict[str, Any],
@@ -779,6 +832,13 @@ def _normalize_known_types(
                     f"expected a list, got {type(value).__name__}; using a safe default",
                 )
                 normalized[key] = copy.deepcopy(default)
+        elif isinstance(default, (int, float, str)):
+            normalized[key] = _coerce_scalar(
+                value,
+                default=default,
+                path=path,
+                issues=issues,
+            )
     return normalized
 
 

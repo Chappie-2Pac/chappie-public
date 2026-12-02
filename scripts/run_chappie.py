@@ -7410,6 +7410,10 @@ def _run_model_registry(args: argparse.Namespace) -> None:
 
 
 def main() -> int:
+    # All runtime defaults, task state and helper paths are project-relative.
+    # Anchor direct invocations (for example ``python /path/scripts/run_chappie.py``)
+    # just as the tmux launcher already does.
+    os.chdir(ROOT)
     args = parse_args()
     configure_logging(
         level=args.log_level,

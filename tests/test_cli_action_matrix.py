@@ -503,6 +503,78 @@ def test_task_subcommands_dispatch_to_the_matching_action(monkeypatch: pytest.Mo
     assert names.count("_stop_task") == 2
 
 
+def test_task_subcommands_are_case_insensitive(monkeypatch: pytest.MonkeyPatch) -> None:
+    cli = _bare_cli()
+    calls: list[str] = []
+    monkeypatch.setattr(cli, "_show_task_log", lambda task_id: calls.append(task_id))
+    monkeypatch.setattr(cli, "_print_task_list", lambda: None)
+
+    cli._handle_task_command("TASK LOG abc")
+
+    assert calls == ["abc"]
+
+
+def test_capability_settings_ignore_corrupt_persisted_numbers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cli = _bare_cli()
+    pending = {
+        "language": "en",
+        "llm_front_tool_max_calls": "not-a-number",
+        "llm_front_history_limit": "broken",
+    }
+    answers = iter(["5"])
+    monkeypatch.setattr(builtins, "input", lambda _prompt: next(answers))
+
+    cli._run_capability_settings(pending)
+
+    assert pending["llm_front_tool_max_calls"] == "not-a-number"
+    assert pending["llm_front_history_limit"] == "broken"
+
+
+def test_corrupt_pipeline_status_does_not_break_task_eta(monkeypatch: pytest.MonkeyPatch) -> None:
+    cli = _bare_cli()
+    monkeypatch.setattr(
+        cli,
+        "_load_pipeline_status",
+        lambda _run_id: {
+            "steps_requested": ["chunk"],
+            "current_step": "chunk",
+            "current_step_index": "not-an-integer",
+        },
+    )
+    monkeypatch.setattr(cli, "_load_pipeline_step_averages", lambda: {"chunk": 10.0})
+
+    assert cli._estimate_pipeline_eta("run-1") == 10
+    assert cli._format_pipeline_progress(
+        {
+            "steps_requested": ["chunk"],
+            "current_step": "chunk",
+            "current_step_index": "not-an-integer",
+        }
+    ) == "chunk"
+
+
+def test_continue_uses_project_absolute_path_outside_cwd(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    cli = _bare_cli()
+    calls: list[list[str]] = []
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        cli_module.subprocess,
+        "run",
+        lambda command, check=False: calls.append(command),
+    )
+
+    cli._run_continue()
+
+    assert calls == [[
+        cli_module.sys.executable,
+        str(cli_module.PROJECT_ROOT / "scripts" / "run_chappie_continue.py"),
+    ]]
+
+
 def test_cli_run_returns_completed_on_eof_and_130_on_top_level_ctrl_c(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

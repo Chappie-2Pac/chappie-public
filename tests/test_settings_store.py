@@ -141,6 +141,30 @@ def test_load_settings_normalizes_string_booleans_in_nested_defaults(tmp_path):
     )[1] is False
 
 
+def test_load_settings_recovers_malformed_numeric_values(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        json.dumps(
+            {
+                "llm_front_tool_max_calls": "not-a-number",
+                "llm_front_history_limit": "NaN",
+                "ui_sidebar_refresh_seconds": "inf",
+                "pipeline_defaults": {"quality_min_chars": "broken"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.warns(SettingsLoadWarning, match="llm_front_tool_max_calls"):
+        settings = load_settings(path)
+
+    assert settings["llm_front_tool_max_calls"] == 2
+    assert settings["llm_front_history_limit"] == 12
+    assert settings["ui_sidebar_refresh_seconds"] == 2.0
+    assert settings["pipeline_defaults"]["quality_min_chars"] == 200
+    assert path.with_name("settings.json.invalid").exists()
+
+
 def test_load_settings_returns_independent_deep_default_copies(tmp_path):
     path = tmp_path / "missing-settings.json"
 

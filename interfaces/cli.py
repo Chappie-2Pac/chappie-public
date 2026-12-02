@@ -46,6 +46,9 @@ from chappie_core.interface_manager import InterfaceManager
 from chappie_core.task_manager import TaskManager, TaskRecord
 
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
 # Keep the start-menu contract declarative so tests can compare every
 # reachable leaf against the actual dispatcher without duplicating a second
 # private mapping in the test suite.
@@ -144,9 +147,9 @@ class ChappieCLI:
         self._shutdown_requested: bool = False
         self.interface_manager = interface_manager
         self.task_manager = TaskManager(
-            log_dir=Path("storage") / "tasks",
+            log_dir=PROJECT_ROOT / "storage" / "tasks",
             on_update=self._update_task_status,
-            state_path=Path("storage") / "tasks" / "tasks.json",
+            state_path=PROJECT_ROOT / "storage" / "tasks" / "tasks.json",
         )
         # Loaded historical tasks are not new events for this CLI session.
         # Mark them as already observed so opening the CLI does not replay a
@@ -776,7 +779,7 @@ class ChappieCLI:
     def _pipeline_workspace_root(self) -> Path:
         root = str(self.settings.get("pipeline_workspace_root") or "").strip()
         if not root:
-            root = str(Path("storage") / "pipelines")
+            return Path("storage") / "pipelines"
         return Path(root)
 
     @staticmethod
@@ -831,7 +834,10 @@ class ChappieCLI:
         if not averages:
             return None
         current_step = status.get("current_step") or status.get("last_step")
-        current_index = status.get("current_step_index") or status.get("last_step_index")
+        current_index = self._safe_int(
+            status.get("current_step_index") or status.get("last_step_index"),
+            None,
+        )
         if current_index is None and current_step in steps_requested:
             current_index = steps_requested.index(current_step) + 1
         start_idx = max(0, int(current_index or 1) - 1)
@@ -1072,13 +1078,14 @@ class ChappieCLI:
 
     def _handle_task_command(self, raw: str) -> None:
         parts = raw.split()
-        if not parts or parts[0] == "tasks" and len(parts) == 1:
+        command = parts[0].lower() if parts else ""
+        if not parts or command == "tasks" and len(parts) == 1:
             self._print_task_list()
             return
-        if parts[0] == "tasks":
+        if command == "tasks":
             self._print_task_list()
             return
-        if parts[0] != "task":
+        if command != "task":
             self._print_task_list()
             return
         if len(parts) == 1:
@@ -1130,10 +1137,13 @@ class ChappieCLI:
 
     def _format_pipeline_progress(self, status: dict) -> str:
         step = status.get("current_step") or status.get("last_step") or "-"
-        idx = status.get("current_step_index") or status.get("last_step_index")
+        idx = self._safe_int(
+            status.get("current_step_index") or status.get("last_step_index"),
+            None,
+        )
         steps_requested = status.get("steps_requested") if isinstance(status, dict) else None
         total = len(steps_requested) if isinstance(steps_requested, list) else 0
-        if idx and total:
+        if idx is not None and idx > 0 and total:
             return f"{step}({idx}/{total})"
         return str(step)
 
@@ -1891,17 +1901,18 @@ class ChappieCLI:
             print("Browser requires interactive input.")
             return
         roots = [
-            Path("README.md"),
-            Path("BENUTZER_DOKUMENTATION.md"),
-            Path("ENTWICKLER_DOKUMENTATION.md"),
-            Path("CHAPPIE_PROJEKT_DOKUMENTATION.md"),
-            Path("PROJECT_GLOSSARY.md"),
+            PROJECT_ROOT / "README.md",
+            PROJECT_ROOT / "BENUTZER_DOKUMENTATION.md",
+            PROJECT_ROOT / "ENTWICKLER_DOKUMENTATION.md",
+            PROJECT_ROOT / "CHAPPIE_PROJEKT_DOKUMENTATION.md",
+            PROJECT_ROOT / "PROJECT_GLOSSARY.md",
         ]
         if self._ui_language() == "de":
             print("Chappie Browser (Docs)")
         else:
             print("Chappie Browser (Docs)")
-        current = Path("help")
+        help_root = PROJECT_ROOT / "help"
+        current = help_root
         stack: list[Path] = []
 
         def list_entries(path: Path) -> list[Path]:
@@ -1936,7 +1947,7 @@ class ChappieCLI:
             for idx, entry in enumerate(entries, start=1):
                 suffix = "/" if entry.is_dir() else ""
                 print(f"{idx}) {entry.name}{suffix}")
-            if current == Path("help"):
+            if current == help_root:
                 for idx, root in enumerate(roots, start=len(entries) + 1):
                     print(f"{idx}) {root}")
             choice = input("> ").strip().lower()
@@ -1961,7 +1972,7 @@ class ChappieCLI:
                 else:
                     read_file(selected)
                 continue
-            if current == Path("help"):
+            if current == help_root:
                 offset = len(entries)
                 root_index = index - offset
                 if 0 <= root_index < len(roots):
@@ -2367,8 +2378,8 @@ class ChappieCLI:
             language = normalize_language(pending.get("language", "de"))
             orchestrate = bool(pending.get("llm_front_orchestrate", True))
             memory_summary = bool(pending.get("llm_front_store_memory", True))
-            tool_calls = int(pending.get("llm_front_tool_max_calls", 2) or 2)
-            history_limit = int(pending.get("llm_front_history_limit", 12) or 12)
+            tool_calls = max(1, self._safe_int(pending.get("llm_front_tool_max_calls"), 2) or 2)
+            history_limit = max(1, self._safe_int(pending.get("llm_front_history_limit"), 12) or 12)
 
             if language == "de":
                 print("")
@@ -3071,6 +3082,21 @@ class ChappieCLI:
         return None
 
     @staticmethod
+    def _safe_int(value: object, default: Optional[int]) -> Optional[int]:
+        """Parse persisted integers without letting corrupt state crash the CLI."""
+
+        if isinstance(value, bool) or value is None:
+            return default
+        if isinstance(value, float) and (not math.isfinite(value) or not value.is_integer()):
+            return default
+        if isinstance(value, str) and not value.strip():
+            return default
+        try:
+            return int(value)
+        except (TypeError, ValueError, OverflowError):
+            return default
+
+    @staticmethod
     def _parse_optional_float(value: str) -> Optional[float]:
         if not value:
             return None
@@ -3324,7 +3350,7 @@ class ChappieCLI:
             self._run_continue()
 
     def _run_continue(self) -> None:
-        cmd = [sys.executable, "scripts/run_chappie_continue.py"]
+        cmd = [sys.executable, str(PROJECT_ROOT / "scripts" / "run_chappie_continue.py")]
         try:
             subprocess.run(cmd, check=False)
         except Exception as exc:
