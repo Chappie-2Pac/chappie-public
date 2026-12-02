@@ -92,8 +92,8 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Die QA-Härtungen sind in den lokalen QA-Commits enthalten; der Public-
   Exporter liest genau den Git-Tree und schreibt den exakten Commit in sein
   Manifest.
-- Aktueller QA-Lauf: Root-Suite `468 passed, 1 skipped`, `testsuite.py`
-  `402 passed` und Curator-Suite `66 passed`. Diese Zahlen gehören zum
+- Aktueller QA-Lauf: Root-Suite `470 passed, 1 skipped`, `testsuite.py`
+  `402 passed` und Curator-Suite `68 passed`. Diese Zahlen gehören zum
   aktuellen Kandidatenstand vor dem nächsten frischen Public-Export.
 - Ein PDF-End-to-End-Lauf meldete `diagnostics=4`, `recoveries=4`,
   `failures=0`; echte unreparierte Extraktionsfehler führen jetzt zu Exit 1.
@@ -146,11 +146,11 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Der aktuelle Arbeitsbaum enthaelt die bestehenden Nutzer-Aenderungen in
   `LEARN_BOOK.md` und `LEARN_NOTICES.md`; sie gehoeren nicht in automatische
   Release-Commits.
-- Der aktuelle frische Source-only-Public-Export von Commit `036c558` enthält
-  575 Quelldateien und 33 bewusst ausgeschlossene interne/private Pfade, davon
+- Der aktuelle frische Source-only-Public-Export von Commit `e51546f` enthält
+  576 Quelldateien und 33 bewusst ausgeschlossene interne/private Pfade, davon
   7 historische Legacy-Ollama-Dateien. Das zugehörige Staging bestand mit
-  `pytest` `459 passed, 7 skipped`, `testsuite.py` `401 passed, 1 skipped`,
-  Curator-Tests `58 passed, 5 skipped`, Python-Kompilierung, Gitleaks,
+  `pytest` `461 passed, 7 skipped`, `testsuite.py` `402 passed, 1 skipped`,
+  Curator-Tests `60 passed, 5 skipped`, Python-Kompilierung, Gitleaks,
   Installer-Dry-Run, beiden Rust-Crates mit je 5 Unit-Tests, Release-Builds,
   Wheel-Bau und einem realen tmux-CLI-Start/Exit. Diese lokale Bilanz ist noch
   kein GitHub-Release; Push/Tag bleibt benutzerfreigabepflichtig.

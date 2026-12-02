@@ -23,7 +23,7 @@ Nachweis für einen späteren Arbeitsbaum verwendet werden.
   Manifest. Die beiden bestehenden Nutzerdateien `LEARN_BOOK.md` und
   `LEARN_NOTICES.md` bleiben bewusst ausserhalb des Release-Commits.
 - Der frühere Plan-Snapshot umfasste 595 getrackte Dateien und 318 Python-Dateien.
-  Der aktuelle QA-Kandidat umfasst 608 getrackte Dateien und 325 Python-Dateien
+  Der aktuelle QA-Kandidat umfasst 609 getrackte Dateien und 326 Python-Dateien
   einschließlich der Review-Packet-, Trainingssicherheits- und
   Fidelity-Evidenztests.
 - Vollständige Pipeline: `workflows/data_curation_pipeline.py`.
@@ -88,8 +88,8 @@ dem normalen Geheimnisscan.
 
 - Historischer Test-Snapshot: Root-Suite `362 passed, 1 skipped`,
   `testsuite.py` `300 passed` und Curator-Suite `62 passed, 1 skipped`.
-- Aktueller QA-Snapshot: Root-Suite `468 passed, 1 skipped`,
-  `testsuite.py` `402 passed` und Curator-Suite `66 passed`.
+- Aktueller QA-Snapshot: Root-Suite `470 passed, 1 skipped`,
+  `testsuite.py` `402 passed` und Curator-Suite `68 passed`.
 - `.venv/`, `storage/`-Runtime und der unversionierte Curator-`venv/` werden
   nicht gelesen und nicht veröffentlicht.
 - Python-3.10-Kompilierung aller getrackten Python-Dateien ist erfolgreich;
@@ -110,10 +110,10 @@ dem normalen Geheimnisscan.
   Full-Curator-Voraussetzungen und ein leerer akzeptierter Export brechen mit
   verständlicher, fail-closed Meldung ab.
 - Der aktuelle Source-only-Public-Staging-Snapshot des QA-Kandidaten enthält
-  575 Quelldateien und 33 bewusst ausgeschlossene interne/private Pfade, davon
+  576 Quelldateien und 33 bewusst ausgeschlossene interne/private Pfade, davon
   7 historische Legacy-Ollama-Dateien. Im exportierten Baum liefen `pytest`
-  mit `459 passed, 7 skipped`, `testsuite.py` mit `401 passed, 1 skipped` und
-  die Curator-Suite mit `58 passed, 5 skipped`; Python-Kompilierung, Gitleaks,
+  mit `461 passed, 7 skipped`, `testsuite.py` mit `402 passed, 1 skipped` und
+  die Curator-Suite mit `60 passed, 5 skipped`; Python-Kompilierung, Gitleaks,
   Wheel, Installer-Dry-Run, Rust-Tests/-Builds und ein realer CLI-Smoke sind
   ebenfalls dokumentiert. GitHub-Push/Tag/Release bleibt ausdrücklich
   benutzerfreigabepflichtig.
