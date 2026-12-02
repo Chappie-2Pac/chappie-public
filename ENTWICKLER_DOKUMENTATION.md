@@ -29,6 +29,15 @@ Optional:
 pip install -e .[llm,speech]
 ```
 
+Der normale Bootstrap installiert keine GPU-schweren LLM-Pakete. Für eine
+vollständige lokale Qwen-/Transformers-Entwicklung wird stattdessen
+`python scripts/bootstrap_chappie.py --pip-extra llm` verwendet.
+
+Der normale Bootstrap installiert außerdem Cargo/Rustc (wenn der
+Systempaketmanager verfügbar ist), lädt die gelockten Crates und baut die
+beiden Rust-Engines mit `--locked --offline` nach dem Fetch. `--skip-rust` ist
+der bewusst explizite Ausnahmefall.
+
 Llama.cpp ist ein separates, optionales lokales Backend:
 ```
 python scripts/install_llama_cpp.py --variant cpu

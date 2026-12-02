@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, TextIO
 
-from transformers import AutoTokenizer
+AutoTokenizer = None
 
 try:
     import orjson
@@ -367,38 +367,39 @@ def main():
             if env_tokenizer:
                 tokenizer_arg = env_tokenizer
             tokenizer_path = Path(tokenizer_arg).expanduser()
-            if not tokenizer_path.exists():
-                print(
-                    "Rust chunk engine requested but tokenizer.json not found; falling back to python. "
-                    "Set CHAPPIE_TOKENIZER_JSON to a local tokenizer.json."
-                )
-            else:
+            if tokenizer_path.is_file():
                 print(f"Tokenizer: {tokenizer_path}")
-                print(f"Chunk size: {CHUNK_SIZE}")
-                print(f"Overlap: {OVERLAP}")
-                print("-" * 80)
-                cmd = [
-                    str(bin_path),
-                    "--input",
-                    str(input_path),
-                    "--output",
-                    str(output_path),
-                    "--output-mode",
-                    output_mode,
-                    "--chunk-size",
-                    str(CHUNK_SIZE),
-                    "--overlap",
-                    str(OVERLAP),
-                    "--min-tokens",
-                    str(MIN_TOKENS),
-                    "--tokenizer",
-                    str(tokenizer_path),
-                ]
-                if output_mode == "per-file" and output_dir:
-                    cmd.extend(["--output-dir", str(output_dir)])
-                subprocess.run(cmd, check=True)
-                print("Done (rust engine).")
-                return
+            else:
+                print(
+                    "Rust chunk engine has no local tokenizer; using its deterministic "
+                    "whitespace fallback. Set CHAPPIE_TOKENIZER_JSON for model-token "
+                    "boundaries."
+                )
+            print(f"Chunk size: {CHUNK_SIZE}")
+            print(f"Overlap: {OVERLAP}")
+            print("-" * 80)
+            cmd = [
+                str(bin_path),
+                "--input",
+                str(input_path),
+                "--output",
+                str(output_path),
+                "--output-mode",
+                output_mode,
+                "--chunk-size",
+                str(CHUNK_SIZE),
+                "--overlap",
+                str(OVERLAP),
+                "--min-tokens",
+                str(MIN_TOKENS),
+            ]
+            if tokenizer_path.is_file():
+                cmd.extend(["--tokenizer", str(tokenizer_path)])
+            if output_mode == "per-file" and output_dir:
+                cmd.extend(["--output-dir", str(output_dir)])
+            subprocess.run(cmd, check=True)
+            print("Done (rust engine).")
+            return
 
     env_tokenizer = os.environ.get("CHAPPIE_TOKENIZER_JSON") or os.environ.get(
         "CHAPPIE_TOKENIZER_PATH"
@@ -415,7 +416,11 @@ def main():
         # directory; the Rust engine consumes tokenizer.json directly.
         tokenizer_source = str(tokenizer_path.parent.resolve())
     try:
-        tokenizer = AutoTokenizer.from_pretrained(
+        tokenizer_class = AutoTokenizer
+        if tokenizer_class is None:
+            from transformers import AutoTokenizer as tokenizer_class
+
+        tokenizer = tokenizer_class.from_pretrained(
             tokenizer_source,
             use_fast=True,
             local_files_only=not args.allow_download,

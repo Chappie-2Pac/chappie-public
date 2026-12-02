@@ -201,6 +201,18 @@ def _build_chappie_cmd(args: argparse.Namespace) -> List[str]:
     return cmd
 
 
+def _requested_mode(chappie_args: List[str]) -> str | None:
+    args = list(chappie_args)
+    if args and args[0] == "--":
+        args = args[1:]
+    for index, value in enumerate(args):
+        if value == "--mode" and index + 1 < len(args):
+            return args[index + 1]
+        if value.startswith("--mode="):
+            return value.split("=", 1)[1]
+    return None
+
+
 def _prepare_exit_marker(session: str) -> Path:
     """Prepare a runtime-only marker used to propagate the child exit code."""
 
@@ -215,7 +227,10 @@ def _build_marked_chappie_cmd(
     args: argparse.Namespace, session: str
 ) -> tuple[str, Path]:
     marker = _prepare_exit_marker(session)
-    child = _shell_join(_build_chappie_cmd(args))
+    child_args = _build_chappie_cmd(args)
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        child_args.append("--non-interactive")
+    child = _shell_join(child_args)
     marker_arg = shlex.quote(str(marker))
     command = (
         f"{child}; rc=$?; printf '%s\\n' \"$rc\" > {marker_arg}; exit \"$rc\""
@@ -241,10 +256,16 @@ def _finish_new_session(session: str, marker: Path) -> int:
             # tmux can return non-zero when the terminal is closed while the
             # child has already written its authoritative exit marker.
             if marker.exists():
-                return _read_exit_marker(marker)
+                code = _read_exit_marker(marker)
+                _cleanup_finished_session(session)
+                return code
             sys.stderr.write(f"Could not attach to tmux session {session}: {exc}\n")
             return 1
-        return _read_exit_marker(marker)
+        if marker.exists():
+            code = _read_exit_marker(marker)
+            _cleanup_finished_session(session)
+            return code
+        return 1
 
     print(
         f"No interactive TTY available; waiting for tmux session {session} "
@@ -257,12 +278,16 @@ def _finish_new_session(session: str, marker: Path) -> int:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if marker.exists():
-            return _read_exit_marker(marker)
+            code = _read_exit_marker(marker)
+            _cleanup_finished_session(session)
+            return code
         if not _session_exists(session):
             break
         time.sleep(0.1)
     if marker.exists():
-        return _read_exit_marker(marker)
+        code = _read_exit_marker(marker)
+        _cleanup_finished_session(session)
+        return code
     sys.stderr.write(
         f"Timed out waiting for Chappie tmux exit marker: {marker}\n"
     )
@@ -285,6 +310,15 @@ def _session_exists(name: str) -> bool:
         stderr=subprocess.DEVNULL,
     )
     return result.returncode == 0
+
+
+def _cleanup_finished_session(name: str) -> None:
+    subprocess.run(
+        ["tmux", "kill-session", "-t", name],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 def _unique_session_name(base: str) -> str:
@@ -530,6 +564,14 @@ def main() -> int:
     if not _check_tmux():
         return 1
     inside_tmux = bool(os.environ.get("TMUX"))
+    if (not sys.stdin.isatty() or not sys.stdout.isatty()) and _requested_mode(
+        args.chappie_args
+    ) == "cli":
+        sys.stderr.write(
+            "Interactive CLI requires a TTY. Use the launcher from a terminal, "
+            "or choose a non-interactive mode such as overview/workflow.\n"
+        )
+        return 2
     if inside_tmux and not args.new_session:
         return _run_inside_tmux(args)
     return _run_new_session(args)

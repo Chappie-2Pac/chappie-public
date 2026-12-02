@@ -7,10 +7,12 @@ explicit compatibility override.
 Build (requires Rust + Cargo):
 ```
 cd rust_tools/chappie_chunk_engine
-cargo build --release --offline
+cargo fetch --locked
+cargo build --release --locked --offline
 
 cd ../chappie_dedup_engine
-cargo build --release --offline
+cargo fetch --locked
+cargo build --release --locked --offline
 ```
 
 Use in pipeline:
@@ -22,9 +24,11 @@ python scripts/run_chappie.py --mode llm-pipeline \
   --pipeline-dedup-engine-bin rust_tools/chappie_dedup_engine/target/release/chappie_dedup_engine
 ```
 
-When the binaries are absent, Chappie attempts a local offline Cargo release build.
-If Cargo, a binary, or the required local tokenizer is unavailable, the
-pipeline records and reports a Python fallback. Select the Python engines
+The standard bootstrap installs/fetches the Rust toolchain and builds both
+engines. When a binary is absent, Chappie attempts a local locked offline
+Cargo release build. The chunk engine uses a deterministic whitespace
+fallback when no local tokenizer is available; a tokenizer is optional and
+can be supplied for model-token boundaries. Select the Python engines
 explicitly with `--pipeline-chunk-engine python` and/or
 `--pipeline-dedup-engine python`.
 
@@ -36,7 +40,7 @@ Both engines preserve source provenance and emit `chunk_index`/`chunk_total`
 metadata so full teaching extraction and resume can distinguish nested chunks.
 
 Notes:
-- Chunk engine needs a local tokenizer.json path (no network downloads).
+- Chunk engine accepts an optional local tokenizer.json path (no network downloads).
 - Dedup engine mirrors the Python logic (exact + near via Jaccard).
 
 Tokenizer hint:

@@ -20,6 +20,8 @@ SYSTEM_PACKAGES: Dict[str, List[str]] = {
     "apt": [
         "tmux",
         "ffmpeg",
+        "cargo",
+        "rustc",
         "tesseract-ocr",
         "tesseract-ocr-eng",
         "ocrmypdf",
@@ -31,6 +33,8 @@ SYSTEM_PACKAGES: Dict[str, List[str]] = {
     "dnf": [
         "tmux",
         "ffmpeg",
+        "cargo",
+        "rust",
         "tesseract",
         "tesseract-langpack-eng",
         "ocrmypdf",
@@ -42,6 +46,7 @@ SYSTEM_PACKAGES: Dict[str, List[str]] = {
     "pacman": [
         "tmux",
         "ffmpeg",
+        "rust",
         "tesseract",
         "tesseract-data-eng",
         "ocrmypdf",
@@ -53,6 +58,8 @@ SYSTEM_PACKAGES: Dict[str, List[str]] = {
     "zypper": [
         "tmux",
         "ffmpeg",
+        "cargo",
+        "rust",
         "tesseract-ocr",
         "tesseract-ocr-traineddata-english",
         "ocrmypdf",
@@ -64,6 +71,7 @@ SYSTEM_PACKAGES: Dict[str, List[str]] = {
     "brew": [
         "tmux",
         "ffmpeg",
+        "rust",
         "tesseract",
         "ocrmypdf",
         "poppler",

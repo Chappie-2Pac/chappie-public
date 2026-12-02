@@ -3,6 +3,7 @@ python-dotenv>=1.0.0
 
 # Data validation & schemas (leichtgewichtig, stabil)
 pydantic>=2.12.5
+orjson>=3.11.5
 
 # YAML support (Config + Workflows)
 PyYAML>=6.0.3
@@ -26,7 +27,7 @@ python-pptx>=0.6.23
 pdfminer.six>=20221105
 
 # Optional: LLM/transformers stack + helpers
-.[llm]
+# Install explicitly with: python scripts/bootstrap_chappie.py --pip-extra llm
 requests>=2.31.0
 accelerate>=0.30.0
 sentencepiece>=0.2.0

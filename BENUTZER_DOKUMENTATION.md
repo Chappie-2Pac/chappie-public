@@ -9,6 +9,11 @@ und Verbessern technischer Systeme. Es trifft keine eigenen Entscheidungen.
 python scripts/bootstrap_chappie.py
 ```
 
+Für den lokalen Transformers-/Qwen-Pfad zusätzlich:
+```
+python scripts/bootstrap_chappie.py --pip-extra llm
+```
+
 ## Schnellstart (Standard mit Sidecar)
 Der einzige Benutzer-Startpunkt fuer alle Chappie-Modi ist der Tmux-Launcher.
 Er startet die zweispaltige Oberflaeche mit CLI links und Sidebar rechts und
@@ -744,7 +749,7 @@ Auto-Load von persistiertem Memory (optional):
 - RKC speichert Entscheidungen in `MemoryRecord.metadata["rkc"]`
 
 ## Abhaengigkeiten (optional)
-- LLM: `pip install .[llm]` (inkl. bitsandbytes fuer 4bit)
+- LLM: `python scripts/bootstrap_chappie.py --pip-extra llm` oder `pip install .[llm]` (inkl. bitsandbytes fuer 4bit)
 - llama.cpp (optional, lokaler GGUF-Adapter): `python scripts/install_llama_cpp.py --variant cpu` und danach `pip install -e ".[llama]"`
 - Speech: `pip install .[speech]`
 - Workflows/YAML: `pip install PyYAML`

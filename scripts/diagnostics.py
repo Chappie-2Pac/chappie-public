@@ -46,6 +46,8 @@ BINARY_CHECKS = [
     "tmux",
     "ocrmypdf",
     "tesseract",
+    "cargo",
+    "rustc",
     "llama-cli",
     "nvidia-smi",
 ]
@@ -190,6 +192,9 @@ def collect_diagnostics() -> dict:
         or packages.get("vosk", {}).get("ok")
     )
     has_ocr = binaries.get("ocrmypdf", {}).get("ok") and binaries.get("tesseract", {}).get("ok")
+    has_rust_toolchain = binaries.get("cargo", {}).get("ok") and binaries.get("rustc", {}).get("ok")
+    rust_chunk = ROOT / "rust_tools" / "chappie_chunk_engine" / "target" / "release" / "chappie_chunk_engine"
+    rust_dedup = ROOT / "rust_tools" / "chappie_dedup_engine" / "target" / "release" / "chappie_dedup_engine"
 
     report["capabilities"] = {
         "llm_transformers": bool(has_transformers),
@@ -197,6 +202,7 @@ def collect_diagnostics() -> dict:
         "llm_llama_cpp": bool(has_llama_cli or has_llama_cpp),
         "transcribe_audio": bool(has_ffmpeg and has_whisper),
         "ocr_pdf": bool(has_ocr),
+        "rust_engines": bool(has_rust_toolchain and rust_chunk.is_file() and rust_dedup.is_file()),
     }
 
     missing = []

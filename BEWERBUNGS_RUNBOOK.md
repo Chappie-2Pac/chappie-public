@@ -10,13 +10,20 @@ Quellen-/Human-Review bleiben bewusst sichtbare Release-Gates.
 Im Repository-Verzeichnis:
 
 ```bash
-python3 scripts/bootstrap_chappie.py
+python3 scripts/bootstrap_chappie.py --pip-extra llm
 source .venv/bin/activate
 python3 scripts/diagnostics.py --json
 ```
 
-Für die Rust-Standard-Engines müssen `cargo` und `rustc` zusätzlich im
-`PATH` liegen:
+Der Bootstrap installiert (über den Systempaketmanager) `cargo`/`rustc`,
+holt die gelockten Rust-Abhängigkeiten und baut beide Standard-Engines. Für
+eine bewusst schlanke, bereits vorbereitete Umgebung kann der Rust-Schritt
+mit `--skip-rust` übersprungen werden; dann muss Python explizit als Engine
+gewählt werden. Die Rust-Chunk-Grenzen funktionieren ohne Modell-Tokenizer
+deterministisch über Wortfenster; für modellgenaue Grenzen kann ein lokales
+`tokenizer.json` angegeben werden.
+
+Zur Kontrolle:
 
 ```bash
 cargo --version

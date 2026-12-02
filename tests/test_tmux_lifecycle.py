@@ -105,6 +105,23 @@ def test_tmux_main_command_propagates_child_exit_code(tmp_path, monkeypatch) -> 
     assert launcher._read_exit_marker(marker) == 7
 
 
+def test_non_tty_marked_command_disables_child_prompts(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(launcher, "ROOT", tmp_path)
+    monkeypatch.setattr(launcher.sys.stdin, "isatty", lambda: False)
+    monkeypatch.setattr(launcher.sys.stdout, "isatty", lambda: False)
+    args = _launcher_args(chappie_args=["--", "--mode", "overview"])
+
+    command, _marker = launcher._build_marked_chappie_cmd(args, "qa-session")
+
+    assert "--non-interactive" in command
+
+
+def test_requested_mode_accepts_separate_and_equals_forms() -> None:
+    assert launcher._requested_mode(["--", "--mode", "workflow"]) == "workflow"
+    assert launcher._requested_mode(["--mode=overview"]) == "overview"
+    assert launcher._requested_mode(["--help"]) is None
+
+
 def test_non_tty_session_wait_returns_marked_child_code(tmp_path, monkeypatch) -> None:
     marker = tmp_path / "child.exit"
     marker.write_text("3\n", encoding="utf-8")

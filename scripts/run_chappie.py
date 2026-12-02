@@ -187,7 +187,9 @@ def _resolve_local_tokenizer_for_config(
 
 
 def _maybe_apply_jetson_profile(args: argparse.Namespace, config: ChappieConfig) -> ChappieConfig:
-    if args.profile:
+    if args.profile or getattr(args, "non_interactive", False) or os.environ.get(
+        "CHAPPIE_NONINTERACTIVE"
+    ) == "1":
         return config
     settings = load_settings(SETTINGS_PATH)
     profile = settings.get("profile")
@@ -717,6 +719,11 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         "--allow-cpu",
         action="store_true",
         help="Allow CPU fallback when GPU is unavailable",
+    )
+    parser.add_argument(
+        "--non-interactive",
+        action="store_true",
+        help=argparse.SUPPRESS,
     )
     parser.add_argument(
         "--no-run-settings",

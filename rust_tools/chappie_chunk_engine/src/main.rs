@@ -91,6 +91,30 @@ fn chunk_tokens(
     chunks
 }
 
+fn chunk_words<'a>(
+    words: &[&'a str],
+    chunk_size: usize,
+    overlap: usize,
+    min_tokens: usize,
+) -> Vec<String> {
+    let mut chunks = Vec::new();
+    let mut start = 0usize;
+    let n = words.len();
+    while start < n {
+        let end = std::cmp::min(start + chunk_size, n);
+        let chunk = &words[start..end];
+        if chunk.len() < min_tokens {
+            break;
+        }
+        chunks.push(chunk.join(" "));
+        if chunk_size <= overlap {
+            break;
+        }
+        start += chunk_size - overlap;
+    }
+    chunks
+}
+
 fn extract_text(item: &Value) -> Option<String> {
     if let Some(v) = item.get("extracted_text").and_then(|v| v.as_str()) {
         return Some(v.to_string());
@@ -146,12 +170,26 @@ fn main() -> anyhow::Result<()> {
         anyhow::bail!("Missing input: {}", input_path.display());
     }
 
-    let tokenizer_path = PathBuf::from(&args.tokenizer);
-    if args.tokenizer.is_empty() || !tokenizer_path.exists() {
-        anyhow::bail!("Tokenizer path not found. Provide --tokenizer /path/to/tokenizer.json");
+    let tokenizer = if args.tokenizer.trim().is_empty() {
+        None
+    } else {
+        let tokenizer_path = PathBuf::from(&args.tokenizer);
+        if !tokenizer_path.exists() {
+            eprintln!(
+                "Tokenizer path not found; using deterministic whitespace chunking: {}",
+                tokenizer_path.display()
+            );
+            None
+        } else {
+            Some(
+                Tokenizer::from_file(&tokenizer_path)
+                    .map_err(|e| anyhow::anyhow!("Tokenizer load failed: {e}"))?,
+            )
+        }
+    };
+    if tokenizer.is_none() {
+        eprintln!("Using deterministic whitespace chunking because no tokenizer was supplied");
     }
-    let tokenizer = Tokenizer::from_file(&tokenizer_path)
-        .map_err(|e| anyhow::anyhow!("Tokenizer load failed: {e}"))?;
 
     let mut output_dir: Option<PathBuf> = None;
     if output_mode == "per-file" {
@@ -211,22 +249,35 @@ fn main() -> anyhow::Result<()> {
                 missing_text += 1;
                 continue;
             }
-            let encoding = tokenizer
-                .encode(text.clone(), false)
-                .map_err(|e| anyhow::anyhow!("tokenize failed: {e}"))?;
-            let tokens = encoding.get_ids().to_vec();
-            if tokens.len() < args.min_tokens {
-                short_text += 1;
-                continue;
-            }
-            let chunks = chunk_tokens(&tokens, args.chunk_size, args.overlap, args.min_tokens);
+            let chunk_texts: Vec<String> = if let Some(tokenizer) = tokenizer.as_ref() {
+                let encoding = tokenizer
+                    .encode(text.clone(), false)
+                    .map_err(|e| anyhow::anyhow!("tokenize failed: {e}"))?;
+                let tokens = encoding.get_ids().to_vec();
+                if tokens.len() < args.min_tokens {
+                    short_text += 1;
+                    continue;
+                }
+                chunk_tokens(&tokens, args.chunk_size, args.overlap, args.min_tokens)
+                    .into_iter()
+                    .map(|chunk_ids| {
+                        tokenizer
+                            .decode(&chunk_ids, true)
+                            .map_err(|e| anyhow::anyhow!("decode failed: {e}"))
+                    })
+                    .collect::<anyhow::Result<Vec<_>>>()?
+            } else {
+                let words: Vec<&str> = text.split_whitespace().collect();
+                if words.len() < args.min_tokens {
+                    short_text += 1;
+                    continue;
+                }
+                chunk_words(&words, args.chunk_size, args.overlap, args.min_tokens)
+            };
             let source_key = extract_source(&value, input_file.to_string_lossy().as_ref());
-            let chunk_total = chunks.len();
+            let chunk_total = chunk_texts.len();
 
-            for (chunk_position, chunk_ids) in chunks.into_iter().enumerate() {
-                let chunk_text = tokenizer
-                    .decode(&chunk_ids, true)
-                    .map_err(|e| anyhow::anyhow!("decode failed: {e}"))?;
+            for (chunk_position, chunk_text) in chunk_texts.into_iter().enumerate() {
                 // Preserve the input record's provenance and attach a fresh
                 // index for the tokenizer chunks.  Older versions emitted
                 // only text/source_path, which made full teaching resume
@@ -330,6 +381,12 @@ mod tests {
             chunks,
             vec![vec![1, 2, 3, 4], vec![3, 4, 5, 6], vec![5, 6, 7]]
         );
+    }
+
+    #[test]
+    fn chunk_words_provides_a_deterministic_tokenizer_free_fallback() {
+        let chunks = chunk_words(&["one", "two", "three", "four", "five"], 3, 1, 2);
+        assert_eq!(chunks, vec!["one two three", "three four five"]);
     }
 
     #[test]

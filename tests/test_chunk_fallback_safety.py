@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
@@ -33,7 +34,7 @@ def test_python_fallback_forces_local_tokenizer(monkeypatch, tmp_path: Path) -> 
         calls.append((source, kwargs))
         raise OSError("offline cache miss")
 
-    monkeypatch.setattr(module.AutoTokenizer, "from_pretrained", fake_from_pretrained)
+    monkeypatch.setattr(module, "AutoTokenizer", SimpleNamespace(from_pretrained=fake_from_pretrained))
     monkeypatch.setattr(
         sys,
         "argv",

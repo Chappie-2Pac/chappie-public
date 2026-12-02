@@ -9,12 +9,17 @@ import argparse
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_VENV = ROOT / ".venv"
+RUST_CRATES = (
+    ROOT / "rust_tools" / "chappie_chunk_engine",
+    ROOT / "rust_tools" / "chappie_dedup_engine",
+)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -69,6 +74,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         choices=["llm", "llama", "speech", "training", "dev"],
         help="Install an additional project extra after requirements (repeatable)",
     )
+    parser.add_argument(
+        "--skip-rust",
+        action="store_true",
+        help="Do not fetch/build the default Rust chunk and dedup engines",
+    )
     return parser.parse_args(normalized_argv)
 
 
@@ -81,6 +91,43 @@ def _venv_python(path: Path) -> Path:
     if os.name == "nt":
         return path / "Scripts" / "python.exe"
     return path / "bin" / "python"
+
+
+def _resolve_tool(name: str, venv_path: Path) -> str | None:
+    candidates = [
+        shutil.which(name),
+        str(venv_path / ("Scripts" if os.name == "nt" else "bin") / name),
+        str(ROOT / ".venv" / ("Scripts" if os.name == "nt" else "bin") / name),
+        str(Path.home() / ".cargo" / "bin" / name),
+    ]
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def _prepare_rust_tools(venv_path: Path) -> int:
+    cargo = _resolve_tool("cargo", venv_path)
+    rustc = _resolve_tool("rustc", venv_path)
+    if not cargo or not rustc:
+        sys.stderr.write(
+            "Rust bootstrap requires both cargo and rustc. The system dependency "
+            "installer normally provides them; use --skip-rust only when the "
+            "Python engines are intentionally selected.\n"
+        )
+        return 1
+    for crate in RUST_CRATES:
+        if not (crate / "Cargo.toml").is_file():
+            sys.stderr.write(f"Rust crate is missing: {crate}\n")
+            return 1
+        print(f"Preparing Rust engine: {crate}")
+        rc = _run([cargo, "fetch", "--locked"], cwd=crate)
+        if rc != 0:
+            return rc
+        rc = _run([cargo, "build", "--release", "--locked", "--offline"], cwd=crate)
+        if rc != 0:
+            return rc
+    return 0
 
 
 def _venv_needs_repair(path: Path) -> bool:
@@ -240,6 +287,11 @@ def main() -> int:
 
     if _repair_venv_scripts(venv_path) < 0:
         return 1
+
+    if not args.skip_rust:
+        rc = _prepare_rust_tools(venv_path)
+        if rc != 0:
+            return rc
 
     if args.skip_pip:
         print(f"Pip installation skipped; virtual environment ready: {venv_path}")

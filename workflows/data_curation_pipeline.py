@@ -1244,7 +1244,7 @@ class DataCurationPipeline:
         )
         try:
             subprocess.run(
-                [cargo, "build", "--release", "--offline"],
+                [cargo, "build", "--release", "--locked", "--offline"],
                 cwd=str(crate_dir),
                 check=True,
                 stdout=subprocess.DEVNULL,

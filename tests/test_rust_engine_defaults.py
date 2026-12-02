@@ -197,7 +197,7 @@ def test_missing_rust_binary_builds_offline(monkeypatch, tmp_path):
     )
 
     assert result is None
-    assert calls[0][0] == ["/usr/bin/cargo", "build", "--release", "--offline"]
+    assert calls[0][0] == ["/usr/bin/cargo", "build", "--release", "--locked", "--offline"]
 
 
 def test_find_cargo_uses_configured_cargo_home_when_path_is_missing(monkeypatch, tmp_path):

@@ -91,6 +91,14 @@ Automatic setup (system deps + venv + pip):
 python scripts/bootstrap_chappie.py
 ```
 
+The base bootstrap installs the deterministic runtime and builds the default
+Rust chunk/dedup engines. The Transformers/Qwen teaching path is an explicit
+extra because it installs GPU-heavy packages:
+
+```bash
+python scripts/bootstrap_chappie.py --pip-extra llm
+```
+
 Manual setup:
 
 ```bash
@@ -229,7 +237,7 @@ helper processes; they are not alternative ways to start the Chappie runtime.
 ## Pipeline defaults and training arguments
 
 - New runs use the safe local `lite` settings default. Opt into the heavier `accuracy-max`, `train-unsloth`, or `train-curriculum` presets explicitly via `--pipeline-preset` or `pipeline_preset_default`; this keeps model downloads and training user-directed.
-- Chunking and deduplication use the Rust engines from `rust_tools/` by default. Choose `--pipeline-chunk-engine python` and/or `--pipeline-dedup-engine python` only when explicitly required; if a Rust binary or local tokenizer is unavailable, the run records and reports the Python fallback.
+- Chunking and deduplication use the Rust engines from `rust_tools/` by default. The bootstrap fetches locked Cargo dependencies and builds both release binaries. The Rust chunker uses a deterministic whitespace fallback when no local tokenizer is available; provide `--pipeline-chunk-tokenizer-json` for model-token boundaries. Choose `--pipeline-chunk-engine python` and/or `--pipeline-dedup-engine python` only when explicitly required.
 - Supply training script options with `--pipeline-train-arg`. Chappie now rewrites pairs like `--pipeline-train-arg --seed=42` into `--pipeline-train-arg=--seed=42` before parsing, so you can type values that start with `--` without `argparse` complaining; template builders and the CLI/API do the same normalization.
 - Use `--pipeline-train-allow-download` when the engine is allowed to pull remote weights, and override the defaults via `pipeline_builder`, `--pipeline-preset`, or  `storage/settings.json` (see `final_plan.md` and `ENTWICKLER_DOKUMENTATION.md` for the plan roadmap).
 - If you point `--pipeline-train-model-id` at a local folder (starting with `/`, `./`, or `storage/`/`models/`), Chappie now checks the path before launching training and aborts early with a clear message if it doesn’t exist.

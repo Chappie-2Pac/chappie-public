@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -50,6 +51,7 @@ def test_bootstrap_skip_pip_still_creates_virtualenv(tmp_path: Path) -> None:
             "scripts/bootstrap_chappie.py",
             "--skip-system",
             "--skip-pip",
+            "--skip-rust",
             "--venv",
             str(venv_path),
         ],
@@ -76,6 +78,7 @@ def test_bootstrap_resolves_relative_venv_from_caller(tmp_path: Path) -> None:
             str(ROOT / "scripts" / "bootstrap_chappie.py"),
             "--skip-system",
             "--skip-pip",
+            "--skip-rust",
             "--venv",
             "relative-venv",
         ],
@@ -104,9 +107,12 @@ def test_bootstrap_parses_pip_args_that_start_with_dashes() -> None:
 
 
 def test_bootstrap_parses_optional_project_extras() -> None:
-    args = bootstrap_chappie.parse_args(["--skip-system", "--pip-extra", "llama"])
+    args = bootstrap_chappie.parse_args(
+        ["--skip-system", "--skip-rust", "--pip-extra", "llama"]
+    )
 
     assert args.pip_extra == ["llama"]
+    assert args.skip_rust is True
 
 
 def test_pipeline_quality_fallback_is_explicit() -> None:
@@ -130,6 +136,13 @@ def test_legacy_ollama_teach_extractor_is_not_a_supported_cli_option() -> None:
                 "--pipeline-external-teach-extractor",
             ]
         )
+
+
+def test_non_interactive_start_skips_jetson_prompt() -> None:
+    config = object()
+    args = SimpleNamespace(profile=None, non_interactive=True)
+
+    assert run_chappie._maybe_apply_jetson_profile(args, config) is config
 
 
 def test_pipeline_full_and_lite_are_mutually_exclusive() -> None:
@@ -192,6 +205,7 @@ def test_bootstrap_repairs_relocated_virtualenv(tmp_path: Path) -> None:
             "scripts/bootstrap_chappie.py",
             "--skip-system",
             "--skip-pip",
+            "--skip-rust",
             "--venv",
             str(venv_path),
         ],
