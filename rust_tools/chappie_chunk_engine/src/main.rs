@@ -303,3 +303,52 @@ fn main() -> anyhow::Result<()> {
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clean_text_removes_nulls_normalizes_line_endings_and_excess_spacing() {
+        let value = clean_text("\0  alpha\r\n\r\n\r\nbeta\t\t gamma  ");
+        assert_eq!(value, "alpha\n\nbeta\t gamma");
+    }
+
+    #[test]
+    fn chunk_tokens_respects_overlap_and_drops_short_tail() {
+        let chunks = chunk_tokens(&(1..=10).collect::<Vec<_>>(), 4, 1, 2);
+        assert_eq!(
+            chunks,
+            vec![vec![1, 2, 3, 4], vec![4, 5, 6, 7], vec![7, 8, 9, 10],]
+        );
+    }
+
+    #[test]
+    fn chunk_tokens_keeps_a_valid_shorter_final_chunk() {
+        let chunks = chunk_tokens(&(1..=7).collect::<Vec<_>>(), 4, 2, 3);
+        assert_eq!(
+            chunks,
+            vec![vec![1, 2, 3, 4], vec![3, 4, 5, 6], vec![5, 6, 7]]
+        );
+    }
+
+    #[test]
+    fn safe_output_name_is_stable_and_filesystem_friendly() {
+        let name = safe_output_name("a path/report v1.txt");
+        assert!(name.starts_with("report_v1_"));
+        assert!(name.ends_with(".jsonl"));
+        assert!(name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || "_-.".contains(ch)));
+    }
+
+    #[test]
+    fn extract_source_prefers_nonempty_provenance_fields() {
+        let value = serde_json::json!({"source_path": "  ", "path": "docs/source.txt"});
+        assert_eq!(extract_source(&value, "fallback.jsonl"), "docs/source.txt");
+        assert_eq!(
+            extract_source(&serde_json::json!({}), "fallback.jsonl"),
+            "fallback.jsonl"
+        );
+    }
+}

@@ -158,9 +158,10 @@ Access Guard Recovery (kurz):
 ## Pipeline-Integration (Custom LLM Lab)
 Standard ist Lite-Mode ohne externes Repo. Fuer den vollen Ablauf:
 `python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-full`.
-Optional laeuft die Pipeline gegen:
-`./custom-llm-lab/data_curator` (falls vorhanden). Alternativ via `--pipeline-curator-root`.
-Voraussetzung fuer den externen Curator: `duckdb` im venv. Die Teaching-Unit-
+Der Full-Mode verwendet den integrierten `custom-llm-lab/data_curator`-Baum;
+`--pipeline-curator-root` ist nur fuer ein ausdruecklich angegebenes
+alternatives Curator-Verzeichnis vorgesehen. Voraussetzung ist `duckdb` im
+venv. Die Teaching-Unit-
 Erzeugung bleibt auch im Full-Mode standardmaessig deterministisch und nutzt
 keinen versteckten Ollama-Aufruf. Ollama ist keine 1.0-Voraussetzung und kein
 unterstuetzter Provider. Die historischen Ollama-Extractor-Dateien bleiben

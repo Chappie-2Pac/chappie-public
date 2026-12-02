@@ -276,3 +276,50 @@ fn main() -> anyhow::Result<()> {
     );
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_is_case_and_whitespace_insensitive() {
+        assert_eq!(normalize("  Alpha\n BETA\t gamma "), "alpha beta gamma");
+    }
+
+    #[test]
+    fn shingles_are_unique_word_windows() {
+        let values = shingles("one two one two", 2);
+        assert_eq!(values.len(), 2);
+        assert!(values.contains("one two"));
+        assert!(values.contains("two one"));
+    }
+
+    #[test]
+    fn jaccard_is_symmetric_and_handles_empty_sets() {
+        let left = shingles("one two three", 2);
+        let right = shingles("one two four", 2);
+        assert_eq!(jaccard(&left, &right), jaccard(&right, &left));
+        assert!(jaccard(&left, &right) > 0.0);
+        assert_eq!(jaccard(&HashSet::new(), &right), 0.0);
+    }
+
+    #[test]
+    fn safe_output_name_is_stable_and_filesystem_friendly() {
+        let name = safe_output_name("a path/report v1.txt");
+        assert!(name.starts_with("report_v1_"));
+        assert!(name.ends_with(".jsonl"));
+        assert!(name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || "_-.".contains(ch)));
+    }
+
+    #[test]
+    fn extract_source_prefers_nonempty_provenance_fields() {
+        let value = serde_json::json!({"source_path": "  ", "path": "docs/source.txt"});
+        assert_eq!(extract_source(&value, "fallback.jsonl"), "docs/source.txt");
+        assert_eq!(
+            extract_source(&serde_json::json!({}), "fallback.jsonl"),
+            "fallback.jsonl"
+        );
+    }
+}
