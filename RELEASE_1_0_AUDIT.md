@@ -125,7 +125,7 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - [x] README, Benutzer-, Entwickler- und Help-Dokumentation beschreiben den
       tatsaechlichen Standardpfad.
 - [x] Installer-/Backend-Voraussetzungen und optionale Grenzen sind explizit.
-- [ ] Release-Metadaten, Versionsnummer, Changelog und Audit-Bundle stimmen
+- [x] Release-Metadaten, Versionsnummer, Changelog und Audit-Bundle stimmen
       im finalen Public-Staging ueberein; der Export schreibt den exakten
       Quellcommit und SHA-256-Dateiinventar in die Manifestdateien.
 - [x] Der Arbeitsbaum enthaelt ausser den bekannten, bewusst nicht exportierten
@@ -228,15 +228,17 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 - Der Public-Exporter normalisiert `source_ref` jetzt auf eine Commit-SHA,
   auch wenn versehentlich eine `^{tree}`-Referenz angegeben wird; das Manifest
   bleibt dadurch mit dem tatsächlich archivierten Git-Tree gebunden.
-- Der zuletzt verifizierte Source-only-Public-Export des QA-Kandidaten
-  enthielt 591 Quelldateien und schloss 33 bewusst interne/private Pfade aus,
-  davon 7 historische Legacy-Ollama-Dateien; mit dem abschließenden
-  Audit-Commit wird dieses Staging nochmals aus `HEAD` neu erzeugt. Das
-  bisherige Staging bestand mit `pytest` `498 passed, 7 skipped`,
-  `testsuite.py` `438 passed, 1 skipped`, Curator-Tests `60 passed, 5 skipped`,
-  Python-Kompilierung, Installer-Dry-Run, beiden Rust-Crates mit je 5
-  Unit-Tests, Release-Builds, Wheel-Bau und realen tmux-Smokes. Diese lokale
-  Bilanz ist noch kein GitHub-Release; Push/Tag bleibt benutzerfreigabepflichtig.
+- Das finale Source-only-Public-Staging enthielt 591 Quelldateien und schloss
+  33 bewusst interne/private Pfade aus, davon 7 historische Legacy-Ollama-
+  Dateien. Manifest, SHA-256-Inventar, Dateimodi, `1.0.0`-Metadaten und der
+  darin eingetragene Quellcommit wurden gegen den geprüften `HEAD` verifiziert.
+  Im `.git`-losen Staging liefen `pytest` mit `511 passed, 8 skipped`,
+  `testsuite.py` mit `451 passed, 2 skipped` und Curator-Tests mit
+  `60 passed, 5 skipped`; Python-Kompilierung, Installer-Dry-Run, beide
+  Rust-Crates mit 6/5 Unit-Tests, Release-Builds, frischer Public-Bootstrap,
+  Diagnostics, Workflow-Validierung und Launcher-Smokes waren erfolgreich.
+  Diese lokale Bilanz ist noch kein GitHub-Release; Push/Tag bleibt
+  benutzerfreigabepflichtig.
 
 ## Entscheidungsregel
 
