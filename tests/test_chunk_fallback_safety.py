@@ -102,6 +102,9 @@ def test_chunk_payload_keeps_provenance_and_nested_chunk_indices() -> None:
             "extraction_method": "text_local",
             "chunk_index": 2,
             "chunk_total": 4,
+            "char_start": 100,
+            "char_end": 140,
+            "source_locator": {"char_start": 100, "char_end": 140},
         },
         text="chunk body",
         source_key="/tmp/lesson.md",
@@ -114,8 +117,23 @@ def test_chunk_payload_keeps_provenance_and_nested_chunk_indices() -> None:
     assert payload["extraction_method"] == "text_local"
     assert payload["source_chunk_index"] == 2
     assert payload["source_chunk_total"] == 4
+    assert payload["source_chunk_char_start"] == 100
+    assert payload["source_chunk_char_end"] == 140
+    assert payload["source_chunk_locator"]["char_end"] == 140
+    assert "char_start" not in payload
+    assert "char_end" not in payload
+    assert payload["chunk_span_scope"] == "input_record_text"
     assert payload["chunk_index"] == 3
     assert payload["chunk_total"] == 7
+
+
+def test_chunk_input_rejects_invalid_utf8_instead_of_dropping_bytes(tmp_path: Path) -> None:
+    module = _load_chunk_module()
+    input_path = tmp_path / "invalid.jsonl"
+    input_path.write_bytes(b'{"text":"valid"}\xff\n')
+
+    with pytest.raises(UnicodeDecodeError):
+        list(module.load_jsonl(input_path))
 
 
 def test_explicit_rust_dedup_does_not_silently_switch_to_python(

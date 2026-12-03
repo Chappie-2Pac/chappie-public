@@ -96,7 +96,9 @@ def _resolve_rust_chunk_bin(explicit: str) -> Optional[Path]:
 
 
 def load_jsonl(path: Path) -> Iterator[dict]:
-    with path.open("r", encoding="utf-8", errors="ignore") as f:
+    # Invalid UTF-8 is input corruption, not content to discard.  Let the
+    # caller fail closed instead of silently shifting records and provenance.
+    with path.open("r", encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if not line:
@@ -261,6 +263,18 @@ def _chunk_payload(
         payload["source_chunk_index"] = original_chunk_index
     if original_chunk_total is not None:
         payload["source_chunk_total"] = original_chunk_total
+    # The input may already be a semantically chunked record.  Its char range
+    # belongs to that parent record and must not be copied as if it described
+    # this newly tokenizer/code-chunked text.
+    if item.get("char_start") is not None:
+        payload["source_chunk_char_start"] = item["char_start"]
+    if item.get("char_end") is not None:
+        payload["source_chunk_char_end"] = item["char_end"]
+    if isinstance(item.get("source_locator"), dict):
+        locator = item["source_locator"]
+        if "char_start" in locator or "char_end" in locator:
+            payload["source_chunk_locator"] = locator
+    payload["chunk_span_scope"] = "input_record_text"
     payload.update(
         {
             "text": text,

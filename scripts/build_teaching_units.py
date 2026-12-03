@@ -117,7 +117,7 @@ def _iter_paths_from_sources(sources: Iterable[str]) -> Iterable[Path]:
 
 
 def _iter_paths_from_scan_index(path: Path) -> Iterable[Path]:
-    with path.open("r", encoding="utf-8", errors="ignore") as handle:
+    with path.open("r", encoding="utf-8") as handle:
         for line in handle:
             line = line.strip()
             if not line:
@@ -137,7 +137,7 @@ def _iter_texts_from_jsonl(
     *,
     source_reports: Optional[List[dict]] = None,
 ) -> Iterable[Section]:
-    with path.open("r", encoding="utf-8", errors="ignore") as handle:
+    with path.open("r", encoding="utf-8") as handle:
         for line in handle:
             line = line.strip()
             if not line:

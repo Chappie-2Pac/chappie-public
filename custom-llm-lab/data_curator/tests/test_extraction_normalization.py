@@ -45,6 +45,17 @@ def test_text_source_with_nul_is_quarantined_even_after_first_block(tmp_path):
     assert reports[0]["quarantined"] is True
 
 
+def test_text_source_with_invalid_utf8_is_quarantined(tmp_path):
+    source = tmp_path / "invalid.txt"
+    source.write_bytes((b"A useful source fact is retained. " * 20) + b"\xff")
+
+    payload, reports = extract_one({"path": str(source)}, 100, ocr_language="")
+
+    assert payload is None
+    assert any(report["error"] == "source_replacement_char" for report in reports)
+    assert any(report["quarantined"] is True for report in reports)
+
+
 def test_single_watermark_is_preserved_to_avoid_false_removal():
     normalized, report = normalize_extracted_text("Enrichmentors\nA useful fact.")
     assert "Enrichmentors" in normalized

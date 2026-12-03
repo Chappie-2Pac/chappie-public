@@ -62,6 +62,58 @@ def test_teach_quality_filters_and_dedup(tmp_path: Path) -> None:
     assert stats["dropped"]["low_overlap"] == 1
 
 
+def test_teach_quality_dedup_keeps_distinct_inputs_with_same_answer(tmp_path: Path) -> None:
+    spec = PipelineSpec(task="source-aware-dedup", workspace_root=tmp_path, curator_root=tmp_path)
+    pipeline = DataCurationPipeline(spec)
+    pipeline.workspace.mkdir(parents=True, exist_ok=True)
+    output = (
+        "- The system stores facts for later retrieval.\n"
+        "- The system exposes those stored facts to the next processing step."
+    )
+    records = [
+        {
+            "instruction": "Extract the main fact.",
+            "input": (
+                "Source A explains that the system stores facts for later retrieval. "
+                "It also explains that the system exposes those stored facts to the next "
+                "processing step while preserving the original context for audit."
+            ),
+            "output": output,
+        },
+        {
+            "instruction": "Extract the main fact.",
+            "input": (
+                "Source B explains that the system stores facts for later retrieval. "
+                "It also explains that the system exposes those stored facts to the next "
+                "processing step while preserving the original context for audit."
+            ),
+            "output": output,
+        },
+    ]
+    input_path = pipeline.workspace / "source-aware.jsonl"
+    output_path = pipeline.workspace / "source-aware-quality.jsonl"
+    _write_jsonl(input_path, records)
+
+    stats = pipeline._apply_teach_quality(input_path, output_path)
+
+    assert stats["kept"] == 2
+    assert stats["dropped"]["duplicate"] == 0
+
+
+def test_teach_quality_rejects_invalid_utf8_instead_of_silently_shifting_records(
+    tmp_path: Path,
+) -> None:
+    spec = PipelineSpec(task="strict-quality-input", workspace_root=tmp_path, curator_root=tmp_path)
+    pipeline = DataCurationPipeline(spec)
+    pipeline.workspace.mkdir(parents=True, exist_ok=True)
+    input_path = pipeline.workspace / "invalid-quality.jsonl"
+    output_path = pipeline.workspace / "invalid-quality-output.jsonl"
+    input_path.write_bytes(b'{"instruction":"x","input":"y","output":"z"}\xff\n')
+
+    with pytest.raises(UnicodeDecodeError):
+        pipeline._apply_teach_quality(input_path, output_path)
+
+
 def test_teach_quality_does_not_export_unfiltered_input_when_empty(tmp_path: Path) -> None:
     spec = PipelineSpec(
         task="strict-quality",

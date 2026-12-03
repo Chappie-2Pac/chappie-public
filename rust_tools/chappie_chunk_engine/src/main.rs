@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use clap::Parser;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use sha1::{Digest, Sha1};
 use tokenizers::Tokenizer;
 
@@ -137,6 +137,43 @@ fn extract_source(item: &Value, fallback: &str) -> String {
         }
     }
     fallback.to_string()
+}
+
+fn preserve_parent_span(map: &mut Map<String, Value>) {
+    let mut had_parent_span = false;
+    if let Some(value) = map.remove("char_start") {
+        map.insert("source_chunk_char_start".to_string(), value);
+        had_parent_span = true;
+    }
+    if let Some(value) = map.remove("char_end") {
+        map.insert("source_chunk_char_end".to_string(), value);
+        had_parent_span = true;
+    }
+    let locator_has_span = map
+        .get("source_locator")
+        .and_then(Value::as_object)
+        .map(|locator| locator.contains_key("char_start") || locator.contains_key("char_end"))
+        .unwrap_or(false);
+    if locator_has_span {
+        if let Some(locator) = map.remove("source_locator") {
+            map.insert("source_chunk_locator".to_string(), locator);
+        }
+        had_parent_span = true;
+    }
+    if had_parent_span {
+        for (old, new) in [
+            ("citation", "source_chunk_citation"),
+            ("source_excerpt_sha256", "source_chunk_excerpt_sha256"),
+        ] {
+            if let Some(value) = map.remove(old) {
+                map.insert(new.to_string(), value);
+            }
+        }
+    }
+    map.insert(
+        "chunk_span_scope".to_string(),
+        json!("input_record_text"),
+    );
 }
 
 fn iter_inputs(input_path: &Path) -> Vec<PathBuf> {
@@ -294,6 +331,10 @@ fn main() -> anyhow::Result<()> {
                 // treat every chunk from one source as the same record.
                 let mut payload = value.clone();
                 if let Some(map) = payload.as_object_mut() {
+                    // Any char range on the input belongs to the parent
+                    // record. Never leave it attached to newly generated
+                    // chunks as if it described their text.
+                    preserve_parent_span(map);
                     if let Some(original) = map.get("chunk_index").cloned() {
                         map.insert("source_chunk_index".to_string(), original);
                     }
@@ -423,5 +464,26 @@ mod tests {
             extract_source(&serde_json::json!({}), "fallback.jsonl"),
             "fallback.jsonl"
         );
+    }
+
+    #[test]
+    fn parent_source_ranges_are_not_reused_for_new_chunks() {
+        let mut map = Map::new();
+        map.insert("char_start".to_string(), json!(40));
+        map.insert("char_end".to_string(), json!(80));
+        map.insert("citation".to_string(), json!("parent chars=40-80"));
+        map.insert(
+            "source_locator".to_string(),
+            json!({"char_start": 40, "char_end": 80}),
+        );
+
+        preserve_parent_span(&mut map);
+
+        assert!(!map.contains_key("char_start"));
+        assert!(!map.contains_key("char_end"));
+        assert_eq!(map.get("source_chunk_char_start"), Some(&json!(40)));
+        assert_eq!(map.get("source_chunk_char_end"), Some(&json!(80)));
+        assert!(map.contains_key("source_chunk_locator"));
+        assert_eq!(map.get("chunk_span_scope"), Some(&json!("input_record_text")));
     }
 }

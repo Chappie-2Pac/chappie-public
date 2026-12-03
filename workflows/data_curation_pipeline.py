@@ -945,7 +945,7 @@ class DataCurationPipeline:
         if target.exists():
             existing = [
                 line.strip()
-                for line in target.read_text(encoding="utf-8", errors="ignore").splitlines()
+                for line in target.read_text(encoding="utf-8").splitlines()
                 if line.strip()
             ]
         combined = keyword_patterns + [entry for entry in existing if entry not in keyword_patterns]
@@ -980,7 +980,7 @@ class DataCurationPipeline:
 
         video_paths: List[str] = []
         seen: set[str] = set()
-        with scan_index_path.open("r", encoding="utf-8", errors="ignore") as handle:
+        with scan_index_path.open("r", encoding="utf-8") as handle:
             for line in handle:
                 line = line.strip()
                 if not line:
@@ -1031,7 +1031,7 @@ class DataCurationPipeline:
         if denylist_path.exists():
             existing = [
                 line.strip()
-                for line in denylist_path.read_text(encoding="utf-8", errors="ignore").splitlines()
+                for line in denylist_path.read_text(encoding="utf-8").splitlines()
                 if line.strip()
             ]
         combined = keyword_patterns + [entry for entry in existing if entry not in keyword_patterns]
@@ -2989,7 +2989,7 @@ class DataCurationPipeline:
                 recovered = 0
                 failures = 0
                 quarantined = 0
-                with error_path.open("r", encoding="utf-8", errors="ignore") as handle:
+                with error_path.open("r", encoding="utf-8") as handle:
                     for raw_line in handle:
                         if not raw_line.strip():
                             continue
@@ -3432,7 +3432,7 @@ class DataCurationPipeline:
         candidates: List[Path] = []
         if not input_path.exists():
             return candidates
-        with input_path.open("r", encoding="utf-8", errors="ignore") as handle:
+        with input_path.open("r", encoding="utf-8") as handle:
             for line in handle:
                 line = line.strip()
                 if not line:
@@ -3457,7 +3457,7 @@ class DataCurationPipeline:
         media_exts = MEDIA_AUDIO_EXT | MEDIA_VIDEO_EXT
         if not input_path.exists():
             return media_candidates, None
-        with input_path.open("r", encoding="utf-8", errors="ignore") as handle:
+        with input_path.open("r", encoding="utf-8") as handle:
             for line in handle:
                 line = line.strip()
                 if not line:
@@ -3887,7 +3887,7 @@ class DataCurationPipeline:
             "exclude": 0,
             "review": 0,
         }
-        with input_path.open("r", encoding="utf-8", errors="ignore") as handle, output_path.open(
+        with input_path.open("r", encoding="utf-8") as handle, output_path.open(
             "w", encoding="utf-8"
         ) as out:
             for idx, line in enumerate(handle, start=1):
@@ -3963,7 +3963,7 @@ class DataCurationPipeline:
         seen: set[str] = set()
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        with input_path.open("r", encoding="utf-8", errors="ignore") as handle, output_path.open(
+        with input_path.open("r", encoding="utf-8") as handle, output_path.open(
             "w", encoding="utf-8"
         ) as out:
             for idx, line in enumerate(handle, start=1):
@@ -4023,7 +4023,15 @@ class DataCurationPipeline:
                     continue
 
                 if self.spec.teach_quality_dedup:
-                    fingerprint = self._fingerprint_unit(instruction, output_text)
+                    # The input is part of the teaching unit's meaning.  A
+                    # fingerprint made only from instruction/output can drop
+                    # distinct source excerpts that happen to elicit the same
+                    # bullets.
+                    fingerprint = self._fingerprint_unit(
+                        instruction,
+                        input_text,
+                        output_text,
+                    )
                     if fingerprint in seen:
                         stats["dropped"]["duplicate"] += 1
                         continue
@@ -4049,7 +4057,7 @@ class DataCurationPipeline:
         entries: List[Dict[str, Any]] = []
         level_counts: Dict[int, int] = {}
 
-        with input_path.open("r", encoding="utf-8", errors="ignore") as handle:
+        with input_path.open("r", encoding="utf-8") as handle:
             for idx, line in enumerate(handle, start=1):
                 line = line.strip()
                 if not line:
@@ -4124,8 +4132,12 @@ class DataCurationPipeline:
         return overlap / len(output_tokens)
 
     @staticmethod
-    def _fingerprint_unit(instruction: str, output_text: str) -> str:
-        normalized = re.sub(r"\s+", " ", f"{instruction}\n{output_text}".strip().lower())
+    def _fingerprint_unit(instruction: str, input_text: str, output_text: str) -> str:
+        normalized = re.sub(
+            r"\s+",
+            " ",
+            f"{instruction}\n{input_text}\n{output_text}".strip().lower(),
+        )
         return hashlib.sha1(normalized.encode("utf-8")).hexdigest()
 
     def _infer_curriculum_level(self, item: Dict[str, Any]) -> int:
@@ -4303,7 +4315,7 @@ class DataCurationPipeline:
         handles = {lang: path.open("w", encoding="utf-8") for lang, path in temp_paths.items()}
         other_handle = other_path.open("w", encoding="utf-8")
         try:
-            with input_path.open("r", encoding="utf-8", errors="ignore") as handle:
+            with input_path.open("r", encoding="utf-8") as handle:
                 for line in handle:
                     raw = line.strip()
                     if not raw:
@@ -4330,11 +4342,11 @@ class DataCurationPipeline:
                 src = temp_paths[lang]
                 if not src.exists():
                     continue
-                with src.open("r", encoding="utf-8", errors="ignore") as inp:
+                with src.open("r", encoding="utf-8") as inp:
                     for line in inp:
                         out.write(line)
             if other_path.exists():
-                with other_path.open("r", encoding="utf-8", errors="ignore") as inp:
+                with other_path.open("r", encoding="utf-8") as inp:
                     for line in inp:
                         out.write(line)
 
@@ -4438,7 +4450,7 @@ class DataCurationPipeline:
             return merge_path
         with merge_path.open("w", encoding="utf-8") as out:
             for part in parts:
-                with part.open("r", encoding="utf-8", errors="ignore") as handle:
+                with part.open("r", encoding="utf-8") as handle:
                     for line in handle:
                         line = line.strip()
                         if not line:
@@ -4496,7 +4508,7 @@ class DataCurationPipeline:
             return merge_path
         with merge_path.open("w", encoding="utf-8") as out:
             for part in parts:
-                with part.open("r", encoding="utf-8", errors="ignore") as handle:
+                with part.open("r", encoding="utf-8") as handle:
                     for line in handle:
                         line = line.strip()
                         if not line:
@@ -5893,7 +5905,7 @@ class DataCurationPipeline:
         dropped_deny = 0
 
         with out_path.open("w", encoding="utf-8") as out:
-            with raw_path.open("r", encoding="utf-8", errors="ignore") as handle:
+            with raw_path.open("r", encoding="utf-8") as handle:
                 for line in handle:
                     self._raise_if_skip_requested("scan")
                     line = line.strip()
@@ -5931,7 +5943,7 @@ class DataCurationPipeline:
     def _load_filter_patterns(patterns: List[str], path: Optional[Path]) -> List[str]:
         collected = [p.strip() for p in patterns if p.strip()]
         if path and path.exists():
-            for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+            for line in path.read_text(encoding="utf-8").splitlines():
                 line = line.strip()
                 if not line or line.startswith("#"):
                     continue
@@ -5961,7 +5973,7 @@ class DataCurationPipeline:
             except Exception:
                 download_payload = None
 
-        with scan_path.open("r", encoding="utf-8", errors="ignore") as handle:
+        with scan_path.open("r", encoding="utf-8") as handle:
             for line in handle:
                 line = line.strip()
                 if not line:
@@ -6222,7 +6234,7 @@ class DataCurationPipeline:
         except Exception:
             detect_lang = None
 
-        with path.open("r", encoding="utf-8", errors="ignore") as handle:
+        with path.open("r", encoding="utf-8") as handle:
             for line in handle:
                 self._raise_if_skip_requested("evaluate")
                 if max_records and total >= max_records:
@@ -6630,7 +6642,7 @@ class DataCurationPipeline:
         hashes: set[str] = set()
         limited = False
         count = 0
-        with path.open("r", encoding="utf-8", errors="ignore") as handle:
+        with path.open("r", encoding="utf-8") as handle:
             for line in handle:
                 line = line.strip()
                 if not line:
@@ -7073,7 +7085,7 @@ class DataCurationPipeline:
         lines: list[str] = []
         seen: set[str] = set()
         for transcribed_path in paths:
-            with transcribed_path.open("r", encoding="utf-8", errors="ignore") as inp:
+            with transcribed_path.open("r", encoding="utf-8") as inp:
                 for line in self._iter_transcription_lines(inp):
                     if not line.strip():
                         continue
@@ -7247,7 +7259,7 @@ class DataCurationPipeline:
                 total += DataCurationPipeline._count_jsonl(candidate)
             return total
         count = 0
-        with path.open("r", encoding="utf-8", errors="ignore") as handle:
+        with path.open("r", encoding="utf-8") as handle:
             for line in handle:
                 if line.strip():
                     count += 1

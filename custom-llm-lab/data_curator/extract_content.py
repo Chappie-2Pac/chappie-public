@@ -103,7 +103,7 @@ def _extract_pdf_ocr(path: Path, *, ocr_language: str) -> tuple[Optional[str], O
             return None, error
         if not sidecar.exists():
             return None, "ocr_sidecar_missing"
-        text = sidecar.read_text(errors="ignore")
+        text = sidecar.read_text(encoding="utf-8", errors="replace")
         if not text.strip():
             return None, "ocr_empty"
         return text, None
@@ -303,17 +303,17 @@ def extract_pdf(path: Path, *, ocr_language: str = "") -> tuple[Optional[str], s
 
 def extract_html(path: Path) -> Optional[str]:
     from bs4 import BeautifulSoup
-    html = path.read_text(errors="ignore")
+    html = path.read_text(encoding="utf-8", errors="replace")
     soup = BeautifulSoup(html, "html.parser")
     for tag in soup(["script", "style"]):
         tag.decompose()
     return soup.get_text(separator="\n")
 
 def extract_md(path: Path) -> Optional[str]:
-    return path.read_text(errors="ignore")
+    return path.read_text(encoding="utf-8", errors="replace")
 
 def extract_ipynb(path: Path) -> Optional[str]:
-    raw = path.read_text(errors="ignore")
+    raw = path.read_text(encoding="utf-8", errors="replace")
     try:
         nb = json.loads(raw)
     except Exception:
@@ -343,7 +343,7 @@ def extract_pptx(path: Path) -> Optional[str]:
 
 def extract_srt(path: Path) -> Optional[str]:
     lines = []
-    for line in path.read_text(errors="ignore").splitlines():
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         if re.match(r"^\d+$", line):
             continue
         if "-->" in line:
@@ -354,7 +354,7 @@ def extract_srt(path: Path) -> Optional[str]:
 def extract_vtt(path: Path) -> Optional[str]:
     lines = []
     skip_block = False
-    for line in path.read_text(errors="ignore").splitlines():
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         stripped = line.strip()
         if not stripped:
             skip_block = False
@@ -393,7 +393,7 @@ def extract_text_file(path: Path) -> Optional[str]:
     if _is_binary_file(path):
         return None
     try:
-        return path.read_text(errors="ignore")
+        return path.read_text(encoding="utf-8", errors="replace")
     except Exception:
         return None
 
@@ -443,7 +443,7 @@ CODE_EXTENSIONS = {
 
 def extract_code(path: Path) -> Optional[str]:
     try:
-        return path.read_text(errors="ignore")
+        return path.read_text(encoding="utf-8", errors="replace")
     except Exception:
         return None
 
@@ -548,6 +548,19 @@ def extract_one(item: dict, max_chars: int, *, ocr_language: str) -> tuple[Optio
         raw_extracted_text = text
         raw_extracted_sha256 = hashlib.sha256(raw_extracted_text.encode("utf-8")).hexdigest()
         text, normalization_report = normalize_extracted_text(raw_extracted_text)
+        if normalization_report.get("ocr_replacement_chars", 0):
+            reports.append(
+                {
+                    "path": str(path),
+                    "type": "extract",
+                    "stage": "integrity",
+                    "error": "source_replacement_char",
+                    "reason": "invalid_utf8_was_replaced",
+                    "quarantined": True,
+                    "recovered": False,
+                }
+            )
+            return None, reports
         if not text:
             reports.append(
                 {
@@ -662,7 +675,7 @@ def main() -> None:
         output_dir.mkdir(parents=True, exist_ok=True)
 
     def _iter_items() -> list[dict]:
-        with input_path.open("r", encoding="utf-8", errors="ignore") as handle:
+        with input_path.open("r", encoding="utf-8") as handle:
             for line in handle:
                 line = line.strip()
                 if not line:
