@@ -79,7 +79,7 @@ def test_final_1_0_release_rejects_unverifiable_gate_reports(tmp_path: Path) -> 
     promotion = tmp_path / "promotion.json"
     packet_hash = "a" * 64
     records_hash = "b" * 64
-    source_commit = _git("rev-parse", "HEAD")
+    source_commit = "a" * 40
     handoff.write_text(
         json.dumps({
             "schema": "teaching-unit-review-handoff-validation-v1",
@@ -148,14 +148,14 @@ def test_final_1_0_release_rejects_source_commit_mismatch(tmp_path: Path) -> Non
         _require_final_release_gate(
             handoff_validation=handoff,
             promotion_report=promotion,
-            source_commit=_git("rev-parse", "HEAD"),
+            source_commit="b" * 40,
         )
 
 
 def test_final_1_0_release_revalidates_current_handoff(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    source_commit = _git("rev-parse", "HEAD")
+    source_commit = "a" * 40
     manifest = tmp_path / "handoff-manifest.json"
     manifest.write_text("{}\n", encoding="utf-8")
     handoff = tmp_path / "handoff-validation.json"

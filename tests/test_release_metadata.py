@@ -15,13 +15,15 @@ def test_release_metadata_is_synchronized() -> None:
     project_docs = (ROOT / "CHAPPIE_PROJEKT_DOKUMENTATION.md").read_text(
         encoding="utf-8"
     )
+    version_match = re.search(r'^version\s*=\s*"([^"]+)"$', pyproject, re.MULTILINE)
+    assert version_match is not None
+    expected_version = version_match.group(1)
 
-    assert re.search(r'^version\s*=\s*"1\.0\.0"$', pyproject, re.MULTILINE)
     assert "Development Status :: 4 - Beta" in pyproject
     assert readme.startswith("# Chappie 1.0\nChappie_1.0")
-    assert 'system_version: str = "1.0.0"' in config
-    assert '"version": "1.0.0"' in self_description
-    assert "Status: `1.0.0`" in project_docs
+    assert f'system_version: str = "{expected_version}"' in config
+    assert f'"version": "{expected_version}"' in self_description
+    assert f"Status: `{expected_version}`" in project_docs
     assert (ROOT / "CHANGELOG.md").exists()
     assert "1.0.0" in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     license_text = (ROOT / "LICENSE").read_text(encoding="utf-8")

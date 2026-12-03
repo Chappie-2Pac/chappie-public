@@ -236,6 +236,7 @@ def test_handoff_binds_current_artifacts_and_stays_pending(tmp_path: Path) -> No
         adjudication=tmp_path / "adjudication.json",
         agreement=tmp_path / "agreement.json",
         control_gold=files["control_gold"],
+        source_commit="f" * 40,
     )
 
     report = validate_manifest(manifest_path)
@@ -262,6 +263,7 @@ def test_handoff_detects_changed_packet(tmp_path: Path) -> None:
         adjudication=tmp_path / "adjudication.json",
         agreement=tmp_path / "agreement.json",
         control_gold=files["control_gold"],
+        source_commit="f" * 40,
     )
     files["packet"].write_text(files["packet"].read_text(encoding="utf-8") + "\n", encoding="utf-8")
 
@@ -286,6 +288,7 @@ def test_handoff_validates_separate_control_gold(tmp_path: Path) -> None:
         adjudication=tmp_path / "adjudication.json",
         agreement=tmp_path / "agreement.json",
         control_gold=files["control_gold"],
+        source_commit="f" * 40,
     )
 
     report = validate_manifest(manifest_path)
@@ -311,6 +314,7 @@ def test_handoff_recomputes_agreement_and_rejects_fake_thresholds(tmp_path: Path
         adjudication=tmp_path / "adjudication.json",
         agreement=files["agreement"],
         control_gold=files["control_gold"],
+        source_commit="f" * 40,
     )
 
     report = validate_manifest(manifest_path)
@@ -334,6 +338,7 @@ def test_handoff_requires_deterministic_artifacts(tmp_path: Path) -> None:
         adjudication=tmp_path / "adjudication.json",
         agreement=tmp_path / "agreement.json",
         control_gold=files["control_gold"],
+        source_commit="f" * 40,
     )
     files["packet"].unlink()
 
@@ -358,6 +363,7 @@ def test_handoff_builder_rejects_output_input_collision(tmp_path: Path) -> None:
             adjudication=tmp_path / "adjudication.json",
             agreement=tmp_path / "agreement.json",
             control_gold=files["control_gold"],
+            source_commit="f" * 40,
         )
 
 
@@ -380,6 +386,7 @@ def test_handoff_does_not_accept_agreement_without_human_gate(tmp_path: Path) ->
         adjudication=tmp_path / "adjudication.json",
         agreement=tmp_path / "agreement.json",
         control_gold=files["control_gold"],
+        source_commit="f" * 40,
     )
 
     report = validate_manifest(manifest_path)
@@ -410,6 +417,7 @@ def test_handoff_rejects_unbound_files_even_with_fake_passing_agreement(tmp_path
         adjudication=tmp_path / "adjudication.json",
         agreement=tmp_path / "agreement.json",
         control_gold=files["control_gold"],
+        source_commit="f" * 40,
     )
 
     report = validate_manifest(manifest_path)

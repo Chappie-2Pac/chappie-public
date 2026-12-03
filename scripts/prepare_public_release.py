@@ -519,6 +519,16 @@ def build_release(
 ) -> Dict[str, object]:
     if output.exists():
         raise FileExistsError(f"output already exists: {output}")
+    if version == FINAL_RELEASE_VERSION and (
+        handoff_validation is None or promotion_report is None
+    ):
+        # Fail before touching Git so a source-only checkout still reports the
+        # actionable missing final-gate evidence.
+        _require_final_release_gate(
+            handoff_validation=handoff_validation,
+            promotion_report=promotion_report,
+            source_commit="",
+        )
     source_commit = _resolve_commit(source_ref)
     if version == FINAL_RELEASE_VERSION:
         _require_final_release_gate(
@@ -558,6 +568,14 @@ def build_release(
 def main() -> int:
     args = _parse_args()
     try:
+        if args.version == FINAL_RELEASE_VERSION and (
+            args.handoff_validation is None or args.promotion_report is None
+        ):
+            _require_final_release_gate(
+                handoff_validation=args.handoff_validation,
+                promotion_report=args.promotion_report,
+                source_commit="",
+            )
         source_commit = _resolve_commit(args.source_ref)
         if args.version == FINAL_RELEASE_VERSION:
             _require_final_release_gate(
