@@ -187,7 +187,7 @@ Gate-Punkt.
 - Die QA-Härtungen sind in den lokalen QA-Commits enthalten; der Public-
   Exporter liest genau den Git-Tree und schreibt den exakten Commit in sein
   Manifest.
-- Aktueller QA-Lauf auf `bb5d38a`: Root-Suite `555 passed, 1 skipped`,
+- Aktueller QA-Lauf auf `e2b66a6`: Root-Suite `555 passed, 1 skipped`,
   `testsuite.py` `484 passed` und `python3 scripts/test_data_curator.py`
   `47/47`; der historische exakte Public-Tree-Test von Commit `66e6b45`
   ergab `544 passed, 8 skipped`, `481 passed, 2 skipped` und `47 passed`.
@@ -304,7 +304,7 @@ Gate-Punkt.
 - Der Public-Exporter normalisiert `source_ref` jetzt auf eine Commit-SHA,
   auch wenn versehentlich eine `^{tree}`-Referenz angegeben wird; das Manifest
   bleibt dadurch mit dem tatsächlich archivierten Git-Tree gebunden.
-- Der aktuelle Source-only-Public-Kandidat aus dem geprüften `HEAD` (`bb5d38a`)
+- Der aktuelle Source-only-Public-Kandidat aus dem geprüften `HEAD` (`e2b66a6`)
   enthielt 599
   Quelldateien und schloss 33 bewusst interne/private Pfade aus, davon 7
   historische Legacy-Ollama-Dateien. Manifest, SHA-256-Inventar, Dateimodi,
