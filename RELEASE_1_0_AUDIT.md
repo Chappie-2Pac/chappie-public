@@ -7,7 +7,7 @@ inhaltlich zusammengestellten Quellenordner voraus: Nach dieser Auswahl darf
 Massendaten weder automatische Relevanzklassifikation noch semantische
 Perfektion. Ein grüner Pytest-Lauf allein gilt nicht als Release-Freigabe.
 
-## Latest recheck (2026-12-03, commit `0d98ff9`)
+## Latest recheck (2026-12-03, commit `97538bb`)
 
 Diese Bilanz ersetzt für den aktuellen Stand die älteren v12- und Installer-
 Snapshots weiter unten. Sie dokumentiert den reparierten Codezustand, nicht
@@ -35,11 +35,23 @@ eine menschliche Semantikfreigabe.
   Entscheidungen sind `pending`; Reviewer A, Reviewer B, Control-Gold,
   Agreement und ein möglicher Tiebreaker fehlen. `human_gate` und `promotion`
   bleiben daher `blocked`.
-- Der abschließende Source-only-Kandidat wird nach der letzten Dokumentations-
-  und Fixture-Aktualisierung aus dem finalen HEAD in einer frischen Venv
-  installiert und erneut mit beiden vollständigen Test-Suiten, Rust-Engines,
-  Installer, Diagnostics, LLM-Interface, deaktiviertem LLM-Front,
-  Offline-Lite-Pipeline und echtem TTY-Start geprüft.
+- Der isolierte Source-only-Kandidat `0.9.0-rc4` wurde aus Commit
+  `97538bb7d59c387de43b487bd0e6752efa617334` exportiert (608 enthaltene,
+  33 bewusst ausgeschlossene Dateien). In einer frischen Venv baute der
+  Bootstrap beide Rust-Engines und `llama-cpp-python 0.3.38`; `pip check` war
+  sauber, `llama-cli` wurde aus dem verifizierten CPU-Pin `b12400` installiert,
+  und Diagnostics meldeten `STATUS: HEALTHY`. Im exportierten Baum bestanden
+  `pytest` mit `581 passed, 8 skipped` und `testsuite.py` mit
+  `514 passed, 2 skipped`; die Rust-Unit-Suiten bestanden mit 8 bzw. 5 Tests.
+  LLM-Interface, deaktiviertes LLM-Front, Offline-Lite-Pipeline und der echte
+  TTY-Start über `scripts/run_chappie_tmux.py -- --mode cli` liefen erfolgreich;
+  Menü und Sidebar wurden sichtbar gerendert, der TTY-Lauf endete mit Exit 0
+  und ließ die bestehende Nutzer-Tmux-Session unangetastet.
+- Ein paralleler Debug-Rustlauf wurde wegen vollem `/tmp` kontrolliert
+  abgebrochen; nach der Bereinigung ausschließlich unserer expliziten
+  Temp-Targets wurden die Rust-Tests mit getrennten `/dev/shm`-Targets grün
+  wiederholt. Das ist eine dokumentierte Maschinenressource, kein
+  Chappie-Funktionsfehler.
 - Der absichtliche `1.0.0`-Dry-Run wurde mit Exit 2 blockiert, weil noch kein
   vollständiger Human-Handoff und kein Promotion-Report vorliegen. Es wurde
   weder gepusht noch getaggt oder veröffentlicht. Ein technischer Kandidat
