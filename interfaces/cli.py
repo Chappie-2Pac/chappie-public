@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, List, Optional
 
 from chappie_core.core import ChappieCore
+from chappie_core.llm_status import inspect_llm_runtime
 from chappie_core.settings_store import (
     DEFAULT_SETTINGS,
     format_language_list,
@@ -322,9 +323,12 @@ class ChappieCLI:
 
     def _status_bar_payload(self) -> dict:
         config = self.core.config
+        llm_runtime = inspect_llm_runtime(config)
         return {
             "llm_provider": config.llm.provider,
             "llm_device": config.llm.device,
+            "llm_runtime_state": llm_runtime["state"],
+            "llm_runtime_missing": llm_runtime["missing"],
             "ui_preset": self.settings.get("ui_preset", "-"),
             "last_error": self.last_error or "-",
             "auto_boost": self.settings.get("auto_boost"),

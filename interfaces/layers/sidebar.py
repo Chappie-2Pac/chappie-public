@@ -13,6 +13,7 @@ from chappie_core.system_probe import (
     format_gpu_line,
     format_memory_line,
 )
+from chappie_core.llm_status import format_llm_status
 from interfaces.layers.base import InterfaceLayer
 from interfaces.ui_theme import xbox_title, style, ANSI_GREEN, format_progress_bar
 
@@ -130,7 +131,7 @@ class SidebarLayer(InterfaceLayer):
 
         lines.append("")
         lines.append(xbox_title("Session"))
-        lines.append(f"LLM: {payload.get('llm_provider') or '-'}/{payload.get('llm_device') or '-'}")
+        lines.append(f"LLM: {format_llm_status(payload, getattr(ctx, 'language', 'en'))}")
         lines.append(f"Preset: {payload.get('ui_preset') or '-'}")
         last_error = payload.get("last_error") or "-"
         if last_error and last_error != "-":
@@ -177,7 +178,7 @@ class SidebarLayer(InterfaceLayer):
         lines.append("Mode: idle")
         lines.append("")
         lines.append(xbox_title("Session"))
-        lines.append(f"LLM: {payload.get('llm_provider') or '-'}/{payload.get('llm_device') or '-'}")
+        lines.append(f"LLM: {format_llm_status(payload, getattr(ctx, 'language', 'en'))}")
         lines.append(f"Preset: {payload.get('ui_preset') or '-'}")
         lines.append("")
         lines.append(xbox_title("System"))

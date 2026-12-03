@@ -142,6 +142,11 @@ driver/CUDA runtime is compatible; Chappie does not silently replace a
 requested CUDA install with a CPU build. Ollama is not required by the 1.0
 runtime and is not used by the standard pipeline.
 
+The CLI status line reports the configured provider together with its local
+runtime state. Missing optional modules or a missing `llama-cli`/model are
+shown explicitly as unavailable; a configured provider is not presented as an
+active model merely because a configuration file names it.
+
 Start Chappie through the single supported runtime launcher. It creates the
 two-column tmux view: the CLI is on the left and the live sidebar is on the
 right. `scripts/run_chappie.py` is the internal dispatcher and is not a second

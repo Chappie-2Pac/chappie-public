@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
+from chappie_core.llm_status import format_llm_status
 from interfaces.start_menu import render_start_menu
 from interfaces.ui_theme import style, xbox_title, ANSI_GREEN
 
@@ -1461,8 +1462,6 @@ def render_status_bar(
     lang = _normalize_language(language)
     ctx = (context or "main").strip().lower()
     info = details or {}
-    provider = info.get("llm_provider", "-")
-    device = info.get("llm_device", "-")
     preset = info.get("ui_preset", "-")
     last_error = info.get("last_error") or "-"
     auto_boost = info.get("auto_boost")
@@ -1524,11 +1523,11 @@ def render_status_bar(
 
     if lang == "de":
         line1 = f"[STATUS] Kontext: {label}"
-        line2 = f"LLM: {provider}/{device} | Preset: {preset} | UI: {lang}"
+        line2 = f"LLM: {format_llm_status(info, lang)} | Preset: {preset} | UI: {lang}"
         line3 = f"Auto-Boost: {auto_label} | Letzter Fehler: {last_error}"
     else:
         line1 = f"[STATUS] Context: {label}"
-        line2 = f"LLM: {provider}/{device} | Preset: {preset} | UI: {lang}"
+        line2 = f"LLM: {format_llm_status(info, lang)} | Preset: {preset} | UI: {lang}"
         line3 = f"Auto-Boost: {auto_label} | Last error: {last_error}"
 
     styled = [

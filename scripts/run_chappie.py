@@ -48,6 +48,7 @@ from chappie_core.dataset_explorer import resolve_workspaces
 from chappie_core.network_policy import load_network_policy
 from chappie_core.module_integrity import ModuleIntegrityManager
 from chappie_core.llm_interface import LLMInterfacePipeline
+from chappie_core.llm_status import inspect_llm_runtime
 from chappie_core.settings_store import (
     SETTINGS_PATH,
     get_search_module,
@@ -214,9 +215,12 @@ def _maybe_apply_jetson_profile(args: argparse.Namespace, config: ChappieConfig)
 
 
 def _status_payload(config: ChappieConfig, settings: Dict[str, Any], last_error: str = "-") -> Dict[str, Any]:
+    llm_runtime = inspect_llm_runtime(config)
     return {
         "llm_provider": config.llm.provider,
         "llm_device": config.llm.device,
+        "llm_runtime_state": llm_runtime["state"],
+        "llm_runtime_missing": llm_runtime["missing"],
         "ui_preset": settings.get("ui_preset", "-"),
         "last_error": last_error,
         "auto_boost": settings.get("auto_boost"),
