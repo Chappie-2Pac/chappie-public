@@ -39,10 +39,12 @@ def candidate_tool_paths(tool: str) -> Iterable[Path]:
     name = requested.name
     seen: set[Path] = set()
     configured_home = os.environ.get("CARGO_HOME", "").strip()
+    interpreter_path = Path(sys.executable)
     candidates = [
         Path(configured_home).expanduser() / "bin" / name if configured_home else None,
         ROOT / ".venv" / ("Scripts" if os.name == "nt" else "bin") / name,
-        Path(sys.executable).resolve().parent / name,
+        interpreter_path.parent / name,
+        interpreter_path.resolve().parent / name,
         Path.home() / ".cargo" / "bin" / name,
     ]
     for candidate in candidates:
