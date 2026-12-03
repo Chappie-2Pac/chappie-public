@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import warnings
 from typing import Dict, Optional, Tuple
 
 
@@ -89,16 +90,49 @@ def is_gpu_busy(threshold: int) -> bool:
 
 
 def detect_gpu(*, use_torch: bool = True) -> Dict[str, Optional[object]]:
-    info: Dict[str, Optional[object]] = {"cuda_available": False, "device_name": None, "memory_gb": None}
+    """Probe GPU visibility separately from a usable CUDA runtime.
+
+    ``nvidia-smi`` only proves that the host driver can see a GPU.  It does
+    not prove that the selected Python runtime can initialize CUDA.  Keeping
+    those facts separate prevents diagnostics and capability selection from
+    silently treating a broken PyTorch CUDA installation as GPU-ready.
+    """
+
+    info: Dict[str, Optional[object]] = {
+        "cuda_available": False,
+        "hardware_visible": False,
+        "torch_available": None,
+        "torch_cuda_available": None,
+        "cuda_runtime_error": None,
+        "device_name": None,
+        "memory_gb": None,
+    }
     if use_torch:
         try:
             import torch
-
-            info["cuda_available"] = bool(torch.cuda.is_available())
-            if info["cuda_available"]:
-                info["device_name"] = torch.cuda.get_device_name(0)
-        except Exception:
-            pass
+        except Exception as exc:
+            info["torch_available"] = False
+            info["cuda_runtime_error"] = f"PyTorch import failed: {exc}"
+        else:
+            info["torch_available"] = True
+            try:
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    torch_cuda_available = bool(torch.cuda.is_available())
+                if caught:
+                    info["cuda_runtime_error"] = "; ".join(
+                        str(item.message) for item in caught
+                    )
+            except Exception as exc:
+                torch_cuda_available = False
+                info["cuda_runtime_error"] = f"PyTorch CUDA probe failed: {exc}"
+            info["torch_cuda_available"] = torch_cuda_available
+            info["cuda_available"] = torch_cuda_available
+            if torch_cuda_available:
+                try:
+                    info["device_name"] = torch.cuda.get_device_name(0)
+                except Exception as exc:
+                    info["cuda_runtime_error"] = f"CUDA device query failed: {exc}"
 
     output = _run_nvidia_smi(["--query-gpu=memory.total", "--format=csv,noheader,nounits"])
     if output:
@@ -109,7 +143,14 @@ def detect_gpu(*, use_torch: bool = True) -> Dict[str, Optional[object]]:
             memory_mb = None
         if memory_mb is not None:
             info["memory_gb"] = round(memory_mb / 1024.0, 2)
-            info["cuda_available"] = True
+            info["hardware_visible"] = True
+
+    # With no torch probe requested, retain the historical hardware-only
+    # result for callers that explicitly ask for a driver-level probe.  When
+    # torch was requested, ``cuda_available`` remains the usable runtime
+    # result above, even if nvidia-smi can see the card.
+    if not use_torch:
+        info["cuda_available"] = bool(info["hardware_visible"])
     return info
 
 

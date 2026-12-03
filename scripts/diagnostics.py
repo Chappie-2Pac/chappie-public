@@ -283,6 +283,11 @@ def render_diagnostics(report: dict) -> bool:
             print(f"OK GPU available: {name} ({memory} GB)")
         else:
             print(f"OK GPU available: {name}")
+    elif gpu.get("hardware_visible"):
+        print("WARN GPU visible to nvidia-smi, but the selected CUDA runtime is unavailable.")
+        if gpu.get("cuda_runtime_error"):
+            print(f"  Reason: {gpu['cuda_runtime_error']}")
+        print("  GPU-first paths remain blocked; no silent CPU fallback is assumed.")
     else:
         print("INFO GPU not detected (CUDA not available).")
 

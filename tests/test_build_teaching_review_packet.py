@@ -72,8 +72,40 @@ def test_stratified_packet_reserves_explicit_controls(tmp_path):
     source = tmp_path / "quality.jsonl"
     packet = tmp_path / "review.json"
     rows = [
-        {"unit_id": "accepted-a", "quality_status": "accepted", "quality_flags": [], "input": "a", "output": "a"},
-        {"unit_id": "accepted-b", "quality_status": "accepted", "quality_flags": [], "input": "b", "output": "b"},
+        {
+            "unit_id": "accepted-a",
+            "quality_status": "accepted",
+            "quality_flags": [],
+            "provenance_flags": [],
+            "provenance_status": "verified",
+            "input_boundary_safe": True,
+            "output_boundary_safe": True,
+            "output_truncated": False,
+            "source_id": "source-a",
+            "source_file": "accepted-a.txt",
+            "source_path": "accepted-a.txt",
+            "source_sha256": "a" * 64,
+            "citation": "accepted-a.txt#0",
+            "input": "a",
+            "output": "a",
+        },
+        {
+            "unit_id": "accepted-b",
+            "quality_status": "accepted",
+            "quality_flags": [],
+            "provenance_flags": [],
+            "provenance_status": "verified",
+            "input_boundary_safe": True,
+            "output_boundary_safe": True,
+            "output_truncated": False,
+            "source_id": "source-b",
+            "source_file": "accepted-b.txt",
+            "source_path": "accepted-b.txt",
+            "source_sha256": "b" * 64,
+            "citation": "accepted-b.txt#0",
+            "input": "b",
+            "output": "b",
+        },
         {"unit_id": "short", "quality_status": "review", "quality_flags": ["review_short"], "input": "s", "output": "s"},
         {"unit_id": "noise", "quality_status": "review", "quality_flags": ["review_source_noise"], "input": "n", "output": "n"},
         {"unit_id": "encoding", "quality_status": "review", "quality_flags": ["review_encoding"], "input": "e", "output": "e"},
@@ -110,6 +142,60 @@ def test_stratified_packet_reserves_explicit_controls(tmp_path):
         "review_short",
         "review_source_noise",
     }
+
+
+def test_release_ready_packet_separates_clean_units_and_negative_controls(tmp_path):
+    source = tmp_path / "quality.jsonl"
+    packet = tmp_path / "review.json"
+    rows = [
+        {
+            "unit_id": f"accepted-{index}",
+            "quality_status": "accepted",
+            "quality_flags": [],
+            "provenance_flags": [],
+            "provenance_status": "verified",
+            "input_boundary_safe": True,
+            "output_boundary_safe": True,
+            "output_truncated": False,
+            "source_id": f"source-{index}",
+            "source_file": f"accepted-{index}.txt",
+            "source_path": f"accepted-{index}.txt",
+            "source_sha256": f"{index + 1:064x}",
+            "citation": f"accepted-{index}.txt#0",
+            "input": f"accepted source {index}",
+            "output": f"accepted output {index}",
+        }
+        for index in range(6)
+    ] + [
+        {
+            "unit_id": f"review-{index}",
+            "quality_status": "review",
+            "quality_flags": ["review_short"],
+            "input": f"review source {index}",
+            "output": f"review output {index}",
+        }
+        for index in range(2)
+    ]
+    _write_records(source, rows)
+
+    report = build(
+        source,
+        packet,
+        limit=6,
+        accepted_only=True,
+        control_count=1,
+        negative_control_count=1,
+    )
+
+    assert report["accepted_only"] is True
+    assert report["control_items"] == 2
+    assert report["negative_control_count_requested"] == 1
+    assert sum(item["quality_status"] == "accepted" for item in report["items"]) == 5
+    assert sum(item["control"] for item in report["items"]) == 2
+    assert sum(
+        item["control"] and item["quality_status"] == "review"
+        for item in report["items"]
+    ) == 1
 def _write_records(path: Path, records: list[dict]) -> None:
     path.write_text("".join(json.dumps(record) + "\n" for record in records), encoding="utf-8")
 
@@ -123,6 +209,17 @@ def test_builder_uses_structured_unit_fields_and_marks_truncation(tmp_path: Path
             {
                 "unit_id": "accepted-1",
                 "quality_status": "accepted",
+                "quality_flags": [],
+                "provenance_flags": [],
+                "provenance_status": "verified",
+                "input_boundary_safe": True,
+                "output_boundary_safe": True,
+                "output_truncated": False,
+                "source_id": "source-accepted-1",
+                "source_file": "accepted-1.txt",
+                "source_path": "accepted-1.txt",
+                "source_sha256": "a" * 64,
+                "citation": "accepted-1.txt#0",
                 "source_excerpt": "source text that is longer",
                 "core_idea": "unit text that is longer",
             },

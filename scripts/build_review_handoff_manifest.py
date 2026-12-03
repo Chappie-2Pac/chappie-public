@@ -99,6 +99,79 @@ def _read_record_ids(path: Path) -> tuple[int, set[str]]:
     return count, ids
 
 
+def _read_record_provenance(path: Path) -> tuple[int, set[str], dict[str, dict[str, Any]]]:
+    """Read records once and retain the source binding for packet IDs."""
+
+    ids: set[str] = set()
+    records: dict[str, dict[str, Any]] = {}
+    count = 0
+    with path.open(encoding="utf-8") as handle:
+        for line_number, raw in enumerate(handle, 1):
+            if not raw.strip():
+                continue
+            try:
+                item = json.loads(raw)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"invalid JSONL at {path}:{line_number}: {exc}") from exc
+            if not isinstance(item, dict):
+                raise ValueError(f"record at {path}:{line_number} is not an object")
+            record_id = _record_id(item)
+            if not record_id:
+                raise ValueError(f"record at {path}:{line_number} has no id")
+            if record_id in ids:
+                raise ValueError(f"duplicate record id in {path}: {record_id}")
+            ids.add(record_id)
+            records[record_id] = item
+            count += 1
+    return count, ids, records
+
+
+def _source_inventory(
+    records: dict[str, dict[str, Any]],
+    packet_ids: set[str],
+    *,
+    source_root: Path,
+) -> tuple[str, list[dict[str, str]], list[str]]:
+    """Bind every reviewed record to an existing source file under one root."""
+
+    root = source_root.expanduser().resolve()
+    if not root.is_dir():
+        return "", [], [f"source root is not a directory: {root}"]
+    entries: list[dict[str, str]] = []
+    errors: list[str] = []
+    for record_id in sorted(packet_ids):
+        record = records.get(record_id)
+        if record is None:
+            errors.append(f"missing record for source binding: {record_id}")
+            continue
+        raw_path = str(record.get("source_path") or "").strip()
+        raw_hash = str(record.get("source_sha256") or "").strip().casefold()
+        if not raw_path:
+            errors.append(f"record has no source_path: {record_id}")
+            continue
+        candidate = Path(raw_path).expanduser()
+        resolved = (root / candidate).resolve() if not candidate.is_absolute() else candidate.resolve()
+        try:
+            relative = resolved.relative_to(root)
+        except ValueError:
+            errors.append(f"source path escapes source root: {record_id}")
+            continue
+        if not resolved.is_file():
+            errors.append(f"source file is missing: {record_id}: {resolved}")
+            continue
+        actual_hash = hashlib.sha256(resolved.read_bytes()).hexdigest()
+        if raw_hash != actual_hash:
+            errors.append(f"source hash mismatch: {record_id}")
+            continue
+        entries.append({
+            "unit_id": record_id,
+            "relative_path": relative.as_posix(),
+            "sha256": actual_hash,
+        })
+    canonical = json.dumps(entries, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest(), entries, errors
+
+
 def _output_descriptor(
     path: Path,
     *,
@@ -130,8 +203,14 @@ def build_manifest(
     adjudication: Path,
     agreement: Path,
     control_gold: Path,
+    source_root: Path | None = None,
+    artifact_run_id: str = "",
+    source_report: Path | None = None,
     source_commit: str | None = None,
 ) -> dict[str, Any]:
+    provenance_explicit = source_root is not None and bool(str(artifact_run_id or "").strip())
+    source_root = source_root or packet_path.parent
+    artifact_run_id = str(artifact_run_id or "unattributed-manifest").strip()
     output_resolved = output_path.expanduser().resolve()
     input_paths = (
         packet_path,
@@ -187,7 +266,7 @@ def build_manifest(
     if duplicate_ids:
         errors.append(f"packet contains duplicate ids: {duplicate_ids[:5]}")
 
-    record_count, record_ids = _read_record_ids(records_path)
+    record_count, record_ids, records = _read_record_provenance(records_path)
     missing_records = sorted(packet_ids - record_ids)
     if missing_records:
         errors.append(f"full records missing packet ids: {missing_records[:5]}")
@@ -201,6 +280,30 @@ def build_manifest(
         errors.append(f"packet must contain at least {MIN_NON_CONTROLS} non-controls, got {non_controls}")
     if controls < MIN_CONTROLS:
         errors.append(f"packet must contain at least {MIN_CONTROLS} controls, got {controls}")
+
+    source_inventory_sha256, source_inventory, source_inventory_errors = _source_inventory(
+        records,
+        packet_ids,
+        source_root=source_root,
+    )
+    errors.extend(source_inventory_errors)
+    source_report_descriptor: dict[str, Any] | None = None
+    if source_report is not None:
+        if not source_report.is_file():
+            errors.append(f"source report is missing: {source_report}")
+        else:
+            try:
+                source_report_payload = load_json(source_report)
+                if source_report_payload.get("schema") != "teaching-source-report-v1":
+                    errors.append("source report has an unsupported schema")
+            except (OSError, ValueError, json.JSONDecodeError) as exc:
+                errors.append(f"source report is invalid: {exc}")
+            if source_report.is_file():
+                source_report_descriptor = {
+                    "path": str(source_report),
+                    "sha256": sha256_file(source_report),
+                    "schema": "teaching-source-report-v1",
+                }
 
     if preflight.get("schema") != PREFLIGHT_SCHEMA:
         errors.append(f"preflight schema must be {PREFLIGHT_SCHEMA}")
@@ -261,6 +364,14 @@ def build_manifest(
             "promotion": validation.get("promotion"),
             "counts": validation_counts,
         },
+        "provenance": {
+            "mode": "explicit" if provenance_explicit else "inferred",
+            "artifact_run_id": artifact_run_id,
+            "source_root": str(source_root.expanduser().resolve()),
+            "source_inventory_sha256": source_inventory_sha256,
+            "source_inventory_records": len(source_inventory),
+            "source_report": source_report_descriptor,
+        },
         "rubric": {
             "schema": "teaching-unit-review-v1",
             "version": "teaching-unit-rubric-v1",
@@ -302,12 +413,14 @@ def build_manifest(
             "review_a": (
                 "python3 scripts/review_teaching_packet.py "
                 f"--input {packet_path} --records {records_path} "
-                f"--output {review_a} --reviewer reviewer-a"
+                f"--output {review_a} --reviewer reviewer-a "
+                "--attestation \"$CHAPPIE_REVIEW_ATTESTATION_A\""
             ),
             "review_b": (
                 "python3 scripts/review_teaching_packet.py "
                 f"--input {packet_path} --records {records_path} "
-                f"--output {review_b} --reviewer reviewer-b"
+                f"--output {review_b} --reviewer reviewer-b "
+                "--attestation \"$CHAPPIE_REVIEW_ATTESTATION_B\""
             ),
             "agreement": (
                 "python3 scripts/evaluate_review_agreement.py "
@@ -320,6 +433,11 @@ def build_manifest(
                 "Create a separately authored control-gold file bound to this "
                 f"packet ({packet_path}) and full records ({records_path}) "
                 f"at {control_gold}; do not derive labels from automated quality flags."
+            ),
+            "provenance": (
+                "This handoff is bound to artifact run "
+                f"{artifact_run_id!r}, source root {source_root}, and the exact "
+                f"source inventory digest {source_inventory_sha256}."
             ),
         },
         "interpretation": (
@@ -348,6 +466,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--adjudication", type=Path, required=True)
     parser.add_argument("--agreement", type=Path, required=True)
     parser.add_argument("--control-gold", type=Path, required=True)
+    parser.add_argument("--source-root", type=Path, required=True)
+    parser.add_argument("--artifact-run-id", required=True)
+    parser.add_argument("--source-report", type=Path)
     parser.add_argument(
         "--source-commit",
         default="HEAD",
@@ -366,6 +487,9 @@ def main(argv: list[str] | None = None) -> int:
             adjudication=args.adjudication,
             agreement=args.agreement,
             control_gold=args.control_gold,
+            source_root=args.source_root,
+            artifact_run_id=args.artifact_run_id,
+            source_report=args.source_report,
             source_commit=args.source_commit,
         )
     except (OSError, ValueError, json.JSONDecodeError) as exc:

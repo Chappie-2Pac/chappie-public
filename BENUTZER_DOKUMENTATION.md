@@ -51,6 +51,13 @@ Erste Schritte (ohne Internet):
 4) Optional: lokale Pipeline nur mit scan/manifest auf `example_input/`
 5) Ergebnisse in `storage/pipelines/<run_id>/` ansehen
 
+Die Diagnose sollte aus der aktiven Venv gestartet werden, z. B.
+`.venv/bin/python scripts/diagnostics.py`. `nvidia-smi` beweist nur, dass die
+Hardware sichtbar ist; die Diagnose prüft zusätzlich, ob die PyTorch-CUDA-
+Laufzeit nutzbar ist. Bei sichtbarer Hardware, aber nicht initialisierbarem
+CUDA bleibt der GPU-first-Pfad gesperrt und es wird kein stiller CPU-Fallback
+behauptet.
+
 Kurs-Teile (12 Teile):
 - siehe `kurs_chappie/` fuer Schritt-fuer-Schritt Doku
 Kurs Teil 2 (Advanced, 12 Teile):
@@ -447,8 +454,17 @@ Semantische Gold-Reviews werden getrennt und fail-closed promotet:
 `python scripts/promote_reviewed_units.py --records <quality_filtered.jsonl> --packet <gold_packet.json> --review-a <review_a.json> --review-b <review_b.json> --control-gold <control_gold.json> --output <training_reviewed.jsonl> --report <promotion.json> [--adjudication <adjudication.json>]`.
 `control_gold.json` enthält unabhängig festgelegte Solllabels für jede Packet-
 Kontrolle und ist an Packet und JSONL gebunden. Die Release-Untergrenze von 220
-Packet-Items (200 reale Nicht-Control-Units plus 20 Controls) und Kappa 0,80
-kann nicht abgesenkt werden.
+Packet-Items (200 geprüfte und akzeptierte reale Nicht-Control-Units plus 20
+Controls) und Kappa 0,80 kann nicht abgesenkt werden. Einen passenden Pending-
+Gold-Packet-Entwurf erzeugt `python scripts/build_teaching_review_packet.py
+--input <quality_filtered.jsonl> --output <gold_packet.json> --limit 220
+--accepted-only --stratified --control-count 10 --negative-control-count 10`:
+200 reale akzeptierte Units, 10 positive akzeptierte Controls und 10 negative
+Review-Controls. Die Control-Solllabels werden separat erstellt und nicht vom
+Builder übernommen.
+Die interaktiven Reviewer verwenden zusätzlich
+`--attestation "$CHAPPIE_REVIEW_ATTESTATION_A"` bzw. `..._B`; die Phrase wird
+nicht gespeichert und erzeugt eine getrennte Session-Spur.
 Der Befehl akzeptiert nur explizit `quality_status=accepted` mit vollständiger
 Provenienz und hashgebundener Volltext-Evidenz. Bei jedem Fehler bleibt die
 Promotion gesperrt; eine vorhandene Ausgabedatei wird nicht überschrieben.

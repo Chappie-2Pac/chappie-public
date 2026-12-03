@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from scripts.build_review_handoff_manifest import build_manifest
+from scripts.review_provenance import review_label_digest
 from scripts.validate_review_handoff import validate_manifest
 
 
@@ -16,19 +17,25 @@ def _sha(path: Path) -> str:
 
 def _fixture_files(tmp_path: Path) -> dict[str, Path]:
     records = tmp_path / "records.jsonl"
-    records.write_text(
-        "\n".join(
-            json.dumps(
-                {
-                    "unit_id": f"u{index}",
-                    "source_sha256": "a" * 64,
-                    "input": f"source {index}",
-                    "output": f"output {index}",
-                }
-            )
-            for index in range(220)
+    source_root = tmp_path / "sources"
+    source_root.mkdir()
+    record_rows = []
+    for index in range(220):
+        source_path = source_root / f"lesson-{index}.txt"
+        source_path.write_text(f"source {index}\n", encoding="utf-8")
+        record_rows.append(
+            {
+                "unit_id": f"u{index}",
+                "source_file": source_path.name,
+                "source_path": str(source_path),
+                "source_sha256": _sha(source_path),
+                "citation": f"lesson-{index}.txt#chunk-0",
+                "input": f"source {index}",
+                "output": f"output {index}",
+            }
         )
-        + "\n",
+    records.write_text(
+        "\n".join(json.dumps(row) for row in record_rows) + "\n",
         encoding="utf-8",
     )
     packet = tmp_path / "packet.json"
@@ -85,6 +92,7 @@ def _fixture_files(tmp_path: Path) -> dict[str, Path]:
         encoding="utf-8",
     )
     return {
+        "source_root": source_root,
         "packet": packet,
         "records": records,
         "preflight": preflight,
@@ -119,6 +127,10 @@ def _write_control_gold(files: dict[str, Path]) -> None:
         json.dumps(
             {
                 "schema": "teaching-unit-control-gold-v1",
+                "control_gold_author": "control-author",
+                "control_gold_author_kind": "human_independent",
+                "control_gold_created_at": "2025-12-31T23:00:00+00:00",
+                "control_gold_attestation_sha256": "c" * 64,
                 "packet_sha256": _sha(files["packet"]),
                 "records_sha256": _sha(files["records"]),
                 "controls": controls,
@@ -162,10 +174,29 @@ def _write_bound_reviews_and_fake_agreement(files: dict[str, Path]) -> None:
                 "reviewer": reviewer,
                 "reviewer_kind": "human_independent",
                 "role": "review",
+                "review_attestation_version": "review-session-v1",
+                "review_session_id": ("a" if reviewer == "human-a" else "b") * 32,
+                "review_started_at": "2026-01-01T00:00:00+00:00",
+                "review_attestation_sha256": ("a" if reviewer == "human-a" else "b") * 64,
                 "packet_sha256": packet_hash,
                 "records_sha256": records_hash,
                 "evidence_mode": "full_jsonl_record",
-                "reviews": reviews,
+                "reviews": {
+                    record_id: {
+                        **review,
+                        "reviewer": reviewer,
+                        "reviewed_at": "2026-01-01T00:00:00+00:00",
+                    }
+                    for record_id, review in reviews.items()
+                },
+                "review_content_sha256": review_label_digest({
+                    record_id: {
+                        **review,
+                        "reviewer": reviewer,
+                        "reviewed_at": "2026-01-01T00:00:00+00:00",
+                    }
+                    for record_id, review in reviews.items()
+                }),
             }) + "\n",
             encoding="utf-8",
         )
@@ -236,6 +267,8 @@ def test_handoff_binds_current_artifacts_and_stays_pending(tmp_path: Path) -> No
         adjudication=tmp_path / "adjudication.json",
         agreement=tmp_path / "agreement.json",
         control_gold=files["control_gold"],
+        source_root=files["source_root"],
+        artifact_run_id="pending-handoff-test",
         source_commit="f" * 40,
     )
 
@@ -263,6 +296,8 @@ def test_handoff_detects_changed_packet(tmp_path: Path) -> None:
         adjudication=tmp_path / "adjudication.json",
         agreement=tmp_path / "agreement.json",
         control_gold=files["control_gold"],
+        source_root=files["source_root"],
+        artifact_run_id="changed-packet-test",
         source_commit="f" * 40,
     )
     files["packet"].write_text(files["packet"].read_text(encoding="utf-8") + "\n", encoding="utf-8")
@@ -288,6 +323,8 @@ def test_handoff_validates_separate_control_gold(tmp_path: Path) -> None:
         adjudication=tmp_path / "adjudication.json",
         agreement=tmp_path / "agreement.json",
         control_gold=files["control_gold"],
+        source_root=files["source_root"],
+        artifact_run_id="control-gold-test",
         source_commit="f" * 40,
     )
 
@@ -314,6 +351,8 @@ def test_handoff_recomputes_agreement_and_rejects_fake_thresholds(tmp_path: Path
         adjudication=tmp_path / "adjudication.json",
         agreement=files["agreement"],
         control_gold=files["control_gold"],
+        source_root=files["source_root"],
+        artifact_run_id="agreement-test",
         source_commit="f" * 40,
     )
 
@@ -338,6 +377,8 @@ def test_handoff_requires_deterministic_artifacts(tmp_path: Path) -> None:
         adjudication=tmp_path / "adjudication.json",
         agreement=tmp_path / "agreement.json",
         control_gold=files["control_gold"],
+        source_root=files["source_root"],
+        artifact_run_id="missing-packet-test",
         source_commit="f" * 40,
     )
     files["packet"].unlink()
@@ -363,6 +404,8 @@ def test_handoff_builder_rejects_output_input_collision(tmp_path: Path) -> None:
             adjudication=tmp_path / "adjudication.json",
             agreement=tmp_path / "agreement.json",
             control_gold=files["control_gold"],
+            source_root=files["source_root"],
+            artifact_run_id="collision-test",
             source_commit="f" * 40,
         )
 
@@ -386,6 +429,8 @@ def test_handoff_does_not_accept_agreement_without_human_gate(tmp_path: Path) ->
         adjudication=tmp_path / "adjudication.json",
         agreement=tmp_path / "agreement.json",
         control_gold=files["control_gold"],
+        source_root=files["source_root"],
+        artifact_run_id="human-gate-test",
         source_commit="f" * 40,
     )
 
@@ -417,6 +462,8 @@ def test_handoff_rejects_unbound_files_even_with_fake_passing_agreement(tmp_path
         adjudication=tmp_path / "adjudication.json",
         agreement=tmp_path / "agreement.json",
         control_gold=files["control_gold"],
+        source_root=files["source_root"],
+        artifact_run_id="unbound-review-test",
         source_commit="f" * 40,
     )
 
@@ -425,3 +472,66 @@ def test_handoff_rejects_unbound_files_even_with_fake_passing_agreement(tmp_path
     assert report["status"] == "invalid"
     assert report["human_gate"] == "blocked"
     assert any(error["kind"] == "invalid_review_schema" for error in report["errors"])
+
+
+def test_handoff_rejects_changed_bound_source_file(tmp_path: Path) -> None:
+    files = _fixture_files(tmp_path)
+    manifest_path = tmp_path / "handoff.json"
+    build_manifest(
+        packet_path=files["packet"],
+        records_path=files["records"],
+        preflight_path=files["preflight"],
+        validation_path=files["validation"],
+        output_path=manifest_path,
+        review_a=files["review_a"],
+        review_b=files["review_b"],
+        adjudication=tmp_path / "adjudication.json",
+        agreement=files["agreement"],
+        control_gold=files["control_gold"],
+        source_root=files["source_root"],
+        artifact_run_id="source-tamper-test",
+        source_commit="f" * 40,
+    )
+    first_source = files["source_root"] / "lesson-0.txt"
+    first_source.write_text("tampered source\n", encoding="utf-8")
+
+    report = validate_manifest(manifest_path)
+
+    assert report["status"] == "invalid"
+    assert any(error["kind"] == "source_inventory_hash_mismatch" for error in report["errors"])
+
+
+def test_handoff_rejects_reused_review_session_and_entry_identity(tmp_path: Path) -> None:
+    files = _fixture_files(tmp_path)
+    _write_bound_reviews_and_fake_agreement(files)
+    review_a = json.loads(files["review_a"].read_text(encoding="utf-8"))
+    review_b = json.loads(files["review_b"].read_text(encoding="utf-8"))
+    review_b["review_session_id"] = review_a["review_session_id"]
+    review_b["review_attestation_sha256"] = review_a["review_attestation_sha256"]
+    review_a["reviews"]["u0"].pop("reviewer")
+    files["review_a"].write_text(json.dumps(review_a) + "\n", encoding="utf-8")
+    files["review_b"].write_text(json.dumps(review_b) + "\n", encoding="utf-8")
+    manifest_path = tmp_path / "handoff.json"
+    build_manifest(
+        packet_path=files["packet"],
+        records_path=files["records"],
+        preflight_path=files["preflight"],
+        validation_path=files["validation"],
+        output_path=manifest_path,
+        review_a=files["review_a"],
+        review_b=files["review_b"],
+        adjudication=tmp_path / "adjudication.json",
+        agreement=files["agreement"],
+        control_gold=files["control_gold"],
+        source_root=files["source_root"],
+        artifact_run_id="review-session-test",
+        source_commit="f" * 40,
+    )
+
+    report = validate_manifest(manifest_path)
+    kinds = {error["kind"] for error in report["errors"]}
+
+    assert report["status"] == "invalid"
+    assert "review_session_not_independent" in kinds
+    assert "review_attestation_not_independent" in kinds
+    assert "review_entry_reviewer_mismatch" in kinds

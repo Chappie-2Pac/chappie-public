@@ -23,6 +23,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.llm_review_teaching_packet import ReviewDataError, _full_evidence, _load_full_records
+from scripts.review_provenance import (
+    validate_control_gold_metadata,
+    validate_review_entries,
+    validate_review_pair,
+    validate_review_content,
+)
 
 
 REVIEW_DIMENSIONS = (
@@ -134,6 +140,11 @@ def load_reviews(
             "rubric_version",
             "model_id",
             "prompt_version",
+            "review_attestation_version",
+            "review_session_id",
+            "review_started_at",
+            "review_attestation_sha256",
+            "review_content_sha256",
         )
     } if isinstance(payload, dict) else {}
     for record_id, raw in _iter_review_items(payload):
@@ -158,6 +169,8 @@ def load_reviews(
             "raw_decision": raw.get("decision", raw.get("review_decision")),
             "dimensions": dimensions,
             "notes": str(raw.get("notes") or raw.get("review_notes") or ""),
+            "reviewer": raw.get("reviewer"),
+            "reviewed_at": raw.get("reviewed_at"),
             "evidence_mode": raw.get("evidence_mode"),
             "evidence_truncated": raw.get("evidence_truncated"),
         }
@@ -173,6 +186,8 @@ def load_control_gold(
     packet_sha256: str,
     records_sha256: str | None,
     expected_control_ids: set[str],
+    reviewer_metadata: Iterable[dict[str, Any]] = (),
+    require_human_provenance: bool = False,
 ) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]], str | None]:
     """Load independently authored control labels and bind them to the gate inputs."""
 
@@ -193,6 +208,16 @@ def load_control_gold(
         errors.append({"kind": "control_gold_packet_hash_mismatch"})
     if records_sha256 and payload.get("records_sha256") != records_sha256:
         errors.append({"kind": "control_gold_records_hash_mismatch"})
+    if require_human_provenance:
+        errors.extend(
+            validate_control_gold_metadata(
+                payload,
+                expected_packet_sha256=packet_sha256,
+                expected_records_sha256=records_sha256,
+                reviewer_metadata=reviewer_metadata,
+                require_human=True,
+            )
+        )
     controls = payload.get("controls")
     if not isinstance(controls, dict):
         errors.append({"kind": "control_gold_controls_missing"})
@@ -614,6 +639,23 @@ def main(argv: list[str] | None = None) -> int:
         extra_errors.append({"kind": "missing_reviewer_identity", "reviewer": "b"})
     if reviewer_a and reviewer_b and reviewer_a == reviewer_b:
         extra_errors.append({"kind": "reviewer_identity_not_independent", "reviewer": reviewer_a})
+    if args.mode == "human-gate":
+        extra_errors.extend(
+            validate_review_pair(
+                metadata_a,
+                metadata_b,
+                packet_sha256=None,
+                require_human=True,
+            )
+        )
+        extra_errors.extend(
+            validate_review_entries(reviews_a, reviewer=reviewer_a, label="a")
+        )
+        extra_errors.extend(
+            validate_review_entries(reviews_b, reviewer=reviewer_b, label="b")
+        )
+        extra_errors.extend(validate_review_content(metadata_a, reviews_a, label="a"))
+        extra_errors.extend(validate_review_content(metadata_b, reviews_b, label="b"))
 
     records_sha256 = ""
     if args.records:
@@ -725,6 +767,46 @@ def main(argv: list[str] | None = None) -> int:
                     "expected": records_sha256 or None,
                     "actual": adjudication_metadata.get("records_sha256"),
                 })
+        if args.mode == "human-gate":
+            adjudicator = str(adjudication_metadata.get("reviewer") or "").strip()
+            extra_errors.extend(
+                validate_review_session(
+                    adjudication_metadata,
+                    label="adjudication",
+                    expected_packet_sha256=packet_sha256 or None,
+                    require_human=True,
+                )
+            )
+            extra_errors.extend(
+                validate_review_entries(
+                    adjudication or {},
+                    reviewer=adjudicator,
+                    label="adjudication",
+                )
+            )
+            extra_errors.extend(
+                validate_review_content(
+                    adjudication_metadata,
+                    adjudication or {},
+                    label="adjudication",
+                )
+            )
+            extra_errors.extend(
+                validate_review_pair(
+                    metadata_a,
+                    adjudication_metadata,
+                    packet_sha256=packet_sha256 or None,
+                    require_human=True,
+                )
+            )
+            extra_errors.extend(
+                validate_review_pair(
+                    metadata_b,
+                    adjudication_metadata,
+                    packet_sha256=packet_sha256 or None,
+                    require_human=True,
+                )
+            )
     expected_ids: set[str] | None = None
     expected_control_ids: set[str] | None = None
     if packet_payload is None:
@@ -820,6 +902,10 @@ def main(argv: list[str] | None = None) -> int:
                 packet_sha256=packet_sha256,
                 records_sha256=records_sha256 or None,
                 expected_control_ids=expected_control_ids,
+                reviewer_metadata=(metadata_a, metadata_b, adjudication_metadata)
+                if args.adjudication
+                else (metadata_a, metadata_b),
+                require_human_provenance=args.mode == "human-gate",
             )
             extra_errors.extend(dict(error, reviewer="control_gold") for error in control_gold_errors)
             if not control_gold_errors:
@@ -864,6 +950,11 @@ def main(argv: list[str] | None = None) -> int:
             "rubric_version": metadata_a.get("rubric_version"),
             "model_id": metadata_a.get("model_id"),
             "prompt_version": metadata_a.get("prompt_version"),
+            "review_attestation_version": metadata_a.get("review_attestation_version"),
+            "review_session_id": metadata_a.get("review_session_id"),
+            "review_started_at": metadata_a.get("review_started_at"),
+            "review_attestation_sha256": metadata_a.get("review_attestation_sha256"),
+            "review_content_sha256": metadata_a.get("review_content_sha256"),
         },
         "b": {
             "reviewer": reviewer_b or None,
@@ -876,6 +967,11 @@ def main(argv: list[str] | None = None) -> int:
             "rubric_version": metadata_b.get("rubric_version"),
             "model_id": metadata_b.get("model_id"),
             "prompt_version": metadata_b.get("prompt_version"),
+            "review_attestation_version": metadata_b.get("review_attestation_version"),
+            "review_session_id": metadata_b.get("review_session_id"),
+            "review_started_at": metadata_b.get("review_started_at"),
+            "review_attestation_sha256": metadata_b.get("review_attestation_sha256"),
+            "review_content_sha256": metadata_b.get("review_content_sha256"),
         },
     }
     if args.adjudication:
@@ -890,6 +986,11 @@ def main(argv: list[str] | None = None) -> int:
             "rubric_version": adjudication_metadata.get("rubric_version"),
             "model_id": adjudication_metadata.get("model_id"),
             "prompt_version": adjudication_metadata.get("prompt_version"),
+            "review_attestation_version": adjudication_metadata.get("review_attestation_version"),
+            "review_session_id": adjudication_metadata.get("review_session_id"),
+            "review_started_at": adjudication_metadata.get("review_started_at"),
+            "review_attestation_sha256": adjudication_metadata.get("review_attestation_sha256"),
+            "review_content_sha256": adjudication_metadata.get("review_content_sha256"),
         }
     reviewer_kinds = {
         label: metadata.get("reviewer_kind")

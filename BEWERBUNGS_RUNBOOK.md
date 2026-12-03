@@ -213,7 +213,8 @@ ungeklärten Entscheidungs- bzw. Rubrikdifferenzen blockiert:
 ```bash
 python3 scripts/build_teaching_review_packet.py \
   --input <quality_filtered.jsonl> --output <gold_packet.json> \
-  --limit 220 --include-accepted --stratified --control-count 20
+  --limit 220 --accepted-only --stratified \
+  --control-count 10 --negative-control-count 10
 
 python3 scripts/preflight_teaching_review_packet.py \
   --input <gold_packet.json> --records <quality_filtered.jsonl> \
@@ -221,10 +222,12 @@ python3 scripts/preflight_teaching_review_packet.py \
 
 python3 scripts/review_teaching_packet.py \
   --input <gold_packet.json> --records <quality_filtered.jsonl> \
-  --output <review_a.json> --reviewer reviewer-a
+  --output <review_a.json> --reviewer reviewer-a \
+  --attestation "$CHAPPIE_REVIEW_ATTESTATION_A"
 python3 scripts/review_teaching_packet.py \
   --input <gold_packet.json> --records <quality_filtered.jsonl> \
-  --output <review_b.json> --reviewer reviewer-b
+  --output <review_b.json> --reviewer reviewer-b \
+  --attestation "$CHAPPIE_REVIEW_ATTESTATION_B"
 
 python3 scripts/evaluate_review_agreement.py \
   --packet <gold_packet.json> \
@@ -241,7 +244,8 @@ Adjudication-Datei kann mit demselben interaktiven Pfad erzeugt werden:
 ```bash
 python3 scripts/review_teaching_packet.py \
   --input <gold_packet.json> --records <quality_filtered.jsonl> \
-  --output <adjudication.json> --reviewer adjudicator-c
+  --output <adjudication.json> --reviewer adjudicator-c \
+  --attestation "$CHAPPIE_REVIEW_ATTESTATION_C"
 ```
 
 Anschließend wird sie zusätzlich über `--adjudication <adjudication.json>` an
@@ -250,8 +254,10 @@ den Auswerter übergeben. Die Datei
 Packet gebaut wurde; Packet und JSONL sollten gemeinsam archiviert werden.
 
 Der Packet-Befehl erzeugt nur eine nachvollziehbare Stichprobe: alle 220
-Entscheidungen bleiben zunächst `pending`; davon sind 200 reale Nicht-Control-
-Units und 20 Controls. Die Controls sind akzeptierte Vergleichsfälle, keine unabhängigen semantischen Goldlabels. Erst zwei echte,
+Entscheidungen bleiben zunächst `pending`; davon sind 200 release-ready reale
+Nicht-Control-Units, 10 positive Controls und 10 negative Review-Controls.
+Die Control-Labels sind keine automatische Ableitung, sondern werden separat
+und unabhängig festgelegt. Erst zwei echte,
 unabhängige Review-Mappings und gegebenenfalls ein separat gebundener Tiebreaker
 können dieses Human-Gate lösen. Für den scoped operator-kuratierten Modus darf
 der Nachweis als externe Grenze offenbleiben; für die vollständige 1.0 und jede

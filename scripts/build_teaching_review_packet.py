@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Iterable
@@ -21,6 +22,7 @@ REVIEW_DIMENSIONS = (
     "no_invented_claims",
     "duplicate_free",
 )
+SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
 def _records(path: Path) -> Iterable[dict[str, Any]]:
@@ -96,6 +98,40 @@ def _record_key(record: dict[str, Any]) -> str:
     ).strip()
 
 
+def _release_ready(record: dict[str, Any]) -> bool:
+    """Return whether an accepted record can enter a release-ready packet."""
+
+    if str(record.get("quality_status") or "").casefold() != "accepted":
+        return False
+    quality_flags = record.get("quality_flags")
+    provenance_flags = record.get("provenance_flags")
+    if not isinstance(quality_flags, list) or any(str(flag) for flag in quality_flags if flag):
+        return False
+    if not isinstance(provenance_flags, list) or any(str(flag) for flag in provenance_flags if flag):
+        return False
+    if str(record.get("provenance_status") or "").casefold() != "verified":
+        return False
+    if record.get("output_truncated") is True:
+        return False
+    if record.get("input_boundary_safe") is False or record.get("output_boundary_safe") is False:
+        return False
+    if str(record.get("decision") or "").strip().casefold() in {"drop", "reject", "rejected"}:
+        return False
+    for field in ("unit_id", "source_id", "source_file", "source_path", "citation"):
+        if not isinstance(record.get(field), str) or not record[field].strip():
+            return False
+    source_sha256 = record.get("source_sha256")
+    if not isinstance(source_sha256, str) or not SHA256_RE.fullmatch(source_sha256.strip()):
+        return False
+    output = _first_text(
+        record,
+        ("output", "unit_output", "core_idea", "why_it_matters", "key_points", "facts", "text"),
+    )
+    if not output:
+        return False
+    return bool(_record_key(record))
+
+
 def _stratified_select(records: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
     """Select deterministically across primary quality/status strata."""
 
@@ -134,16 +170,26 @@ def build(
     excerpt_chars: int = 700,
     limit: int = 0,
     include_accepted: bool = False,
+    accepted_only: bool = False,
     stratified: bool = False,
     control_count: int = 0,
+    negative_control_count: int = 0,
 ) -> dict[str, Any]:
     all_records = list(_records(input_path))
     input_sha256 = hashlib.sha256(input_path.read_bytes()).hexdigest()
-    flagged = [
-        record
-        for record in all_records
-        if include_accepted or str(record.get("quality_status") or "") == "review"
-    ]
+    if accepted_only:
+        eligible = [
+            record
+            for record in all_records
+            if _release_ready(record)
+        ]
+    else:
+        eligible = [
+            record
+            for record in all_records
+            if include_accepted or str(record.get("quality_status") or "").casefold() == "review"
+        ]
+    flagged = list(eligible)
     flagged.sort(
         key=lambda record: (
             -_severity([str(flag) for flag in record.get("quality_flags", []) if flag]),
@@ -156,7 +202,7 @@ def build(
         accepted = [
             record
             for record in all_records
-            if str(record.get("quality_status") or "").casefold() == "accepted"
+            if _release_ready(record)
         ]
         accepted.sort(
             key=lambda record: (
@@ -169,14 +215,33 @@ def build(
             raise ValueError(
                 f"Requested {control_count} accepted controls, found only {len(control_records)}"
             )
-    control_ids = {_record_key(record) for record in control_records}
-    if control_count:
-        # With --include-accepted, keep the remaining accepted records in the
-        # candidate pool so a stratified gold packet represents both clean and
-        # flagged units. The reserved controls are still excluded explicitly.
-        candidates = [record for record in flagged if _record_key(record) not in control_ids]
+    negative_candidates = [
+        record
+        for record in all_records
+        if str(record.get("quality_status") or "").casefold() == "review"
+    ]
+    negative_candidates.sort(
+        key=lambda record: (
+            -_severity([str(flag) for flag in record.get("quality_flags", []) if flag]),
+            str(record.get("source_file") or record.get("source_path") or ""),
+            _record_key(record),
+        )
+    )
+    if negative_control_count:
+        negative_controls = (
+            _stratified_select(negative_candidates, negative_control_count)
+            if stratified
+            else negative_candidates[:negative_control_count]
+        )
+        if len(negative_controls) < negative_control_count:
+            raise ValueError(
+                f"Requested {negative_control_count} negative controls, found only {len(negative_controls)}"
+            )
     else:
-        candidates = [record for record in flagged if _record_key(record) not in control_ids]
+        negative_controls = []
+    control_records.extend(negative_controls)
+    control_ids = {_record_key(record) for record in control_records}
+    candidates = [record for record in flagged if _record_key(record) not in control_ids]
     if stratified:
         review_limit = max(0, limit - len(control_records)) if limit > 0 else 0
         selected_review = _stratified_select(candidates, review_limit) if limit > 0 else _stratified_select(candidates, len(candidates))
@@ -238,8 +303,10 @@ def build(
         "packet_items": len(items),
         "limit": limit,
         "include_accepted": include_accepted,
+        "accepted_only": accepted_only,
         "stratified": stratified,
         "control_count_requested": control_count,
+        "negative_control_count_requested": negative_control_count,
         "control_items": sum(1 for item in items if item["control"]),
         "duplicate_ids": duplicate_ids,
         "review_dimensions": list(REVIEW_DIMENSIONS),
@@ -262,6 +329,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=int, default=0, help="Maximum packet items; 0 means all flagged units")
     parser.add_argument("--include-accepted", action="store_true", help="Include accepted units as review items")
     parser.add_argument(
+        "--accepted-only",
+        action="store_true",
+        help="Use only quality_status=accepted units for non-control review items (release-ready packet)",
+    )
+    parser.add_argument(
         "--stratified",
         action="store_true",
         help="Round-robin across quality/status strata instead of severity order",
@@ -272,13 +344,27 @@ def main(argv: list[str] | None = None) -> int:
         default=0,
         help="Reserve this many deterministic accepted controls (use with --limit)",
     )
+    parser.add_argument(
+        "--negative-control-count",
+        type=int,
+        default=0,
+        help="Reserve this many quality_status=review controls with expected negative labels",
+    )
     args = parser.parse_args(argv)
-    if args.excerpt_chars < 0 or args.limit < 0 or args.control_count < 0:
-        parser.error("--excerpt-chars, --limit, and --control-count must be non-negative")
-    if args.control_count and not args.limit:
-        parser.error("--control-count requires a positive --limit")
-    if args.control_count > args.limit:
-        parser.error("--control-count cannot exceed --limit")
+    if (
+        args.excerpt_chars < 0
+        or args.limit < 0
+        or args.control_count < 0
+        or args.negative_control_count < 0
+    ):
+        parser.error(
+            "--excerpt-chars, --limit, --control-count, and --negative-control-count "
+            "must be non-negative"
+        )
+    if (args.control_count or args.negative_control_count) and not args.limit:
+        parser.error("control counts require a positive --limit")
+    if args.control_count + args.negative_control_count > args.limit:
+        parser.error("the total control count cannot exceed --limit")
     try:
         report = build(
             args.input,
@@ -286,8 +372,10 @@ def main(argv: list[str] | None = None) -> int:
             excerpt_chars=args.excerpt_chars,
             limit=args.limit,
             include_accepted=args.include_accepted,
+            accepted_only=args.accepted_only,
             stratified=args.stratified,
             control_count=args.control_count,
+            negative_control_count=args.negative_control_count,
         )
     except (OSError, ValueError) as exc:
         parser.error(str(exc))

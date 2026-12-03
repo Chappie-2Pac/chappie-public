@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from scripts.evaluate_review_agreement import evaluate, load_reviews
+from scripts.review_provenance import review_label_digest
 
 
 def _review(decision: str = "accept", *, failed: str | None = None) -> dict:
@@ -424,6 +425,10 @@ def test_cli_binds_full_evidence_to_both_reviewers(tmp_path: Path) -> None:
     control_gold.write_text(
         json.dumps({
             "schema": "teaching-unit-control-gold-v1",
+                "control_gold_author": "control-author",
+                "control_gold_author_kind": "human_independent",
+                "control_gold_created_at": "2025-12-31T23:00:00+00:00",
+                "control_gold_attestation_sha256": "c" * 64,
             "packet_sha256": packet_hash,
             "records_sha256": records_hash,
             "controls": {
@@ -458,7 +463,28 @@ def test_cli_binds_full_evidence_to_both_reviewers(tmp_path: Path) -> None:
         "reviews": full_reviews,
     }
     for path, reviewer in ((review_a, "human-a"), (review_b, "human-b")):
-        path.write_text(json.dumps({**payload_base, "reviewer": reviewer}) + "\n", encoding="utf-8")
+        session = "a" if reviewer == "human-a" else "b"
+        reviews = {
+            record_id: {
+                **review,
+                "reviewer": reviewer,
+                "reviewed_at": "2026-01-01T00:00:00+00:00",
+            }
+            for record_id, review in full_reviews.items()
+        }
+        path.write_text(
+            json.dumps({
+                **payload_base,
+                "reviewer": reviewer,
+                "review_session_id": session * 32,
+                "review_started_at": "2026-01-01T00:00:00+00:00",
+                "review_attestation_version": "review-session-v1",
+                "review_attestation_sha256": session * 64,
+                "reviews": reviews,
+                "review_content_sha256": review_label_digest(reviews),
+            }) + "\n",
+            encoding="utf-8",
+        )
 
     command = [
         sys.executable,

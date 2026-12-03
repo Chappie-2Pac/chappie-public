@@ -47,6 +47,7 @@ def test_interactive_reviewer_writes_explicit_dimensions_and_can_resume(tmp_path
             "--input", str(packet),
             "--output", str(output),
             "--reviewer", "reviewer-a",
+            "--attestation", "reviewer-a-test-attestation",
         ],
         input=input_data,
         text=True,
@@ -76,6 +77,7 @@ def test_interactive_reviewer_persists_empty_checkpoint_on_quit(tmp_path: Path) 
             "--input", str(packet),
             "--output", str(output),
             "--reviewer", "reviewer-b",
+            "--attestation", "reviewer-b-test-attestation",
         ],
         input="q\n",
         text=True,
@@ -87,6 +89,47 @@ def test_interactive_reviewer_persists_empty_checkpoint_on_quit(tmp_path: Path) 
     assert payload["reviewed_items"] == 0
     assert payload["pending_items"] == 2
     assert payload["reviews"] == {}
+
+
+def test_interactive_reviewer_cannot_resume_with_a_different_attestation(tmp_path: Path) -> None:
+    packet = tmp_path / "packet.json"
+    output = tmp_path / "review.json"
+    _packet(packet)
+
+    subprocess.run(
+        [
+            sys.executable,
+            "scripts/review_teaching_packet.py",
+            "--input", str(packet),
+            "--output", str(output),
+            "--reviewer", "reviewer-a",
+            "--attestation", "first-attestation",
+        ],
+        input="q\n",
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    first = json.loads(output.read_text(encoding="utf-8"))
+    assert len(first["review_session_id"]) == 32
+    assert len(first["review_attestation_sha256"]) == 64
+
+    resumed = subprocess.run(
+        [
+            sys.executable,
+            "scripts/review_teaching_packet.py",
+            "--input", str(packet),
+            "--output", str(output),
+            "--reviewer", "reviewer-a",
+            "--attestation", "different-attestation",
+        ],
+        input="q\n",
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert resumed.returncode == 2
+    assert "different reviewer attestation" in resumed.stderr
 
 
 def test_interactive_reviewer_refuses_automated_checkpoint(tmp_path: Path) -> None:
@@ -124,6 +167,7 @@ def test_interactive_reviewer_refuses_automated_checkpoint(tmp_path: Path) -> No
             "--input", str(packet),
             "--output", str(output),
             "--reviewer", "reviewer-a",
+            "--attestation", "reviewer-a-test-attestation",
         ],
         input="q\n",
         text=True,
@@ -179,6 +223,7 @@ def test_interactive_reviewer_can_use_hash_bound_full_records(tmp_path: Path) ->
             "--input", str(packet),
             "--output", str(output),
             "--reviewer", "reviewer-full",
+            "--attestation", "reviewer-full-test-attestation",
             "--records", str(records),
         ],
         input="q\n",
@@ -209,6 +254,7 @@ def test_interactive_reviewer_reject_requires_failed_dimension(tmp_path: Path) -
             "--input", str(packet),
             "--output", str(output),
             "--reviewer", "reviewer-contract",
+                "--attestation", "reviewer-contract-test-attestation",
         ],
         input=input_data,
         text=True,

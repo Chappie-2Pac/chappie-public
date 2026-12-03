@@ -10,6 +10,7 @@ from scripts.promote_reviewed_units import (
     MIN_PROMOTION_NON_CONTROLS,
     promote,
 )
+from scripts.review_provenance import review_label_digest
 
 
 DIMENSIONS = (
@@ -98,17 +99,28 @@ def _fixture(tmp_path: Path) -> dict[str, Path]:
     packet_sha256 = hashlib.sha256(packet_path.read_bytes()).hexdigest()
     records_sha256 = hashlib.sha256(records_path.read_bytes()).hexdigest()
 
-    # Twenty independently labelled positive controls plus a balanced set of
-    # rejected dimensions make every kappa calculation defined.
-    failed_dimensions = [None] * 20 + [DIMENSIONS[index % len(DIMENSIONS)] for index in range(200)]
+    # Keep every real non-control eligible for the release floor while using
+    # ten positive and ten negative controls so kappa is defined.
+    failed_dimensions = (
+        [None] * 10
+        + [DIMENSIONS[index % len(DIMENSIONS)] for index in range(10)]
+        + [None] * 200
+    )
     for path, reviewer in ((review_a_path, "human-a"), (review_b_path, "human-b")):
-        reviews = {
-            f"unit-{index}": _review(
+        session = "a" if reviewer == "human-a" else "b"
+        reviews = {}
+        for index, failed in enumerate(failed_dimensions):
+            review = _review(
                 decision="accept" if failed is None else "reject",
                 failed=failed,
             )
-            for index, failed in enumerate(failed_dimensions)
-        }
+            if 10 <= index < 20:
+                review["dimensions"] = {name: "fail" for name in DIMENSIONS}
+            review.update(
+                reviewer=reviewer,
+                reviewed_at="2026-01-01T00:00:00+00:00",
+            )
+            reviews[f"unit-{index}"] = review
         path.write_text(
             json.dumps(
                 {
@@ -116,10 +128,15 @@ def _fixture(tmp_path: Path) -> dict[str, Path]:
                     "reviewer": reviewer,
                     "reviewer_kind": "human_independent",
                     "role": "review",
+                    "review_attestation_version": "review-session-v1",
+                    "review_session_id": session * 32,
+                    "review_started_at": "2026-01-01T00:00:00+00:00",
+                    "review_attestation_sha256": session * 64,
                     "packet_sha256": packet_sha256,
                     "records_sha256": records_sha256,
                     "evidence_mode": "full_jsonl_record",
                     "reviews": reviews,
+                    "review_content_sha256": review_label_digest(reviews),
                 },
                 ensure_ascii=False,
             )
@@ -130,12 +147,19 @@ def _fixture(tmp_path: Path) -> dict[str, Path]:
         json.dumps(
             {
                 "schema": "teaching-unit-control-gold-v1",
+                "control_gold_author": "control-author",
+                "control_gold_author_kind": "human_independent",
+                "control_gold_created_at": "2025-12-31T23:00:00+00:00",
+                "control_gold_attestation_sha256": "c" * 64,
                 "packet_sha256": packet_sha256,
                 "records_sha256": records_sha256,
                 "controls": {
                     f"unit-{index}": {
-                        "decision": "accept",
-                        "dimensions": {name: "pass" for name in DIMENSIONS},
+                        "decision": "accept" if index < 10 else "reject",
+                        "dimensions": {
+                            name: "fail" if index >= 10 else "pass"
+                            for name in DIMENSIONS
+                        },
                     }
                     for index in range(20)
                 },
@@ -170,10 +194,17 @@ def test_promotion_requires_two_bound_human_reviews(tmp_path: Path) -> None:
 
     assert report["status"] == "pass"
     assert report["promotion"] == "eligible_for_training"
-    assert report["counts"] == {"packet": 220, "records": 220, "accepted": 20, "rejected": 200}
+    assert report["counts"] == {
+        "packet": 220,
+        "records": 220,
+        "accepted": 210,
+        "accepted_non_controls": 200,
+        "rejected": 10,
+    }
     promoted = [json.loads(line) for line in paths["output"].read_text(encoding="utf-8").splitlines()]
     assert [row["unit_id"] for row in promoted] == sorted(
-        f"unit-{index}" for index in range(20)
+        [f"unit-{index}" for index in range(10)]
+        + [f"unit-{index}" for index in range(20, 220)]
     )
     assert promoted[0]["decision"] == "keep"
     assert promoted[0]["review_decision"] == "retain"
@@ -353,26 +384,38 @@ def test_promotion_requires_control_labels_and_adjudicates_disagreement(tmp_path
 
     paths = _fixture(tmp_path / "adjudication")
     review_b = json.loads(paths["review_b"].read_text(encoding="utf-8"))
+    review_b["reviews"]["unit-20"]["decision"] = "reject"
     review_b["reviews"]["unit-20"]["dimensions"]["source_faithfulness"] = "pass"
     review_b["reviews"]["unit-20"]["dimensions"]["specificity"] = "fail"
+    review_b["review_content_sha256"] = review_label_digest(review_b["reviews"])
     paths["review_b"].write_text(json.dumps(review_b) + "\n", encoding="utf-8")
     packet_sha256 = hashlib.sha256(paths["packet"].read_bytes()).hexdigest()
     records_sha256 = hashlib.sha256(paths["records"].read_bytes()).hexdigest()
     adjudication = paths["control_gold"].with_name("adjudication.json")
+    adjudication_reviews = {
+        "unit-20": {
+            **_review(),
+            "reviewer": "human-tiebreaker",
+            "reviewed_at": "2026-01-02T00:01:00+00:00",
+        }
+    }
+    adjudication_payload = {
+        "schema": "teaching-unit-review-v1",
+        "reviewer": "human-tiebreaker",
+        "reviewer_kind": "human_independent",
+        "role": "adjudicator",
+        "review_attestation_version": "review-session-v1",
+        "review_session_id": "d" * 32,
+        "review_started_at": "2026-01-02T00:00:00+00:00",
+        "review_attestation_sha256": "d" * 64,
+        "packet_sha256": packet_sha256,
+        "records_sha256": records_sha256,
+        "evidence_mode": "full_jsonl_record",
+        "reviews": adjudication_reviews,
+        "review_content_sha256": review_label_digest(adjudication_reviews),
+    }
     adjudication.write_text(
-        json.dumps(
-            {
-                "schema": "teaching-unit-review-v1",
-                "reviewer": "human-tiebreaker",
-                "reviewer_kind": "human_independent",
-                "role": "adjudicator",
-                "packet_sha256": packet_sha256,
-                "records_sha256": records_sha256,
-                "evidence_mode": "full_jsonl_record",
-                "reviews": {"unit-20": _review(decision="reject", failed="specificity")},
-            }
-        )
-        + "\n",
+        json.dumps(adjudication_payload) + "\n",
         encoding="utf-8",
     )
     resolved = promote(

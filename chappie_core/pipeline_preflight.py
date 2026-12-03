@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import importlib.util
-import shutil
-import subprocess
 import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -578,23 +576,13 @@ class PipelinePreflight:
     def _default_gpu_checker(self) -> bool:
         try:
             import torch
-
-            if torch.cuda.is_available():
-                return True
         except Exception:
-            pass
-        if shutil.which("nvidia-smi"):
-            try:
-                result = subprocess.run(
-                    ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
-                    check=False,
-                    capture_output=True,
-                    text=True,
-                )
-            except Exception:
-                return False
-            return bool((result.stdout or "").strip())
-        return False
+            # A visible card is not enough for a GPU-first PyTorch path.
+            return False
+        try:
+            return bool(torch.cuda.is_available())
+        except Exception:
+            return False
 
     def _default_url_checker(self, url: str) -> bool:
         try:

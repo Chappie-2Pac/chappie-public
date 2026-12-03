@@ -34,6 +34,13 @@ if str(ROOT) not in sys.path:
 
 from scripts.evaluate_review_agreement import evaluate, load_reviews
 from scripts.llm_review_teaching_packet import ReviewDataError, _full_evidence, _load_full_records
+from scripts.review_provenance import (
+    validate_control_gold_metadata,
+    validate_review_content,
+    validate_review_entries,
+    validate_review_pair,
+    validate_review_session,
+)
 
 
 SCHEMA = "teaching-unit-review-v1"
@@ -49,6 +56,7 @@ CONTROL_SCHEMA = "teaching-unit-control-gold-v1"
 MIN_PROMOTION_ITEMS = 220
 MIN_PROMOTION_CONTROLS = 20
 MIN_PROMOTION_NON_CONTROLS = 200
+MIN_PROMOTION_ACCEPTED_NON_CONTROLS = 200
 MIN_PROMOTION_KAPPA = 0.8
 
 
@@ -117,12 +125,23 @@ def _read_control_gold(
     packet_sha256: str,
     records_sha256: str,
     expected_ids: set[str],
-) -> tuple[dict[str, dict[str, Any]], str]:
+) -> tuple[dict[str, dict[str, Any]], str, dict[str, Any]]:
     raw = path.read_bytes()
     digest = hashlib.sha256(raw).hexdigest()
     payload = json.loads(raw.decode("utf-8"), object_pairs_hook=_reject_duplicate_json_keys)
     if not isinstance(payload, dict) or payload.get("schema") != CONTROL_SCHEMA:
         raise ValueError(f"control gold must use schema {CONTROL_SCHEMA}")
+    provenance_errors = validate_control_gold_metadata(
+        payload,
+        expected_packet_sha256=packet_sha256,
+        expected_records_sha256=records_sha256,
+        require_human=True,
+    )
+    if provenance_errors:
+        raise ValueError(
+            "control gold provenance is incomplete: "
+            + ", ".join(str(error.get("kind")) for error in provenance_errors)
+        )
     if payload.get("packet_sha256") != packet_sha256:
         raise ValueError("control gold is bound to a different packet")
     if payload.get("records_sha256") != records_sha256:
@@ -151,7 +170,7 @@ def _read_control_gold(
         if decision == "reject" and not any(value == "fail" for value in dimensions.values()):
             raise ValueError(f"rejected control has no failed dimension: {record_id}")
         normalized[str(record_id)] = {"decision": decision, "dimensions": dimensions}
-    return normalized, digest
+    return normalized, digest, payload
 
 
 def _control_errors(
@@ -210,6 +229,13 @@ def _metadata_errors(
     require_role: str | None = None,
 ) -> list[dict[str, Any]]:
     errors: list[dict[str, Any]] = []
+    errors.extend(
+        validate_review_session(
+            metadata,
+            label=label,
+            expected_packet_sha256=packet_sha256,
+        )
+    )
     if metadata.get("schema") != SCHEMA:
         errors.append({"kind": "invalid_reviewer_schema", "reviewer": label})
     reviewer = str(metadata.get("reviewer") or "").strip()
@@ -386,7 +412,13 @@ def promote(
         "status": "blocked",
         "promotion": "blocked",
         "output": str(output_path),
-        "counts": {"packet": 0, "records": 0, "accepted": 0, "rejected": 0},
+        "counts": {
+            "packet": 0,
+            "records": 0,
+            "accepted": 0,
+            "accepted_non_controls": 0,
+            "rejected": 0,
+        },
         "errors": [],
     }
     unsafe_report_target = any(
@@ -435,6 +467,12 @@ def promote(
                 "minimum": MIN_PROMOTION_NON_CONTROLS,
                 "requested": min_non_controls,
             })
+        if min_non_controls < MIN_PROMOTION_ACCEPTED_NON_CONTROLS:
+            report["errors"].append({
+                "kind": "release_minimum_accepted_non_controls_override",
+                "minimum": MIN_PROMOTION_ACCEPTED_NON_CONTROLS,
+                "requested": min_non_controls,
+            })
         if min_kappa < MIN_PROMOTION_KAPPA:
             report["errors"].append({
                 "kind": "release_minimum_kappa_override",
@@ -457,7 +495,7 @@ def promote(
             report["errors"].append({"kind": "full_records_missing_ids", "ids": missing_records[:100]})
         if packet.get("input_sha256") != records_sha256:
             report["errors"].append({"kind": "records_packet_hash_mismatch"})
-        controls, control_gold_sha256 = _read_control_gold(
+        controls, control_gold_sha256, control_gold_payload = _read_control_gold(
             control_gold_path,
             packet_sha256=packet_sha256,
             records_sha256=records_sha256,
@@ -487,6 +525,31 @@ def promote(
             reviewer_names=set(),
             require_role="review",
         ))
+        report["errors"].extend(
+            validate_review_pair(
+                metadata_a,
+                metadata_b,
+                packet_sha256=packet_sha256,
+                require_human=True,
+            )
+        )
+        report["errors"].extend(
+            validate_review_entries(reviews_a, reviewer=reviewer_a, label="a")
+        )
+        report["errors"].extend(
+            validate_review_entries(reviews_b, reviewer=reviewer_b, label="b")
+        )
+        report["errors"].extend(validate_review_content(metadata_a, reviews_a, label="a"))
+        report["errors"].extend(validate_review_content(metadata_b, reviews_b, label="b"))
+        report["errors"].extend(
+            validate_control_gold_metadata(
+                control_gold_payload,
+                expected_packet_sha256=packet_sha256,
+                expected_records_sha256=records_sha256,
+                reviewer_metadata=(metadata_a, metadata_b),
+                require_human=True,
+            )
+        )
         report["errors"].extend(_metadata_errors(
             metadata_b,
             label="b",
@@ -510,6 +573,37 @@ def promote(
                 reviewer_names=names,
                 require_role="adjudicator",
             ))
+            report["errors"].extend(
+                validate_review_entries(adjudication or {}, reviewer=adjudicator or "", label="adjudication")
+            )
+            report["errors"].extend(
+                validate_review_content(metadata_c, adjudication or {}, label="adjudication")
+            )
+            report["errors"].extend(
+                validate_review_pair(
+                    metadata_a,
+                    metadata_c,
+                    packet_sha256=packet_sha256,
+                    require_human=True,
+                )
+            )
+            report["errors"].extend(
+                validate_review_pair(
+                    metadata_b,
+                    metadata_c,
+                    packet_sha256=packet_sha256,
+                    require_human=True,
+                )
+            )
+            report["errors"].extend(
+                validate_control_gold_metadata(
+                    control_gold_payload,
+                    expected_packet_sha256=packet_sha256,
+                    expected_records_sha256=records_sha256,
+                    reviewer_metadata=(metadata_a, metadata_b, metadata_c),
+                    require_human=True,
+                )
+            )
 
         agreement = evaluate(
             reviews_a,
@@ -537,6 +631,7 @@ def promote(
 
         accepted: list[dict[str, Any]] = []
         rejected = 0
+        accepted_non_controls = 0
         output_seen: set[str] = set()
         source_hash_cache: dict[str, str] = {}
         for record_id in sorted(expected_ids):
@@ -565,14 +660,36 @@ def promote(
                 report["errors"].append({"kind": "accepted_unit_duplicate_output", "id": record_id})
             output_seen.add(normalized_output)
             accepted.append(canonical)
+            if record_id not in expected_controls:
+                accepted_non_controls += 1
         if report["errors"]:
             report["status"] = "blocked"
             report["promotion"] = "blocked"
-            report["counts"].update({"accepted": len(accepted), "rejected": rejected})
+            report["counts"].update({
+                "accepted": len(accepted),
+                "accepted_non_controls": accepted_non_controls,
+                "rejected": rejected,
+            })
+            return report
+        if accepted_non_controls < MIN_PROMOTION_ACCEPTED_NON_CONTROLS:
+            report["errors"].append({
+                "kind": "accepted_non_control_floor_not_met",
+                "minimum": MIN_PROMOTION_ACCEPTED_NON_CONTROLS,
+                "actual": accepted_non_controls,
+            })
+            report["counts"].update({
+                "accepted": len(accepted),
+                "accepted_non_controls": accepted_non_controls,
+                "rejected": rejected,
+            })
             return report
         if not accepted:
             report["errors"].append({"kind": "no_accepted_units"})
-            report["counts"].update({"accepted": 0, "rejected": rejected})
+            report["counts"].update({
+                "accepted": 0,
+                "accepted_non_controls": 0,
+                "rejected": rejected,
+            })
             return report
         output_path.parent.mkdir(parents=True, exist_ok=True)
         temporary_output: Path | None = None
@@ -597,7 +714,11 @@ def promote(
                 temporary_output.unlink(missing_ok=True)
         report["status"] = "pass"
         report["promotion"] = "eligible_for_training"
-        report["counts"].update({"accepted": len(accepted), "rejected": rejected})
+        report["counts"].update({
+            "accepted": len(accepted),
+            "accepted_non_controls": accepted_non_controls,
+            "rejected": rejected,
+        })
         return report
     except (OSError, ValueError, json.JSONDecodeError, ReviewDataError) as exc:
         report["errors"].append({"kind": "promotion_error", "error": str(exc)})
@@ -632,12 +753,14 @@ def main(argv: list[str] | None = None) -> int:
         args.min_items < MIN_PROMOTION_ITEMS
         or args.min_controls < MIN_PROMOTION_CONTROLS
         or args.min_non_controls < MIN_PROMOTION_NON_CONTROLS
+        or args.min_non_controls < MIN_PROMOTION_ACCEPTED_NON_CONTROLS
         or args.min_kappa < MIN_PROMOTION_KAPPA
         or args.min_kappa > 1.0
     ):
         parser.error(
             "release gate thresholds cannot be lowered below "
-            f"{MIN_PROMOTION_ITEMS} items ({MIN_PROMOTION_NON_CONTROLS} non-controls), "
+            f"{MIN_PROMOTION_ITEMS} items ({MIN_PROMOTION_NON_CONTROLS} reviewed and "
+            f"{MIN_PROMOTION_ACCEPTED_NON_CONTROLS} accepted non-controls), "
             f"{MIN_PROMOTION_CONTROLS} controls, "
             f"and kappa {MIN_PROMOTION_KAPPA:.2f}"
         )

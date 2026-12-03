@@ -389,6 +389,34 @@ def _review_artifact_path(
     return path
 
 
+def _ensure_release_source_matches_commit(source_commit: str) -> None:
+    """Prevent validating one tree and exporting a different working tree."""
+
+    try:
+        _git("cat-file", "-e", f"{source_commit}^{{commit}}")
+    except subprocess.CalledProcessError:
+        # Unit tests and malformed evidence reports may use a synthetic SHA;
+        # the later evidence checks will report the actionable failure. A real
+        # release commit is always resolved by build_release first.
+        return
+    changed = [
+        path
+        for path in _git("diff", "--name-only", source_commit, "--").splitlines()
+        if path and not _is_excluded(path)
+    ]
+    untracked = [
+        path
+        for path in _git("ls-files", "--others", "--exclude-standard").splitlines()
+        if path and not _is_excluded(path)
+    ]
+    changed.extend(untracked)
+    if changed:
+        raise ValueError(
+            "working tree differs from the source commit that would be exported: "
+            + ", ".join(changed[:20])
+        )
+
+
 def _require_final_release_gate(
     *,
     handoff_validation: Path | None,
@@ -403,6 +431,7 @@ def _require_final_release_gate(
     if not SOURCE_COMMIT_RE.fullmatch(str(source_commit or "")):
         raise ValueError("final release source commit is not a full commit SHA")
     source_commit = source_commit.casefold()
+    _ensure_release_source_matches_commit(source_commit)
     handoff = _load_json_object(handoff_validation, "handoff validation")
     promotion = _load_json_object(promotion_report, "promotion report")
     if handoff.get("schema") != HANDOFF_VALIDATION_SCHEMA:
@@ -429,13 +458,32 @@ def _require_final_release_gate(
         raise ValueError("reviewed handoff artifacts are bound to a different source commit")
     if handoff.get("manifest_sha256") != fresh_handoff.get("manifest_sha256"):
         raise ValueError("handoff validation is stale or not bound to its manifest")
-    for field in ("artifact_hashes", "review_outputs", "source_commit"):
+    for field in ("artifact_hashes", "review_outputs", "source_commit", "source_provenance"):
         if handoff.get(field) != fresh_handoff.get(field):
             raise ValueError(f"handoff validation is stale for {field}")
 
     handoff_manifest = _load_json_object(manifest_path, "handoff manifest")
     if handoff_manifest.get("source_commit") != source_commit:
         raise ValueError("handoff manifest is bound to a different source commit")
+    provenance = handoff_manifest.get("provenance")
+    if not isinstance(provenance, dict):
+        raise ValueError("handoff manifest has no source provenance binding")
+    if provenance.get("mode") != "explicit":
+        raise ValueError("handoff source provenance was inferred instead of explicitly bound")
+    if not str(provenance.get("artifact_run_id") or "").strip():
+        raise ValueError("handoff manifest has no artifact run binding")
+    source_root = Path(str(provenance.get("source_root") or "").strip()).expanduser()
+    if not source_root.is_dir():
+        raise ValueError("handoff source root is missing")
+    inventory_hash = str(provenance.get("source_inventory_sha256") or "").strip()
+    if not SHA256_RE.fullmatch(inventory_hash):
+        raise ValueError("handoff manifest has no valid source inventory hash")
+    try:
+        inventory_count = int(provenance.get("source_inventory_records", -1))
+    except (TypeError, ValueError):
+        inventory_count = -1
+    if inventory_count < 1:
+        raise ValueError("handoff manifest has no bound source inventory")
     packet_path = _manifest_artifact_path(handoff_manifest, "packet", base_dir=manifest_path.parent)
     records_path = _manifest_artifact_path(handoff_manifest, "records", base_dir=manifest_path.parent)
     review_outputs = handoff_manifest.get("review_outputs")
@@ -494,7 +542,11 @@ def _require_final_release_gate(
     counts = promotion.get("counts")
     if not isinstance(counts, dict):
         raise ValueError("promotion report has no counts")
-    for field, minimum in (("packet", 220), ("records", 220)):
+    for field, minimum in (
+        ("packet", 220),
+        ("records", 220),
+        ("accepted_non_controls", 200),
+    ):
         try:
             value = int(counts.get(field, -1))
         except (TypeError, ValueError):

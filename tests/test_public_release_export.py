@@ -13,6 +13,7 @@ from scripts.prepare_public_release import LEGACY_OLLAMA_PATHS
 from scripts.prepare_public_release import _git
 from scripts.prepare_public_release import _require_final_release_gate
 from scripts.prepare_public_release import _is_excluded
+from scripts.prepare_public_release import _ensure_release_source_matches_commit
 from scripts.prepare_public_release import _review_artifact_path
 from scripts.prepare_public_release import _resolve_commit
 
@@ -205,6 +206,22 @@ def test_public_release_resolves_tree_reference_to_commit() -> None:
 def test_generated_manifests_are_not_source_inventory_entries() -> None:
     assert _is_excluded("PUBLIC_RELEASE_MANIFEST.json")
     assert _is_excluded("PUBLIC_RELEASE_MANIFEST.md")
+
+
+def test_final_release_source_guard_rejects_untracked_exportable_files(monkeypatch) -> None:
+    def fake_git(*args: str) -> str:
+        if args[:2] == ("cat-file", "-e"):
+            return ""
+        if args[:2] == ("diff", "--name-only"):
+            return ""
+        if args[:2] == ("ls-files", "--others"):
+            return "scripts/review_provenance.py\n"
+        raise AssertionError(args)
+
+    monkeypatch.setattr("scripts.prepare_public_release._git", fake_git)
+
+    with pytest.raises(ValueError, match="working tree differs"):
+        _ensure_release_source_matches_commit("a" * 40)
 
 
 def test_optional_missing_adjudication_is_allowed(tmp_path: Path) -> None:

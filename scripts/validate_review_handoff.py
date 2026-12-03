@@ -22,6 +22,15 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.evaluate_review_agreement import evaluate, load_reviews
+from scripts.build_review_handoff_manifest import _read_record_provenance, _source_inventory
+from scripts.review_provenance import (
+    SHA256_RE,
+    validate_control_gold_metadata,
+    validate_review_content,
+    validate_review_entries,
+    validate_review_pair,
+    validate_review_session,
+)
 
 SCHEMA = "teaching-unit-review-handoff-v1"
 PACKET_SCHEMA = "teaching-unit-review-v1"
@@ -83,7 +92,15 @@ def _resolve(raw: object, base_dir: Path) -> Path | None:
 
 
 def _load(path: Path) -> object:
-    return json.loads(path.read_text(encoding="utf-8"))
+    def reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        result: dict[str, object] = {}
+        for key, value in pairs:
+            if key in result:
+                raise json.JSONDecodeError(f"duplicate JSON key: {key}", "", 0)
+            result[key] = value
+        return result
+
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=reject_duplicate_keys)
 
 
 def _validate_review_payload(
@@ -120,6 +137,14 @@ def _validate_review_payload(
             "reviewer": label,
             "reviewer_kind": payload.get("reviewer_kind"),
         })
+    errors.extend(
+        validate_review_session(
+            payload,
+            label=label,
+            expected_packet_sha256=expected_packet_hash,
+            require_human=True,
+        )
+    )
     if label in {"reviewer_a", "reviewer_b"} and payload.get("role") != "review":
         errors.append({"kind": "invalid_reviewer_role", "reviewer": label, "role": payload.get("role")})
     if label == "adjudication" and payload.get("role") != "adjudicator":
@@ -166,7 +191,11 @@ def _validate_review_payload(
         labels[str(record_id).strip()] = {
             "decision": _normalize_decision(raw_review.get("decision", raw_review.get("review_decision"))),
             "dimensions": dimensions,
+            "reviewer": raw_review.get("reviewer"),
+            "reviewed_at": raw_review.get("reviewed_at"),
         }
+    errors.extend(validate_review_entries(labels, reviewer=reviewer_id or "", label=label))
+    errors.extend(validate_review_content(payload, labels, label=label))
     return reviewer_id or None, len(normalized_ids), labels
 
 
@@ -177,6 +206,7 @@ def _validate_control_gold_payload(
     expected_records_hash: str | None,
     expected_control_ids: set[str],
     errors: list[dict[str, Any]],
+    reviewer_metadata: tuple[dict[str, Any], ...] = (),
 ) -> tuple[bool, dict[str, dict[str, Any]]]:
     """Validate the separately authored control labels without generating them."""
 
@@ -200,6 +230,16 @@ def _validate_control_gold_payload(
         valid = False
     if expected_records_hash and payload.get("records_sha256") != expected_records_hash:
         errors.append({"kind": "control_gold_records_hash_mismatch"})
+        valid = False
+    provenance_errors = validate_control_gold_metadata(
+        payload,
+        expected_packet_sha256=expected_packet_hash,
+        expected_records_sha256=expected_records_hash,
+        reviewer_metadata=reviewer_metadata,
+        require_human=True,
+    )
+    errors.extend(provenance_errors)
+    if provenance_errors:
         valid = False
     controls = payload.get("controls")
     if not isinstance(controls, dict):
@@ -514,6 +554,74 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
         if packet.get("input_sha256") != records_hash:
             errors.append({"kind": "packet_records_hash_mismatch"})
 
+    provenance = manifest.get("provenance")
+    if not isinstance(provenance, dict):
+        errors.append({"kind": "source_provenance_missing"})
+    else:
+        artifact_run_id = str(provenance.get("artifact_run_id") or "").strip()
+        source_root_raw = str(provenance.get("source_root") or "").strip()
+        expected_inventory = str(provenance.get("source_inventory_sha256") or "").strip().casefold()
+        if not artifact_run_id:
+            errors.append({"kind": "artifact_run_id_missing"})
+        if provenance.get("mode") != "explicit":
+            errors.append({
+                "kind": "source_provenance_not_explicit",
+                "mode": provenance.get("mode"),
+            })
+        if not source_root_raw:
+            errors.append({"kind": "source_root_missing"})
+        if not SHA256_RE.fullmatch(expected_inventory):
+            errors.append({"kind": "source_inventory_hash_missing"})
+        bound_packet_ids = {
+            str(item.get("id") or item.get("unit_id") or "").strip()
+            for item in packet.get("items", [])
+            if isinstance(item, dict) and str(item.get("id") or item.get("unit_id") or "").strip()
+        }
+        if records_path and records_path.is_file() and bound_packet_ids:
+            try:
+                _record_count, _record_ids, full_records = _read_record_provenance(records_path)
+                actual_inventory, inventory_entries, inventory_errors = _source_inventory(
+                    full_records,
+                    bound_packet_ids,
+                    source_root=Path(source_root_raw),
+                )
+                errors.extend({"kind": "source_inventory_error", "error": message} for message in inventory_errors)
+                if expected_inventory and actual_inventory != expected_inventory:
+                    errors.append({
+                        "kind": "source_inventory_hash_mismatch",
+                        "expected": expected_inventory,
+                        "actual": actual_inventory,
+                    })
+                if provenance.get("source_inventory_records") != len(inventory_entries):
+                    errors.append({
+                        "kind": "source_inventory_count_mismatch",
+                        "expected": provenance.get("source_inventory_records"),
+                        "actual": len(inventory_entries),
+                    })
+            except (OSError, ValueError, json.JSONDecodeError) as exc:
+                errors.append({"kind": "source_inventory_load_error", "error": str(exc)})
+        source_report = provenance.get("source_report")
+        if source_report is not None:
+            if not isinstance(source_report, dict):
+                errors.append({"kind": "source_report_descriptor_invalid"})
+            else:
+                source_report_path = _resolve(source_report.get("path"), base)
+                if source_report_path is None or not source_report_path.is_file():
+                    errors.append({"kind": "source_report_missing"})
+                else:
+                    actual_report_hash = sha256_file(source_report_path)
+                    if source_report.get("sha256") != actual_report_hash:
+                        errors.append({"kind": "source_report_hash_mismatch"})
+                    try:
+                        report_payload = _load(source_report_path)
+                        if (
+                            not isinstance(report_payload, dict)
+                            or report_payload.get("schema") != "teaching-source-report-v1"
+                        ):
+                            errors.append({"kind": "source_report_schema_invalid"})
+                    except (OSError, json.JSONDecodeError) as exc:
+                        errors.append({"kind": "source_report_invalid", "error": str(exc)})
+
     loaded_reports: dict[str, dict[str, Any]] = {}
     for label, report_path, descriptor, expected_schema in (
         ("preflight", preflight_path, preflight_descriptor, PREFLIGHT_SCHEMA),
@@ -555,6 +663,7 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
     reviewer_ids: dict[str, str] = {}
     review_counts: dict[str, int] = {}
     review_labels: dict[str, dict[str, dict[str, Any]]] = {}
+    review_metadata: dict[str, dict[str, Any]] = {}
     packet_ids = {
         str(item.get("id") or item.get("unit_id") or "").strip()
         for item in packet.get("items", [])
@@ -577,6 +686,12 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
         )
         review_presence[label] = "present" if review_path and review_path.is_file() else "pending"
         if review_path and review_path.is_file() and label in {"reviewer_a", "reviewer_b"}:
+            try:
+                loaded_metadata = _load(review_path)
+                if isinstance(loaded_metadata, dict):
+                    review_metadata[label] = loaded_metadata
+            except (OSError, json.JSONDecodeError):
+                pass
             reviewer_id, review_count, labels = _validate_review_payload(
                 label=label,
                 path=review_path,
@@ -589,6 +704,15 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
                 reviewer_ids[label] = reviewer_id
             review_counts[label] = review_count
             review_labels[label] = labels
+    if "reviewer_a" in review_metadata and "reviewer_b" in review_metadata:
+        errors.extend(
+            validate_review_pair(
+                review_metadata["reviewer_a"],
+                review_metadata["reviewer_b"],
+                packet_sha256=packet_hash,
+                require_human=True,
+            )
+        )
     control_gold_descriptor = review_outputs.get("control_gold")
     control_gold_path, control_gold_hash = _check_file(
         label="control_gold",
@@ -609,6 +733,7 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
             expected_packet_hash=packet_hash,
             expected_records_hash=records_hash,
             expected_control_ids=packet_control_ids,
+            reviewer_metadata=tuple(review_metadata.values()),
             errors=errors,
         )
         if control_gold_valid:
@@ -647,6 +772,12 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
     )
     review_presence["adjudication"] = "present" if adjudication_path and adjudication_path.is_file() else "pending_if_disagreement"
     if adjudication_path and adjudication_path.is_file():
+        try:
+            loaded_adjudication_metadata = _load(adjudication_path)
+            if isinstance(loaded_adjudication_metadata, dict):
+                review_metadata["adjudication"] = loaded_adjudication_metadata
+        except (OSError, json.JSONDecodeError):
+            pass
         adjudicator_id, _, _adjudication_labels = _validate_review_payload(
             label="adjudication",
             path=adjudication_path,
@@ -660,6 +791,30 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
                 "kind": "adjudicator_identity_not_independent",
                 "reviewer": adjudicator_id,
             })
+        adjudication_metadata = review_metadata.get("adjudication")
+        if isinstance(adjudication_metadata, dict):
+            for label in ("reviewer_a", "reviewer_b"):
+                reviewer_metadata = review_metadata.get(label)
+                if isinstance(reviewer_metadata, dict):
+                    errors.extend(
+                        validate_review_pair(
+                            reviewer_metadata,
+                            adjudication_metadata,
+                            packet_sha256=packet_hash,
+                            require_human=True,
+                        )
+                    )
+            if control_gold_path and control_gold_valid:
+                control_gold_provenance_errors = validate_control_gold_metadata(
+                    _load(control_gold_path),
+                    expected_packet_sha256=packet_hash,
+                    expected_records_sha256=records_hash,
+                    reviewer_metadata=tuple(review_metadata.values()),
+                    require_human=True,
+                )
+                errors.extend(control_gold_provenance_errors)
+                if control_gold_provenance_errors:
+                    control_gold_valid = False
 
     agreement_path = _resolve(
         review_outputs.get("agreement", {}).get("path") if isinstance(review_outputs.get("agreement"), dict) else None,
@@ -814,6 +969,7 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
         "pending": sorted(set(pending)),
         "errors": errors[:100],
         "reports_loaded": sorted(loaded_reports),
+        "source_provenance": provenance if isinstance(provenance, dict) else None,
     }
     return report
 

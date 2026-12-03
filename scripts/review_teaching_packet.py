@@ -25,6 +25,13 @@ from scripts.llm_review_teaching_packet import (
     ReviewDataError,
     _load_full_records,
 )
+from scripts.review_provenance import (
+    ATTESTATION_VERSION,
+    attestation_digest,
+    new_session_id,
+    parse_timestamp,
+    review_label_digest,
+)
 
 
 REVIEW_DIMENSIONS = (
@@ -201,6 +208,9 @@ def _write_reviews(
     records_sha256: str | None,
     reviews: dict[str, dict[str, Any]],
     packet_count: int,
+    review_session_id: str,
+    review_started_at: str,
+    review_attestation_sha256: str,
 ) -> None:
     completed = sum(_complete_review(review) for review in reviews.values())
     payload = {
@@ -208,6 +218,11 @@ def _write_reviews(
         "reviewer": reviewer,
         "reviewer_kind": "human_independent",
         "role": "review",
+        "review_attestation_version": ATTESTATION_VERSION,
+        "review_session_id": review_session_id,
+        "review_started_at": review_started_at,
+        "review_attestation_sha256": review_attestation_sha256,
+        "review_content_sha256": review_label_digest(reviews),
         "rubric_version": "teaching-unit-rubric-v1",
         "packet": str(packet_path),
         "packet_sha256": packet_sha256,
@@ -263,7 +278,13 @@ def review_packet(
     reviewer: str,
     limit: int = 0,
     records_path: Path | None = None,
+    attestation: str | None = None,
 ) -> dict[str, Any]:
+    if not str(attestation or "").strip():
+        raise ValueError(
+            "an explicit reviewer attestation is required; pass --attestation "
+            "without storing the phrase in the review file"
+        )
     packet = json.loads(packet_path.read_text(encoding="utf-8"))
     if not isinstance(packet, dict) or packet.get("schema") != "teaching-unit-review-v1":
         raise ValueError("Packet must use schema teaching-unit-review-v1")
@@ -279,6 +300,38 @@ def review_packet(
         raise ValueError("Packet contains duplicate ids")
 
     packet_sha256 = _packet_sha256(packet_path)
+    existing_session: dict[str, Any] = {}
+    if output_path.exists():
+        try:
+            existing_payload = json.loads(output_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"review output cannot be resumed: {exc}") from exc
+        if isinstance(existing_payload, dict):
+            existing_session = existing_payload
+    review_session_id = str(existing_session.get("review_session_id") or "").strip().casefold()
+    if not review_session_id:
+        review_session_id = new_session_id()
+    review_started_at = str(existing_session.get("review_started_at") or "").strip()
+    if not review_started_at:
+        review_started_at = datetime.now(timezone.utc).isoformat()
+    elif parse_timestamp(review_started_at) is None:
+        raise ValueError("review output has an invalid review_started_at")
+    review_attestation_sha256 = attestation_digest(
+        packet_sha256=packet_sha256,
+        reviewer=reviewer,
+        session_id=review_session_id,
+        attestation=str(attestation),
+    )
+    stored_attestation = str(existing_session.get("review_attestation_sha256") or "").strip().casefold()
+    if stored_attestation and stored_attestation != review_attestation_sha256:
+        raise ValueError("review output was created with a different reviewer attestation")
+    if existing_session.get("reviewer_kind") not in (None, "human_independent"):
+        raise ValueError(
+            "A non-human or legacy review file cannot be resumed by the interactive reviewer; "
+            f"start a new output file: {output_path}"
+        )
+    if existing_session and not stored_attestation:
+        raise ValueError("review output has no resumable reviewer attestation")
     records: dict[str, dict[str, Any]] = {}
     records_sha256: str | None = None
     hydrated_evidence: dict[str, tuple[str, str, bool, bool, str]] = {}
@@ -326,6 +379,9 @@ def review_packet(
         records_sha256=records_sha256,
         reviews=reviews,
         packet_count=len(items),
+        review_session_id=review_session_id,
+        review_started_at=review_started_at,
+        review_attestation_sha256=review_attestation_sha256,
     )
 
     completed_this_session = 0
@@ -455,6 +511,9 @@ def review_packet(
             records_sha256=records_sha256,
             reviews=reviews,
             packet_count=len(items),
+            review_session_id=review_session_id,
+            review_started_at=review_started_at,
+            review_attestation_sha256=review_attestation_sha256,
         )
         print(f"Gespeichert: {completed_this_session} neue Unit(s) in {output_path}")
 
@@ -467,6 +526,9 @@ def review_packet(
         records_sha256=records_sha256,
         reviews=reviews,
         packet_count=len(items),
+        review_session_id=review_session_id,
+        review_started_at=review_started_at,
+        review_attestation_sha256=review_attestation_sha256,
     )
     result = {
         "output": str(output_path),
@@ -485,6 +547,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--input", type=Path, required=True, help="Pending teaching-unit packet JSON")
     parser.add_argument("--output", type=Path, required=True, help="Reviewer-specific JSON output")
     parser.add_argument("--reviewer", required=True, help="Stable reviewer identifier")
+    parser.add_argument(
+        "--attestation",
+        required=True,
+        help=(
+            "Operator-entered reviewer attestation. It is bound to the packet "
+            "and session but the phrase itself is never written to disk."
+        ),
+    )
     parser.add_argument(
         "--records",
         type=Path,
@@ -511,6 +581,7 @@ def main(argv: list[str] | None = None) -> int:
             reviewer=args.reviewer.strip(),
             limit=args.limit,
             records_path=args.records,
+            attestation=args.attestation,
         )
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"review_teaching_packet: {exc}", file=sys.stderr)
