@@ -304,9 +304,8 @@ Goldstandard mit Tiebreaker jedoch ein offener Gate-Punkt.
   Nutzerarbeitsdateien und Laufzeitdaten waren nicht Bestandteil des Archivs.
   Der Voll-Installer lief im frischen Public-Tree des letzten vollständigen
   Installationslaufs mit System-Rust/Cargo und baute beide Rust-Release-
-  Binaries. Der danach geprüfte, funktionsgleiche Public-Tree `66e6b45`
-  (HEAD ergänzt hier nur Audit-Dokumentation und das v11-Beispielmanifest)
-  lief im exportierten Source-Tree mit `pytest` `544 passed, 8 skipped`,
+  Binaries. Der aktuelle `HEAD` `cf8601f` wurde danach exakt als Source-only-
+  Tree exportiert und lief dort mit `pytest` `544 passed, 8 skipped`,
   `testsuite.py` `481 passed, 2 skipped` und Curator-Suite `47 passed`.
   Die frische Installationsumgebung wurde für diesen Funktionsstand aus dem
   vorherigen Installerlauf wiederverwendet; ein zweiter 5-GB-Downloadlauf
