@@ -2,9 +2,13 @@
 
 Dieses Dokument beschreibt den reproduzierbaren lokalen Vorführpfad für den
 kuratierten Chappie-1.0-Betriebsmodus. Der Betreiber stellt den Quellenordner
-vorab zusammen und darf danach `auto allow` verwenden. Das ist keine
-Garantie, dass beliebige rohe Massendaten automatisch relevant oder semantisch
-perfekt sind. Die 200-Unit-/Zwei-Reviewer-Prüfung bleibt als optionale
+vorab zusammen und darf danach `auto allow` verwenden. Für einen Full-Run mit
+Training wird zusätzlich die ausdrückliche Option
+`--pipeline-operator-curated` benötigt; sie ersetzt nur die fehlende
+Einzelentscheidung durch die Betreiberfreigabe des Quellenordners und nicht
+die deterministischen Sicherheitsgates. Das ist keine Garantie, dass beliebige
+rohe Massendaten automatisch relevant oder semantisch perfekt sind. Die
+200-Unit-/Zwei-Reviewer-Prüfung bleibt als optionale
 semantische Zertifizierung sichtbar.
 
 ## 1. In fünf Minuten startklar
@@ -91,14 +95,18 @@ python3 scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --pipeline-task "Bewerbungsdemo Full Gate" \
   --pipeline-source example_input/example_notes.md \
   --pipeline-auto-verify --pipeline-train-engine stub \
+  --pipeline-operator-curated \
   --pipeline-no-curriculum --pipeline-no-rkc --pipeline-no-progressive \
   --no-run-settings
 ```
 
-Bei einem kuratierten Quellenordner darf dieser zweite Lauf die technischen
-Gates bis zum Export/Training durchlaufen. Einzelne Units mit Quality- oder
-Provenienzfehlern bleiben fail-closed in `review`; `auto allow` ersetzt keine
-semantische Prüfung und ist keine Freigabe beliebiger Rohdaten.
+Bei einem kuratierten Quellenordner und der ausdrücklichen Option
+`--pipeline-operator-curated` darf dieser zweite Lauf die technischen Gates
+bis zum Export/Training durchlaufen. Einzelne Units mit Quality-, Provenienz-,
+Encoding-, Kursmeta- oder Duplikatfehlern bleiben fail-closed in `review`;
+`auto allow` ersetzt keine semantische Prüfung und ist keine Freigabe
+beliebiger Rohdaten. Ohne die Operator-Option bleibt ein Full-Export ohne
+explizite Unit-Entscheidung korrekt blockiert.
 
 PDF-, Audio- und Videoquellen aktivieren zusätzliche Transkriptions-/OCR-
 Schritte und können je nach Modell und GPU deutlich länger dauern. Für einen
@@ -225,7 +233,9 @@ automated_llm markiert und bleiben promotion: blocked; auch perfekte
 > Chappie ist eine technisch geprüfte lokale 1.0 für nachvollziehbare
 > LLM-Datenpipelines mit einem vom Betreiber vorsortierten Quellenordner. Die
 > Runtime, Rust-Engines, Installer und fail-closed Trainingspfade sind getestet;
-> nach der eigenen Quellenauswahl kann `auto allow` verwendet werden. Chappie
+> nach der eigenen Quellenauswahl kann `auto allow` verwendet werden; für den
+> Full-Training-Export gibt es zusätzlich die ausdrückliche Option
+> `--pipeline-operator-curated`. Chappie
 > behauptet nicht, beliebige Rohdaten automatisch semantisch perfekt zu
 > klassifizieren. Eine unabhängige 200-Unit-/Zwei-Reviewer-Zertifizierung ist
 > als optionaler Nachweis noch offen.

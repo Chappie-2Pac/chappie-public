@@ -7,8 +7,11 @@ the complete public source tree; runtime data, model weights, caches, and
 private working notes are intentionally excluded. Interfaces and pipelines
 remain extensible. The supported 1.0 operating mode starts with an operator-
 curated source folder: after that selection, `auto allow` may be used for the
-pipeline. Chappie does not claim automatic relevance classification or
-semantic perfection for arbitrary raw corpora. This is an unpublished local
+pipeline. For a full training run, add the explicit
+`--pipeline-operator-curated` approval; it records that source-folder choice
+without pretending that semantic human review occurred. Chappie does not
+claim automatic relevance classification or semantic perfection for arbitrary
+raw corpora. This is an unpublished local
 1.0.0 release candidate; the optional 200-unit/two-reviewer semantic
 certification remains a separate evidence track. No GitHub tag or release has
 been published.
@@ -239,7 +242,7 @@ helper processes; they are not alternative ways to start the Chappie runtime.
 
 - New runs use the safe local `lite` settings default. Opt into the heavier `accuracy-max`, `train-unsloth`, or `train-curriculum` presets explicitly via `--pipeline-preset` or `pipeline_preset_default`; this keeps model downloads and training user-directed.
 - Chunking and deduplication use the Rust engines from `rust_tools/` by default. The bootstrap fetches locked Cargo dependencies and builds both release binaries. The Rust chunker uses a deterministic whitespace fallback when no local tokenizer is available; provide `--pipeline-chunk-tokenizer-json` for model-token boundaries. Choose `--pipeline-chunk-engine python` and/or `--pipeline-dedup-engine python` only when explicitly required; if a Rust binary cannot be built, the pipeline records its safe Python fallback in the run report.
-- The supported 1.0 workflow assumes that the operator has first selected and sorted the source folder. `--pipeline-auto-verify`/`auto allow` then records that operator decision; it is not an automatic semantic or relevance classifier for an arbitrary raw data dump.
+- The supported 1.0 workflow assumes that the operator has first selected and sorted the source folder. `--pipeline-auto-verify`/`auto allow` records that intake decision; add `--pipeline-operator-curated` when the selected source set should be eligible for full export without a per-unit review decision. Deterministic provenance, source, encoding, course-meta, and duplicate gates still block unsafe units, and the flag is not an automatic semantic or relevance classifier for an arbitrary raw data dump.
 - The Rust bootstrap requires Cargo/Rustc 1.75 or newer and also installs `python3-venv` on apt-based systems; use `--pip-args "--no-index --find-links /path/to/wheels"` for a fully local pip bootstrap.
 - `CARGO_TARGET_DIR` is honored consistently by bootstrap, the pipeline, and diagnostics. Diagnostics exits nonzero when a default Rust engine is missing; other optional packages are reported as warnings.
 - Supply training script options with `--pipeline-train-arg`. Chappie now rewrites pairs like `--pipeline-train-arg --seed=42` into `--pipeline-train-arg=--seed=42` before parsing, so you can type values that start with `--` without `argparse` complaining; template builders and the CLI/API do the same normalization.

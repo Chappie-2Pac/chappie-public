@@ -344,8 +344,12 @@ Schema:
 Standard ist Lite-Mode (ohne `custom-llm-lab`). Stelle fuer produktive Laeufe
 den Quellenordner zuerst selbst zusammen und sortiere ungeeignete oder
 unklare Dateien aus. Danach kann `--pipeline-auto-verify` beziehungsweise
-`auto allow` die eigene Betreiberentscheidung bestaetigen; diese Option ist
-keine automatische Relevanz- oder Semantikfreigabe fuer beliebige Rohdaten.
+`auto allow` die eigene Quellenentscheidung bestaetigen. Fuer einen Full-Run
+mit Training muss zusaetzlich `--pipeline-operator-curated` gesetzt werden;
+damit wird die Operatorfreigabe des vorsortierten Quellenordners als
+Freigabebasis protokolliert. Deterministische Provenienz-, Quellen-, Encoding-,
+Kursmeta- und Duplikat-Gates bleiben aktiv; das ist keine automatische
+Relevanz- oder Semantikfreigabe fuer beliebige Rohdaten.
 Fuer den vollen Ablauf:
 ```
 python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-full

@@ -17,6 +17,14 @@ def test_pipeline_defaults_select_rust_engines():
     assert args.pipeline_dedup_engine == "rust"
 
 
+def test_operator_curated_full_export_requires_explicit_flag():
+    args = run_chappie.parse_args(
+        ["--mode", "llm-pipeline", "--pipeline-operator-curated"]
+    )
+
+    assert args.pipeline_operator_curated is True
+
+
 def test_pipeline_python_engine_override_is_preserved():
     args = run_chappie.parse_args(
         [

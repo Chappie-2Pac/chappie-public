@@ -1552,6 +1552,15 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         help="Auto-copy classified.jsonl to classified_verified.jsonl",
     )
     pipeline.add_argument(
+        "--pipeline-operator-curated",
+        action="store_true",
+        help=(
+            "Treat the selected source folder as operator-curated for full export; "
+            "deterministic quality/provenance gates still apply and no semantic "
+            "human-review claim is made"
+        ),
+    )
+    pipeline.add_argument(
         "--pipeline-allow",
         action="append",
         help="Allowlist pattern for scan paths (repeatable)",
@@ -4967,6 +4976,7 @@ def _run_llm_pipeline(
     if args.pipeline_download_cache_dir:
         spec.download_cache_dir = Path(args.pipeline_download_cache_dir).expanduser()
     spec.auto_verify = args.pipeline_auto_verify
+    spec.operator_curated_sources = bool(args.pipeline_operator_curated)
     if args.pipeline_allow:
         spec.allow_patterns = list(args.pipeline_allow)
     if args.pipeline_deny:

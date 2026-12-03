@@ -86,7 +86,10 @@ eine ausdrueckliche Behauptung universeller semantischer Qualitaet erforderlich.
 
 - [x] Betriebsgrenze der 1.0 dokumentiert: Der Betreiber stellt den
       Quellenordner vorab zusammen und entscheidet danach ueber `auto allow`.
-      Das ist kein automatischer Relevanzklassifikator fuer beliebige Rohdaten.
+      Fuer Full-Training kann `--pipeline-operator-curated` diese
+      Quellenentscheidung als Freigabebasis protokollieren; deterministische
+      Unit-Gates bleiben aktiv. Das ist kein automatischer Relevanzklassifikator
+      und keine semantische Human-Review fuer beliebige Rohdaten.
 
 - [x] Gold-Dokumente mit erwarteten Kernaussagen, Zitaten und Quellenpfaden.
 - [x] Jede historische Quelle vollstaendig verarbeitet oder mit begruendeter
@@ -137,6 +140,12 @@ eine ausdrueckliche Behauptung universeller semantischer Qualitaet erforderlich.
       Unsicherheit pending und kennzeichnet ihre Ergebnisse als
       `automated_llm`; ein eigener `human-gate` verhindert die
       Verwechslung mit unabhängiger menschlicher Abnahme.
+- [x] Der ausdrueckliche Operator-Modus `--pipeline-operator-curated` kann
+      fehlende Einzelentscheidungen beim Full-Export ersetzen, wenn die
+      deterministischen Provenienz-, Quellen-, Encoding-, Kursmeta- und
+      Duplikat-Gates bestehen. Ausgaben tragen die Freigabebasis
+      `operator_curated_source_set`; semantische Human-Review wird nicht
+      behauptet.
 - [ ] Optionaler semantischer Goldstandard mit 200 realen Units, 20
       Kontrollfällen, zwei unabhängigen Reviewern, Tiebreaker und gemessenen
       Release-Metriken: fuer die kuratierte 1.0 nicht erforderlich, fuer eine

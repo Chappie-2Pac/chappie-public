@@ -148,6 +148,35 @@ def test_full_export_materializes_canonical_training_ready_units(tmp_path: Path)
     assert pipeline.stats["export_ready"]["records"] == 1
 
 
+def test_full_export_passes_operator_curated_approval_explicitly(tmp_path: Path) -> None:
+    curator_root = tmp_path / "curator"
+    curator_root.mkdir()
+    export_script = curator_root / "export_training_ready_units.py"
+    export_script.write_text("# exercised through the pipeline stub\n", encoding="utf-8")
+    pipeline = _pipeline(tmp_path, curator_root=curator_root)
+    pipeline.spec.operator_curated_sources = True
+    (pipeline.workspace / "data_curator.db").parent.mkdir(parents=True, exist_ok=True)
+    (pipeline.workspace / "data_curator.db").write_bytes(b"fixture")
+    pipeline._write_ingest_marker(pipeline._ingest_marker_path(), 1)
+
+    def fake_run_script(script: Path, *, extra_args=None, **_kwargs) -> None:
+        assert script == export_script
+        assert extra_args is not None
+        assert "--operator-curated" in extra_args
+        prefix = Path(extra_args[extra_args.index("--output-prefix") + 1])
+        prefix.parent.mkdir(parents=True, exist_ok=True)
+        prefix.with_name(f"{prefix.name}.accepted.jsonl").write_text(
+            json.dumps({"id": "accepted-operator"}) + "\n", encoding="utf-8"
+        )
+        prefix.with_name(f"{prefix.name}.review.jsonl").write_text("", encoding="utf-8")
+        prefix.with_name(f"{prefix.name}.rejected.jsonl").write_text("", encoding="utf-8")
+
+    pipeline._run_script = fake_run_script  # type: ignore[method-assign]
+    pipeline.step_export_ready()
+
+    assert pipeline.stats["export_ready"]["approval_mode"] == "operator_curated_source_set"
+
+
 def test_full_export_blocks_empty_accepted_dataset(tmp_path: Path) -> None:
     curator_root = tmp_path / "curator"
     curator_root.mkdir()

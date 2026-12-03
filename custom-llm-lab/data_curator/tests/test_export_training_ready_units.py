@@ -51,6 +51,42 @@ def test_export_routes_only_traceable_records_to_accepted(tmp_path):
     assert rejected_flags == ["rejected_empty_or_invalid_text"]
 
 
+def test_operator_curated_source_set_can_replace_missing_unit_decision(tmp_path):
+    source = tmp_path / "lesson.txt"
+    source.write_text("A useful source fact.", encoding="utf-8")
+    status, flags = route_record(
+        {
+            "text": "A useful source fact.",
+            "source_path": str(source),
+            "source_file": source.name,
+            "source_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+            "extraction_method": "text_local",
+        },
+        operator_curated=True,
+    )
+
+    assert status == "accepted"
+    assert flags == []
+
+
+def test_operator_curated_source_set_does_not_bypass_deterministic_flags(tmp_path):
+    source = tmp_path / "lesson.txt"
+    source.write_text("A useful source fact.", encoding="utf-8")
+    status, flags = route_record(
+        {
+            "text": "A useful source fact.",
+            "source_path": str(tmp_path / "missing.txt"),
+            "source_file": source.name,
+            "source_sha256": "a" * 64,
+            "extraction_method": "text_local",
+        },
+        operator_curated=True,
+    )
+
+    assert status == "review"
+    assert "review_source_unavailable" in flags
+
+
 def test_export_never_accepts_a_missing_source_path():
     status, flags = route_record(
         {

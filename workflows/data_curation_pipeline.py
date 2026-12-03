@@ -212,6 +212,10 @@ class PipelineSpec:
     transmission_user: Optional[str] = None
     transmission_pass: Optional[str] = None
     auto_verify: bool = False
+    # Explicit operator approval for a source folder.  This can replace a
+    # per-unit review decision only after all deterministic export gates pass;
+    # it is never a semantic-quality claim.
+    operator_curated_sources: bool = False
     allow_cpu: bool = False
     search_score_enabled: bool = True
     search_score_mode: str = "rank"
@@ -2752,9 +2756,12 @@ class DataCurationPipeline:
             # name.  Pass an absolute prefix because child scripts run with
             # the per-run workspace as cwd, then materialize that contract.
             output_prefix = output_path.with_suffix("")
+            export_args = ["--output-prefix", str(output_prefix)]
+            if self.spec.operator_curated_sources:
+                export_args.append("--operator-curated")
             self._run_script(
                 external_script,
-                extra_args=["--output-prefix", str(output_prefix)],
+                extra_args=export_args,
                 step_name="export_ready",
             )
             accepted_path = output_prefix.with_name(f"{output_prefix.name}.accepted.jsonl")
@@ -2772,6 +2779,11 @@ class DataCurationPipeline:
             self.stats["export_ready"] = {
                 "records": accepted_records,
                 "accepted_path": str(accepted_path),
+                "approval_mode": (
+                    "operator_curated_source_set"
+                    if self.spec.operator_curated_sources
+                    else "explicit_review"
+                ),
             }
             if accepted_records == 0:
                 review_path = output_prefix.with_name(f"{output_prefix.name}.review.jsonl")

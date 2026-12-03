@@ -9,7 +9,8 @@ Filterlogik:
 A) decision = 'keep'
 B) decision = 'revise' AND quality >= 0.6 AND engineering_value >= 0.5
    AND NOT intro/outro/meta
-C) curated units without an explicit review remain review-only
+C) curated units without an explicit review remain review-only unless the
+   caller explicitly proves that the source folder was operator-curated
 
 Maximale Segmentlänge: 2048 Zeichen; lange Einheiten werden ohne Textverlust
 an lesbaren Grenzen segmentiert.
@@ -177,7 +178,12 @@ def _stable_source_id(source_file: object, source_path: object, source_sha256: o
     return f"src_{hashlib.sha256(payload.encode('utf-8')).hexdigest()[:24]}"
 
 
-def route_record(record: dict, *, max_chars: int = MAX_CHARS) -> tuple[str, list[str]]:
+def route_record(
+    record: dict,
+    *,
+    max_chars: int = MAX_CHARS,
+    operator_curated: bool = False,
+) -> tuple[str, list[str]]:
     """Classify an export record without deleting or rewriting its source."""
     flags: list[str] = []
     text = record.get("text")
@@ -189,7 +195,10 @@ def route_record(record: dict, *, max_chars: int = MAX_CHARS) -> tuple[str, list
     if decision in {"drop", "reject", "rejected"}:
         return "rejected", ["rejected_review_decision"]
     if not decision:
-        flags.append("review_missing_decision")
+        if operator_curated:
+            decision = "keep"
+        else:
+            flags.append("review_missing_decision")
     elif decision not in {"keep", "revise"}:
         flags.append("review_unknown_decision")
     for field, threshold, flag in (
@@ -371,6 +380,15 @@ def main():
     parser.add_argument("--output-prefix", type=Path, default=Path("training_ready_units"))
     parser.add_argument("--max-chars", type=int, default=MAX_CHARS)
     parser.add_argument(
+        "--operator-curated",
+        action="store_true",
+        help=(
+            "Use the operator's prior source-folder selection as the review "
+            "basis for units without a DB decision; deterministic export gates "
+            "remain fail-closed and this is not semantic human review."
+        ),
+    )
+    parser.add_argument(
         "--source-root",
         type=Path,
         help=(
@@ -436,6 +454,10 @@ def main():
         "input_db": str(args.db),
         "input_db_sha256": hashlib.sha256(args.db.read_bytes()).hexdigest() if args.db.exists() else "",
         "max_chars": args.max_chars,
+        "approval_mode": (
+            "operator_curated_source_set" if args.operator_curated else "explicit_review"
+        ),
+        "semantic_review_performed": not args.operator_curated,
         "selected": len(rows),
         "selected_units": len(rows),
         "counts": {"accepted": 0, "review": 0, "rejected": 0},
@@ -602,8 +624,16 @@ def main():
                 }
                 if len(chunks) > 1:
                     record.update({"segment_of": str(unit_id), "segment_index": index, "segment_count": len(chunks), "repair_status": "segmented_without_loss"})
+                if args.operator_curated and not record.get("decision"):
+                    record["decision"] = "keep"
+                    record["approval_basis"] = "operator_curated_source_set"
+                    record["semantic_review_status"] = "not_performed"
                 record = repair_export_record(record)
-                bucket, flags = route_record(record, max_chars=args.max_chars)
+                bucket, flags = route_record(
+                    record,
+                    max_chars=args.max_chars,
+                    operator_curated=args.operator_curated,
+                )
                 record["quality_status"] = bucket
                 record["quality_flags"] = flags
                 buckets[bucket].append(record)

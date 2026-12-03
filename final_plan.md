@@ -25,7 +25,9 @@
 - The supported 1.0 workflow assumes an operator-curated source folder. The
   deterministic gates, provenance checks, and fail-closed training path are
   the required release scope; `auto allow` records the operator's prior
-  selection and is not an arbitrary-raw-data relevance classifier.
+  selection and `--pipeline-operator-curated` explicitly makes that selection
+  the approval basis for full export. Neither flag is an arbitrary-raw-data
+  relevance classifier or semantic proof.
 - The independent two-reviewer/200-unit gold-standard evidence remains an
   optional semantic certification. It is still incomplete and must not be
   claimed as proof of universal semantic perfection.
