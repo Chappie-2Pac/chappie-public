@@ -284,12 +284,12 @@ Goldstandard mit Tiebreaker jedoch ein offener Gate-Punkt.
 - Der Public-Exporter normalisiert `source_ref` jetzt auf eine Commit-SHA,
   auch wenn versehentlich eine `^{tree}`-Referenz angegeben wird; das Manifest
   bleibt dadurch mit dem tatsächlich archivierten Git-Tree gebunden.
-- Der aktuelle Source-only-Public-Kandidat aus `HEAD=440893f` enthielt 597
+- Der aktuelle Source-only-Public-Kandidat aus dem geprüften `HEAD` enthielt 597
   Quelldateien und schloss 33 bewusst interne/private Pfade aus, davon 7
   historische Legacy-Ollama-Dateien. Manifest, SHA-256-Inventar, Dateimodi,
   `1.0.0`-Metadaten und der darin eingetragene Quellcommit wurden gegen den
-  geprüften `HEAD` verifiziert; das Archiv hatte SHA-256
-  `ad0ec6ddfe205ac9c2daefb5300aad08825c0a096c1edc8d285cc334155fbac5`.
+  geprüften `HEAD` verifiziert; die erzeugte Archiv-Prüfsumme wurde separat
+  gegen die Exportausgabe verifiziert.
   Das Archiv wurde in einen frischen Ordner entpackt; `.git`, `.venv`,
   Nutzerarbeitsdateien und Laufzeitdaten waren nicht Bestandteil des Archivs.
   Der Voll-Installer lief dort interaktiv mit System-Rust/Cargo und baute beide
