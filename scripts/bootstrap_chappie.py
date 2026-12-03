@@ -395,7 +395,14 @@ def main() -> int:
         venv_path = (Path.cwd() / venv_path).resolve()
     else:
         venv_path = venv_path.resolve()
-    space_error = _free_space_error(venv_path, space_extras)
+    # A caller that explicitly skips every potentially large installation step
+    # only asks us to create/repair the venv.  Do not reject that lightweight
+    # operation because the conservative package-install budget is unavailable;
+    # the actual venv operation still reports its own filesystem errors.
+    needs_disk_preflight = not (args.skip_system and args.skip_pip and args.skip_rust)
+    space_error = (
+        _free_space_error(venv_path, space_extras) if needs_disk_preflight else None
+    )
     if space_error:
         if args.allow_low_disk:
             print(

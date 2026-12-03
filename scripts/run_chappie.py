@@ -117,6 +117,24 @@ DIAGNOSTICS_STATE_PATH = Path("storage") / "diagnostics_state.json"
 DIAGNOSTICS_LOG_DIR = Path("storage") / "diagnostics"
 LLM_DOCTOR_STATE_PATH = Path("storage") / "llm_doctor_state.json"
 LLM_DOCTOR_LOG_DIR = Path("storage") / "llm_doctor"
+GPU_OPTIONAL_MODES = {
+    "cli",
+    "log-report",
+    "overview",
+    "memory-stats",
+    "memory-query",
+    "artifacts",
+    "model-registry",
+    "llm-download",
+    "llm-interface",
+    "llm-front",
+    "workflow",
+    "rkc",
+    "rkc-artifacts",
+    "training-eval",
+    "dataset-explorer",
+    "access-guard-ca",
+}
 
 
 def _normalize_append_option(argv: Sequence[str], option: str) -> List[str]:
@@ -7486,25 +7504,9 @@ def main() -> int:
     )
     capsule_store.save(CoreCapsule.from_config(config))
     if not args.allow_cpu:
-        gpu_optional_modes = {
-            "log-report",
-            "overview",
-            "memory-stats",
-            "memory-query",
-            "artifacts",
-            "model-registry",
-            "llm-download",
-            "llm-interface",
-            "llm-front",
-            "rkc",
-            "rkc-artifacts",
-            "training-eval",
-            "dataset-explorer",
-            "access-guard-ca",
-        }
         use_torch = config.llm.provider == "transformers"
         llama_binary = config.llm.llama_cpp_binary if config.llm.provider == "llama_cpp" else None
-        if args.mode not in gpu_optional_modes and not _gpu_available(
+        if args.mode not in GPU_OPTIONAL_MODES and not _gpu_available(
             use_torch=use_torch,
             llama_binary=llama_binary,
         ):

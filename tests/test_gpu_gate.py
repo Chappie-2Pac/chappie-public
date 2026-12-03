@@ -10,6 +10,10 @@ def _torch(cuda_available: bool):
     return SimpleNamespace(cuda=SimpleNamespace(is_available=lambda: cuda_available))
 
 
+def test_cli_control_plane_is_available_without_gpu():
+    assert "cli" in run_chappie.GPU_OPTIONAL_MODES
+
+
 def test_run_gpu_gate_does_not_use_driver_visibility_for_torch(monkeypatch):
     monkeypatch.setitem(sys.modules, "torch", _torch(False))
     monkeypatch.setattr(run_chappie, "shutil", SimpleNamespace(which=lambda _name: "/usr/bin/nvidia-smi"))
