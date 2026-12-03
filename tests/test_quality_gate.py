@@ -455,6 +455,46 @@ def test_quality_gate_checks_deterministic_extractive_fidelity(tmp_path):
     assert summary["teaching_unit_extractive_review"] == 2
 
 
+def test_quality_gate_routes_long_single_bullet_extract_to_review(tmp_path):
+    source = tmp_path / "input.jsonl"
+    output = tmp_path / "output.jsonl"
+    report = tmp_path / "report.json"
+    excerpt = (
+        "First source paragraph contains a concrete fact and mechanism.\n\n"
+        "Second source paragraph contains another concrete fact and a consequence.\n\n"
+        "Third source paragraph contains a final fact and a limitation."
+    )
+    row = {
+        "id": "single-bullet",
+        "instruction": "Extract facts.",
+        "input": excerpt + " " + ("Additional source detail. " * 80),
+        "output": "- " + excerpt + " " + ("Additional source detail. " * 80),
+        "source_excerpt_sha256": "d" * 64,
+        "source_locator": {"kind": "section_char_range"},
+        "input_boundary_safe": True,
+    }
+    source.write_text(json.dumps(row) + "\n", encoding="utf-8")
+
+    subprocess.run(
+        [
+            sys.executable,
+            "scripts/quality_gate.py",
+            "--input", str(source),
+            "--output", str(output),
+            "--report", str(report),
+            "--min-chars", "1",
+        ],
+        check=True,
+    )
+
+    result = json.loads(output.read_text(encoding="utf-8"))
+    evidence = result["teaching_unit_extractive_evidence"]
+    assert result["quality_status"] == "review"
+    assert "review_bullet_structure" in result["quality_flags"]
+    assert evidence["output_bullet_count"] == 1
+    assert evidence["source_paragraph_count"] >= 3
+
+
 def test_quality_gate_routes_course_marketing_units_to_review(tmp_path):
     source = tmp_path / "input.jsonl"
     output = tmp_path / "output.jsonl"

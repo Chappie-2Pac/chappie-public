@@ -60,6 +60,7 @@ STOPWORDS = frozenset(
 
 DEFAULT_MIN_OUTPUT_SUPPORT = 0.5
 DEFAULT_MIN_SOURCE_COVERAGE = 0.75
+MIN_SINGLE_BULLET_REVIEW_CHARS = 800
 
 # These are deliberately high-signal course boilerplate phrases.  A generic
 # mention of a course or a certification is not enough on its own; routing is
@@ -312,6 +313,8 @@ def extractive_source_coverage(
         "source_token_count": 0,
         "output_token_count": 0,
         "unmatched_output_lines": [],
+        "output_bullet_count": 0,
+        "source_paragraph_count": 0,
     }
     if not applicable:
         result["reason"] = "missing_builder_provenance_markers"
@@ -319,6 +322,9 @@ def extractive_source_coverage(
 
     source = source_text_for_record(record)
     output = output_text_for_record(record)
+    result["source_paragraph_count"] = len(
+        [part for part in re.split(r"\n\s*\n", source) if part.strip()]
+    )
     source_tokens = content_tokens(source)
     output_tokens = content_tokens(output)
     result["source_token_count"] = len(source_tokens)
@@ -332,10 +338,14 @@ def extractive_source_coverage(
     )
     normalized_source = " ".join(source.casefold().split())
     output_lines = []
+    bullet_count = 0
     for raw_line in output.splitlines():
+        if re.match(r"^\s*(?:[-*+•]|\d+[.)])\s+", raw_line):
+            bullet_count += 1
         line = re.sub(r"^\s*(?:[-*+•]|\d+[.)])\s+", "", raw_line).strip()
         if line:
             output_lines.append(line)
+    result["output_bullet_count"] = bullet_count
     unmatched = [
         line
         for line in output_lines
@@ -352,6 +362,12 @@ def extractive_source_coverage(
         flags.append("review_extractive_fidelity")
     if float(result["source_coverage_ratio"]) < min_source_coverage:
         flags.append("review_source_incomplete")
+    if (
+        len(output) >= MIN_SINGLE_BULLET_REVIEW_CHARS
+        and bullet_count <= 1
+        and int(result["source_paragraph_count"]) >= 3
+    ):
+        flags.append("review_bullet_structure")
     return flags, result
 
 
