@@ -225,8 +225,9 @@ Goldstandard mit Tiebreaker jedoch ein offener Gate-Punkt.
   beliebiger Rohdaten; fuer den kuratierten 1.0-Betriebsmodus sind seine
   Kennzahlen, Warnungen und Packet-Hashes als Betreiber-Reviewmaterial in
   `quality_fixtures/broad_v11_gold_200_manifest.example.json` festgehalten.
-  Eine ausdrueckliche semantische Perfektionsbehauptung bleibt an die optionale
-  200-Unit-Human-Review gebunden.
+  Eine ausdrueckliche semantische Perfektionsbehauptung bleibt an das noch
+  offene 200-Unit-Human-Review-Gate gebunden; fuer die vollstaendige 1.0 ist
+  dieses Gate erforderlich.
 - Der historische Belastungstest mit etwa 500 GB Rohdaten und rund zwei Tagen
   Laufzeit zeigt, dass Chappie fuer grosse, vom Betreiber vorbereitete
   Quellenbestände ausgelegt ist. Er ist kein Versprechen, dass beliebige rohe
@@ -331,7 +332,8 @@ Fuer den kuratierten 1.0-Betriebsmodus bleiben technische Fehler,
 Provenienzfehler, unaufgelöste Pflicht-Reviews und nicht nachvollziehbare
 Teaching Units offen. `review`, `warn` oder `optional missing` duerfen nur dann
 als externe Grenze gelten, wenn sie im Standardpfad, im Runbook und in den
-Diagnostics eindeutig beschrieben sind. Die optionale 200-Unit-/Zwei-Reviewer-
-Pruefung blockiert diesen scoped 1.0-Betriebsmodus nicht; sie blockiert aber
-jede Behauptung, Chappies semantische Qualitaet sei fuer beliebige Rohdaten
-oder bereits allgemein perfekt abgenommen.
+Diagnostics eindeutig beschrieben sind. Die 200-Unit-/Zwei-Reviewer-Pruefung
+bleibt fuer den scoped 1.0-Betriebsmodus eine explizit dokumentierte externe
+Grenze; sie blockiert jedoch die vollstaendige 1.0-Abnahme und jede Behauptung,
+Chappies semantische Qualitaet sei fuer beliebige Rohdaten oder bereits
+allgemein perfekt abgenommen.

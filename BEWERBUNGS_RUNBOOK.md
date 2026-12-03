@@ -8,8 +8,10 @@ Training wird zusätzlich die ausdrückliche Option
 Einzelentscheidung durch die Betreiberfreigabe des Quellenordners und nicht
 die deterministischen Sicherheitsgates. Das ist keine Garantie, dass beliebige
 rohe Massendaten automatisch relevant oder semantisch perfekt sind. Die
-200-Unit-/Zwei-Reviewer-Prüfung bleibt als optionale
-semantische Zertifizierung sichtbar.
+200-Unit-/Zwei-Reviewer-Prüfung bleibt für die vollständige 1.0-Abnahme als
+offenes Pflicht-Gate sichtbar. Der operator-kuratierte Betriebsmodus darf sie
+als ausdrücklich externe Grenze behandeln, aber nicht als vollständige
+semantische Zertifizierung ausgeben.
 
 ## 1. In fünf Minuten startklar
 
@@ -150,7 +152,7 @@ Der Public-Exporter liest ausschließlich den Git-Tree und erzeugt ein
 SHA-256-Manifest. GitHub-Push, Tag und Release sind davon getrennte Schritte
 und benötigen eine ausdrückliche Freigabe.
 
-Für die optionale semantische Zertifizierung werden zwei unabhängige
+Für die vollständige 1.0-Abnahme werden zwei unabhängige
 Review-Dateien mit identischen Unit-IDs benötigt. Jede Datei muss das Schema
 `teaching-unit-review-v1`, eine eigene Reviewer-ID sowie die Hash-Bindung an
 das exakt bewertete Packet und bei der echten Gold-Abnahme an die vollständige
@@ -203,9 +205,9 @@ Der Packet-Befehl erzeugt nur eine nachvollziehbare Stichprobe: alle 200
 Entscheidungen bleiben zunächst `pending`. Die 20 Controls sind akzeptierte
 Vergleichsfälle, keine unabhängigen semantischen Goldlabels. Erst zwei echte,
 unabhängige Review-Mappings und gegebenenfalls ein separat gebundener Tiebreaker
-können dieses optionale Zertifizierungs-Gate lösen. Für die kuratierte 1.0 ist
-dieser Nachweis nicht erforderlich; für eine Behauptung semantischer Perfektion
-bleibt er erforderlich.
+können dieses Human-Gate lösen. Für den scoped operator-kuratierten Modus darf
+der Nachweis als externe Grenze offenbleiben; für die vollständige 1.0 und jede
+Behauptung semantischer Perfektion bleibt er erforderlich.
 
 Die Vorprüfung liefert dafür nur eine nicht-promotende Triage: lexikalische
 Quellenstützung, Quellen-/Ausgabedeckung, Kürzungen, Provenienzform,
@@ -237,8 +239,8 @@ automated_llm markiert und bleiben promotion: blocked; auch perfekte
 > Full-Training-Export gibt es zusätzlich die ausdrückliche Option
 > `--pipeline-operator-curated`. Chappie
 > behauptet nicht, beliebige Rohdaten automatisch semantisch perfekt zu
-> klassifizieren. Eine unabhängige 200-Unit-/Zwei-Reviewer-Zertifizierung ist
-> als optionaler Nachweis noch offen.
+> klassifizieren. Die unabhängige 200-Unit-/Zwei-Reviewer-Zertifizierung ist
+> für die vollständige 1.0-Abnahme noch offen.
 
 Damit wird die Stärke des Projekts gezeigt, ohne die offenen Grenzen als gelöst
 auszugeben oder eine universelle Rohdatenqualität zu versprechen.

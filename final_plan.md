@@ -28,9 +28,11 @@
   selection and `--pipeline-operator-curated` explicitly makes that selection
   the approval basis for full export. Neither flag is an arbitrary-raw-data
   relevance classifier or semantic proof.
-- The independent two-reviewer/200-unit gold-standard evidence remains an
-  optional semantic certification. It is still incomplete and must not be
-  claimed as proof of universal semantic perfection.
+- The independent two-reviewer/200-unit gold-standard evidence is the required
+  semantic gate for the complete 1.0 release. It is still incomplete and must
+  not be claimed as proof of universal semantic perfection. The operator-
+  curated workflow may remain available as a scoped mode with this gate
+  explicitly external.
 - GPU tests can fail if another pipeline is already using the GPU; this is a
   runtime-resource boundary, not a reason to silently fall back to CPU.
 - Jetson installation is supported from a checked-out repository or a

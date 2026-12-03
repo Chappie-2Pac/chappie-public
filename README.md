@@ -12,9 +12,10 @@ pipeline. For a full training run, add the explicit
 without pretending that semantic human review occurred. Chappie does not
 claim automatic relevance classification or semantic perfection for arbitrary
 raw corpora. This is an unpublished local
-1.0.0 release candidate; the optional 200-unit/two-reviewer semantic
-certification remains a separate evidence track. No GitHub tag or release has
-been published.
+1.0.0 release candidate. The operator-curated workflow is a deliberately
+scoped operating mode; the complete 1.0 release remains gated by the
+200-unit/two-reviewer semantic review with an independent tiebreaker. No
+GitHub tag or release has been published.
 
 ## What Chappie does
 
@@ -429,7 +430,7 @@ Teaching-unit audit:
 - `python scripts/preflight_teaching_review_packet.py --input <packet.json> --records <quality_filtered.jsonl> --report <preflight.json>` creates non-promoting triage metrics against the complete, hash-bound source/unit evidence; without `--records` it reports packet-excerpt risks. It measures source support, source/output coverage, truncation, provenance, quality flags, and duplicate risks and can never unlock a review gate.
 - For a gold-sample packet, add `--limit 200 --include-accepted --stratified --control-count 20`; this reserves 20 explicit accepted controls and round-robins the remaining review strata, while all decisions remain pending until humans review them.
 - `python scripts/review_teaching_packet.py --input <packet.json> --records <quality_filtered.jsonl> --output <review_a.json> --reviewer reviewer-a` provides an interrupt-safe interactive reviewer; with `--records` it displays the complete, hash-bound source and unit evidence instead of a possibly truncated packet excerpt. It saves after each completed Unit and requires an explicit decision plus all five dimensions.
-- Run the same command with a different independent reviewer identity and output file. Then `python scripts/evaluate_review_agreement.py --packet <gold_packet.json> --records <quality_filtered.jsonl> --review-a <review_a.json> --review-b <review_b.json> --report <agreement.json> --mode human-gate` verifies exact packet/evidence identity, all packet IDs and evidence prefixes, controls, observed agreement, and Cohen's kappa; completed review items without full evidence remain blocked. This is the optional 200-item/20-control/0.8-kappa semantic certification; it is required only when Chappie is presented as independently semantically certified, not for the operator-curated 1.0 workflow.
+- Run the same command with a different independent reviewer identity and output file. Then `python scripts/evaluate_review_agreement.py --packet <gold_packet.json> --records <quality_filtered.jsonl> --review-a <review_a.json> --review-b <review_b.json> --report <agreement.json> --mode human-gate` verifies exact packet/evidence identity, all packet IDs and evidence prefixes, controls, observed agreement, and Cohen's kappa; completed review items without full evidence remain blocked. This is the required 200-item/20-control/0.8-kappa semantic gate for the complete 1.0 release. The operator-curated workflow may use this as an explicitly external boundary, but it cannot be presented as complete semantic certification without the gate.
 - `python scripts/promote_reviewed_units.py --records <quality_filtered.jsonl> --packet <gold_packet.json> --review-a <review_a.json> --review-b <review_b.json> --control-gold <control_gold.json> --output <training_reviewed.jsonl> --report <promotion.json> [--adjudication <adjudication.json>]` is the fail-closed bridge from a passing two-reviewer gate to a training file. `control_gold.json` is a separately authored, packet-/records-bound label file for every control. The release floor is fixed at 200 items, 20 controls, and kappa 0.80; it cannot be lowered through CLI/API overrides. On any failure it leaves an existing output untouched and never writes an unreviewed dataset.
 - The deterministic builder defaults to 4,000-character source windows and a
   6,000-character extractive output budget. This keeps ordinary long sources
@@ -438,7 +439,7 @@ Teaching-unit audit:
 
 Automated Teaching-Unit triage:
 - scripts/llm_review_teaching_packet.py can run a checkpointed local-model review against the full JSONL records. It writes reviewer_kind=automated_llm, human_review_required=true, and promotion=blocked; `--max-input-tokens` rejects oversized prompts before generation instead of risking an avoidable GPU-OOM.
-- evaluate_review_agreement.py supports a diagnostics mode and a human-gate mode. Automated agreement is useful evidence but cannot unlock the optional semantic certification; human-gate requires `--records`, matching packet/JSONL SHA-256 values, `evidence_mode=full_jsonl_record`, and `reviewer_kind=human_independent` for the submitted reviewer files.
+- evaluate_review_agreement.py supports a diagnostics mode and a human-gate mode. Automated agreement is useful evidence but cannot unlock the semantic gate; human-gate requires `--records`, matching packet/JSONL SHA-256 values, `evidence_mode=full_jsonl_record`, and `reviewer_kind=human_independent` for the submitted reviewer files.
 
 Download cap:
 - `--pipeline-download-max-bytes 0` disables the per-file cap (unlimited).
@@ -600,7 +601,7 @@ Safe first run (no network):
 - Workflow engine for repeatable YAML tasks
 - Clear storage structure for artifacts, logs, and pipelines
 - Jetson deploy helper with SSH or USB/local transport
-- Curated 1.0 workflow with optional independent semantic certification
+- Operator-curated workflow with an explicit external semantic boundary; the complete 1.0 release requires independent semantic certification
 
 ## Glossary (quick)
 
