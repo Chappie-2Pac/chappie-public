@@ -11,6 +11,7 @@ from scripts.llm_review_teaching_packet import (
     ReviewFormatError,
     ReviewDataError,
     _complete,
+    _prompt,
     parse_model_review,
     review_packet,
 )
@@ -83,6 +84,7 @@ def _records(path: Path) -> None:
         {
             "unit_id": "u1",
             "source_sha256": "a" * 64,
+            "instruction": "Extract key facts as exact-terminology bullet points.",
             "input": "The complete first source contains a concrete fact.",
             "output": "- The complete first source contains a concrete fact.",
             "output_truncated": False,
@@ -90,6 +92,7 @@ def _records(path: Path) -> None:
         {
             "unit_id": "u2",
             "source_sha256": "b" * 64,
+            "instruction": "Extract key facts as exact-terminology bullet points.",
             "input": "The complete second source contains a different fact.",
             "output": "- The complete second source contains a different fact.",
             "output_truncated": False,
@@ -126,6 +129,23 @@ def test_model_parser_is_strict_and_fail_closed() -> None:
     }}) is False
 
 
+def test_automated_prompt_binds_task_instruction_and_extractive_policy() -> None:
+    prompt = _prompt(
+        {"id": "u1", "source_file": "one.txt"},
+        "The source contains a concrete fact.",
+        "- The source contains a concrete fact.",
+        "faithful",
+        task_instruction=(
+            "Extract key facts from the source excerpt as bullet points. "
+            "Use exact terminology from the text."
+        ),
+    )
+
+    assert "task_instruction" in prompt
+    assert "Extract key facts from the source excerpt" in prompt
+    assert "direct source wording with concrete facts is specific enough" in prompt
+
+
 def test_automated_review_hydrates_full_records_and_resumes_checkpoint(tmp_path: Path) -> None:
     packet = tmp_path / "packet.json"
     records = tmp_path / "records.jsonl"
@@ -153,6 +173,7 @@ def test_automated_review_hydrates_full_records_and_resumes_checkpoint(tmp_path:
     assert checkpoint["packet_sha256"] == hashlib.sha256(packet.read_bytes()).hexdigest()
     assert checkpoint["records_sha256"] == hashlib.sha256(records.read_bytes()).hexdigest()
     assert first.calls and "complete first source" in first.calls[0]
+    assert "Extract key facts as exact-terminology bullet points" in first.calls[0]
     assert checkpoint["reviews"]["u1"]["evidence_truncated"] == {
         "source": False,
         "unit": False,
