@@ -341,7 +341,12 @@ Schema:
 `assistants/assistant_builder/assistant_spec.schema.json`
 
 ### LLM Datenpipeline (optional)
-Standard ist Lite-Mode (ohne `custom-llm-lab`). Fuer den vollen Ablauf:
+Standard ist Lite-Mode (ohne `custom-llm-lab`). Stelle fuer produktive Laeufe
+den Quellenordner zuerst selbst zusammen und sortiere ungeeignete oder
+unklare Dateien aus. Danach kann `--pipeline-auto-verify` beziehungsweise
+`auto allow` die eigene Betreiberentscheidung bestaetigen; diese Option ist
+keine automatische Relevanz- oder Semantikfreigabe fuer beliebige Rohdaten.
+Fuer den vollen Ablauf:
 ```
 python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-full
 ```

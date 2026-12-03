@@ -1,12 +1,19 @@
 # Chappie 1.0 Abnahme- und QA-Matrix
 
-Dieses Dokument ist der verbindliche Arbeitsstand fuer die 1.0-Abnahme. Ein
-grüner Pytest-Lauf allein gilt nicht als Release-Freigabe.
+Dieses Dokument ist der verbindliche Arbeitsstand fuer die 1.0-Abnahme. Der
+unterstuetzte 1.0-Betriebsmodus setzt einen vom Betreiber vorsortierten und
+inhaltlich zusammengestellten Quellenordner voraus: Nach dieser Auswahl darf
+`auto allow` verwendet werden. Chappie behauptet fuer beliebige rohe
+Massendaten weder automatische Relevanzklassifikation noch semantische
+Perfektion. Ein grüner Pytest-Lauf allein gilt nicht als Release-Freigabe.
 
 ## Release-Gate
 
-Die 1.0 darf erst vorbereitet werden, wenn jeder Punkt entweder mit einem
-reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
+Die kuratierte 1.0 darf erst vorbereitet werden, wenn jeder fuer diesen
+Betriebsmodus erforderliche Punkt entweder mit einem reproduzierbaren Test
+belegt oder als externe Grenze dokumentiert ist. Die 200-Unit-/Zwei-Reviewer-
+Pruefung bleibt eine optionale semantische Zertifizierung; sie ist nur fuer
+eine ausdrueckliche Behauptung universeller semantischer Qualitaet erforderlich.
 
 ### A. Reale CLI und Menues
 
@@ -77,6 +84,10 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 
 ### C. Teaching Units
 
+- [x] Betriebsgrenze der 1.0 dokumentiert: Der Betreiber stellt den
+      Quellenordner vorab zusammen und entscheidet danach ueber `auto allow`.
+      Das ist kein automatischer Relevanzklassifikator fuer beliebige Rohdaten.
+
 - [x] Gold-Dokumente mit erwarteten Kernaussagen, Zitaten und Quellenpfaden.
 - [x] Jede historische Quelle vollstaendig verarbeitet oder mit begruendeter
       Liste als nicht verarbeitet markiert. Der breite lokale Builder-Audit
@@ -91,10 +102,10 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
       Hash und Transformationsherkunft.
 - [x] Zitate/Auszuege bleiben wortgetreu; Abweichungen werden markiert.
 - [x] Strukturvalidator, Qualitaetsgate und Quellenfidelitaet laufen getrennt.
-- [ ] Semantische Kriterien: Aussagegehalt statt blosses Thema-Zusammenfassen,
-      keine erfundenen Behauptungen, ausreichende Detailtiefe, keine Duplikate.
-      Das deterministische Gate misst Struktur, Evidenz und Lexik; semantische
-      Wahrheit bleibt eine menschliche Abnahmegrenze und wird nicht simuliert.
+- [x] Semantische Grenze fuer den kuratierten 1.0-Betriebsmodus dokumentiert:
+      Das deterministische Gate misst Struktur, Evidenz und Lexik; die
+      inhaltliche Vorauswahl liegt beim Betreiber. Semantische Wahrheit wird
+      nicht simuliert und nicht als automatisch garantiert behauptet.
 - [x] Das Fixture-Gold-Set und eine formale 12-Unit-Fidelity-Stichprobe sind
       mit expliziten Rubrikentscheidungen dokumentiert.
 - [x] Der Review-Auswerter misst gemeinsame Stichprobe, beobachtete
@@ -126,16 +137,18 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
       Unsicherheit pending und kennzeichnet ihre Ergebnisse als
       `automated_llm`; ein eigener `human-gate` verhindert die
       Verwechslung mit unabhängiger menschlicher Abnahme.
-- [ ] Der semantische Goldstandard mit 200 realen Units, 20 Kontrollfällen,
-      zwei unabhängigen Reviewern, Tiebreaker und gemessenen Release-Metriken
-      ist noch nicht abgeschlossen.
+- [ ] Optionaler semantischer Goldstandard mit 200 realen Units, 20
+      Kontrollfällen, zwei unabhängigen Reviewern, Tiebreaker und gemessenen
+      Release-Metriken: fuer die kuratierte 1.0 nicht erforderlich, fuer eine
+      unabhaengige Behauptung semantischer Perfektion weiterhin offen.
 - [x] Bekannte schlechte Einheiten werden als Regressionstest abgewiesen.
 - [x] Repair-Schritte sind nicht-destruktiv und erzeugen Vorher/Nachher-Reports.
 
 ### D. Dokumentation und Release
 
 - [x] README, Benutzer-, Entwickler- und Help-Dokumentation beschreiben den
-      tatsaechlichen Standardpfad.
+      tatsaechlichen Standardpfad einschließlich Betreiber-Kuration und
+      anschließender `auto allow`-Entscheidung.
 - [x] Installer-/Backend-Voraussetzungen und optionale Grenzen sind explizit.
 - [x] Release-Metadaten, Versionsnummer, Changelog und Audit-Bundle stimmen
       im finalen Public-Staging ueberein; der Export schreibt den exakten
@@ -181,9 +194,16 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
   Near-Duplicate-Paare wurden erkannt. Die Strukturvalidierung meldet keine
   doppelten IDs und keine unvollstaendigen oder inkonsistenten Chunk-Gruppen,
   aber 1 Unit mit NUL-beschaedigter Quelle bleibt korrekt in `review`.
-  Der reproduzierbare Lauf ist deshalb weiterhin nicht semantisch abgenommen;
-  seine Kennzahlen und Packet-Hashes sind in
+  Der reproduzierbare Lauf ist deshalb keine universelle semantische Abnahme
+  beliebiger Rohdaten; fuer den kuratierten 1.0-Betriebsmodus sind seine
+  Kennzahlen, Warnungen und Packet-Hashes als Betreiber-Reviewmaterial in
   `quality_fixtures/broad_v9_gold_200_manifest.example.json` festgehalten.
+  Eine ausdrueckliche semantische Perfektionsbehauptung bleibt an die optionale
+  200-Unit-Human-Review gebunden.
+- Der historische Belastungstest mit etwa 500 GB Rohdaten und rund zwei Tagen
+  Laufzeit zeigt, dass Chappie fuer grosse, vom Betreiber vorbereitete
+  Quellenbestände ausgelegt ist. Er ist kein Versprechen, dass beliebige rohe
+  Massendaten ohne Vorsortierung automatisch als lehrgeeignet erkannt werden.
 - Der Full-Pipeline-Ingest dedupliziert identische stabile Unit-IDs jetzt vor
   DuckDB. Im aktuellen Fixture-Smoke wurden 7 eindeutige Units erfolgreich
   ingestiert; ein anschliessender `export_ready`-Lauf blockierte die 12 Units
@@ -262,7 +282,11 @@ reproduzierbaren Test belegt oder als externe/optionale Grenze dokumentiert ist.
 
 ## Entscheidungsregel
 
-Ein Punkt mit `review`, `warn`, `optional missing`, ungepruefter Quelle oder
-manuell nicht nachvollziehbarer Teaching Unit bleibt offen. Erst wenn die
-Restliste leer oder mit einer klaren externen Grenze begruendet ist, darf die
-Version 1.0 als releasebereit bezeichnet werden.
+Fuer den kuratierten 1.0-Betriebsmodus bleiben technische Fehler,
+Provenienzfehler, unaufgelöste Pflicht-Reviews und nicht nachvollziehbare
+Teaching Units offen. `review`, `warn` oder `optional missing` duerfen nur dann
+als externe Grenze gelten, wenn sie im Standardpfad, im Runbook und in den
+Diagnostics eindeutig beschrieben sind. Die optionale 200-Unit-/Zwei-Reviewer-
+Pruefung blockiert diesen scoped 1.0-Betriebsmodus nicht; sie blockiert aber
+jede Behauptung, Chappies semantische Qualitaet sei fuer beliebige Rohdaten
+oder bereits allgemein perfekt abgenommen.

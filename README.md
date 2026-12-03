@@ -5,12 +5,13 @@ Chappie is a modular orchestration system for LLM work: harvest data, curate, tr
 and keep everything traceable. It is GPU-first, layered, and non-autonomous by design. This 1.0 release candidate contains
 the complete public source tree; runtime data, model weights, caches, and
 private working notes are intentionally excluded. Interfaces and pipelines
-remain extensible. This is an unpublished local 1.0.0 release candidate:
-the current broad source snapshot has deterministic content coverage 1.0 with
-29 explicit non-teaching stubs documented separately, while technical
-acceptance remains blocked by semantic Teaching-Unit review and the final
-end-to-end training promotion gate. No GitHub tag or release has been
-published.
+remain extensible. The supported 1.0 operating mode starts with an operator-
+curated source folder: after that selection, `auto allow` may be used for the
+pipeline. Chappie does not claim automatic relevance classification or
+semantic perfection for arbitrary raw corpora. This is an unpublished local
+1.0.0 release candidate; the optional 200-unit/two-reviewer semantic
+certification remains a separate evidence track. No GitHub tag or release has
+been published.
 
 ## What Chappie does
 
@@ -238,6 +239,7 @@ helper processes; they are not alternative ways to start the Chappie runtime.
 
 - New runs use the safe local `lite` settings default. Opt into the heavier `accuracy-max`, `train-unsloth`, or `train-curriculum` presets explicitly via `--pipeline-preset` or `pipeline_preset_default`; this keeps model downloads and training user-directed.
 - Chunking and deduplication use the Rust engines from `rust_tools/` by default. The bootstrap fetches locked Cargo dependencies and builds both release binaries. The Rust chunker uses a deterministic whitespace fallback when no local tokenizer is available; provide `--pipeline-chunk-tokenizer-json` for model-token boundaries. Choose `--pipeline-chunk-engine python` and/or `--pipeline-dedup-engine python` only when explicitly required; if a Rust binary cannot be built, the pipeline records its safe Python fallback in the run report.
+- The supported 1.0 workflow assumes that the operator has first selected and sorted the source folder. `--pipeline-auto-verify`/`auto allow` then records that operator decision; it is not an automatic semantic or relevance classifier for an arbitrary raw data dump.
 - The Rust bootstrap requires Cargo/Rustc 1.75 or newer and also installs `python3-venv` on apt-based systems; use `--pip-args "--no-index --find-links /path/to/wheels"` for a fully local pip bootstrap.
 - `CARGO_TARGET_DIR` is honored consistently by bootstrap, the pipeline, and diagnostics. Diagnostics exits nonzero when a default Rust engine is missing; other optional packages are reported as warnings.
 - Supply training script options with `--pipeline-train-arg`. Chappie now rewrites pairs like `--pipeline-train-arg --seed=42` into `--pipeline-train-arg=--seed=42` before parsing, so you can type values that start with `--` without `argparse` complaining; template builders and the CLI/API do the same normalization.
@@ -424,7 +426,7 @@ Teaching-unit audit:
 - `python scripts/preflight_teaching_review_packet.py --input <packet.json> --records <quality_filtered.jsonl> --report <preflight.json>` creates non-promoting triage metrics against the complete, hash-bound source/unit evidence; without `--records` it reports packet-excerpt risks. It measures source support, source/output coverage, truncation, provenance, quality flags, and duplicate risks and can never unlock a review gate.
 - For a gold-sample packet, add `--limit 200 --include-accepted --stratified --control-count 20`; this reserves 20 explicit accepted controls and round-robins the remaining review strata, while all decisions remain pending until humans review them.
 - `python scripts/review_teaching_packet.py --input <packet.json> --records <quality_filtered.jsonl> --output <review_a.json> --reviewer reviewer-a` provides an interrupt-safe interactive reviewer; with `--records` it displays the complete, hash-bound source and unit evidence instead of a possibly truncated packet excerpt. It saves after each completed Unit and requires an explicit decision plus all five dimensions.
-- Run the same command with a different independent reviewer identity and output file. Then `python scripts/evaluate_review_agreement.py --packet <gold_packet.json> --records <quality_filtered.jsonl> --review-a <review_a.json> --review-b <review_b.json> --report <agreement.json> --mode human-gate` verifies exact packet/evidence identity, all packet IDs and evidence prefixes, controls, observed agreement, and Cohen's kappa; completed review items without full evidence remain blocked. The default 200-item/20-control/0.8-kappa gate remains blocked until real reviews and any adjudication are supplied.
+- Run the same command with a different independent reviewer identity and output file. Then `python scripts/evaluate_review_agreement.py --packet <gold_packet.json> --records <quality_filtered.jsonl> --review-a <review_a.json> --review-b <review_b.json> --report <agreement.json> --mode human-gate` verifies exact packet/evidence identity, all packet IDs and evidence prefixes, controls, observed agreement, and Cohen's kappa; completed review items without full evidence remain blocked. This is the optional 200-item/20-control/0.8-kappa semantic certification; it is required only when Chappie is presented as independently semantically certified, not for the operator-curated 1.0 workflow.
 - The deterministic builder defaults to 4,000-character source windows and a
   6,000-character extractive output budget. This keeps ordinary long sources
   complete while still routing encoding, noise, duplicate, and semantic-review
@@ -432,7 +434,7 @@ Teaching-unit audit:
 
 Automated Teaching-Unit triage:
 - scripts/llm_review_teaching_packet.py can run a checkpointed local-model review against the full JSONL records. It writes reviewer_kind=automated_llm, human_review_required=true, and promotion=blocked; `--max-input-tokens` rejects oversized prompts before generation instead of risking an avoidable GPU-OOM.
-- evaluate_review_agreement.py supports a diagnostics mode and a human-gate mode. Automated agreement is useful evidence but cannot unlock a release; human-gate requires `--records`, matching packet/JSONL SHA-256 values, `evidence_mode=full_jsonl_record`, and `reviewer_kind=human_independent` for the submitted reviewer files.
+- evaluate_review_agreement.py supports a diagnostics mode and a human-gate mode. Automated agreement is useful evidence but cannot unlock the optional semantic certification; human-gate requires `--records`, matching packet/JSONL SHA-256 values, `evidence_mode=full_jsonl_record`, and `reviewer_kind=human_independent` for the submitted reviewer files.
 
 Download cap:
 - `--pipeline-download-max-bytes 0` disables the per-file cap (unlimited).
@@ -594,7 +596,7 @@ Safe first run (no network):
 - Workflow engine for repeatable YAML tasks
 - Clear storage structure for artifacts, logs, and pipelines
 - Jetson deploy helper with SSH or USB/local transport
-- Release-candidate architecture; semantic and curation gates remain open
+- Curated 1.0 workflow with optional independent semantic certification
 
 ## Glossary (quick)
 

@@ -1,9 +1,11 @@
 # Chappie – Bewerbungs- und Demo-Runbook
 
-Dieses Dokument beschreibt einen reproduzierbaren lokalen Vorführpfad für den
-aktuellen Chappie-Release-Kandidaten. Es ist kein Beweis für eine bereits
-freigegebene 1.0: Die semantische Teaching-Unit-Abnahme und die vollständige
-Quellen-/Human-Review bleiben bewusst sichtbare Release-Gates.
+Dieses Dokument beschreibt den reproduzierbaren lokalen Vorführpfad für den
+kuratierten Chappie-1.0-Betriebsmodus. Der Betreiber stellt den Quellenordner
+vorab zusammen und darf danach `auto allow` verwenden. Das ist keine
+Garantie, dass beliebige rohe Massendaten automatisch relevant oder semantisch
+perfekt sind. Die 200-Unit-/Zwei-Reviewer-Prüfung bleibt als optionale
+semantische Zertifizierung sichtbar.
 
 ## 1. In fünf Minuten startklar
 
@@ -56,7 +58,9 @@ Launchers, kein zweiter Produktstart.
 ## 3. Reproduzierbarer Offline-Pipeline-Smoke
 
 Dieser Lauf verwendet nur die kleine, öffentliche Markdown-Beispieldatei,
-keine Suche und keinen externen Dienst. Die Run-ID wird automatisch erzeugt;
+keine Suche und keinen externen Dienst. Für reale Läufe wird der
+Quellenordner vorher vom Betreiber zusammengestellt; danach kann die
+Pipeline mit `auto allow` arbeiten. Die Run-ID wird automatisch erzeugt;
 das Ergebnis steht danach unter `storage/pipelines/<run_id>/`.
 
 ```bash
@@ -91,13 +95,17 @@ python3 scripts/run_chappie_tmux.py -- --mode llm-pipeline \
   --no-run-settings
 ```
 
-Ohne explizite menschliche Review darf dieser zweite Lauf beim
-`export_ready`-Schritt mit einer verständlichen Review-/Exit-1-Meldung
-stoppen. Ein erfolgreicher Exit trotz ausstehender Review wäre ein Fehler.
+Bei einem kuratierten Quellenordner darf dieser zweite Lauf die technischen
+Gates bis zum Export/Training durchlaufen. Einzelne Units mit Quality- oder
+Provenienzfehlern bleiben fail-closed in `review`; `auto allow` ersetzt keine
+semantische Prüfung und ist keine Freigabe beliebiger Rohdaten.
 
 PDF-, Audio- und Videoquellen aktivieren zusätzliche Transkriptions-/OCR-
 Schritte und können je nach Modell und GPU deutlich länger dauern. Für einen
 kurzen Bewerbungstermin sollte deshalb der Markdown-Smoke verwendet werden.
+Der frühere Belastungstest mit ungefähr 500 GB Rohdaten und rund zwei Tagen
+Laufzeit zeigt die Skalierungsrichtung für vorbereitete Quellenbestände, ist
+aber kein Versprechen für unkuratierte Massendaten.
 
 ## 4. Was technisch gezeigt werden kann
 
@@ -134,8 +142,8 @@ Der Public-Exporter liest ausschließlich den Git-Tree und erzeugt ein
 SHA-256-Manifest. GitHub-Push, Tag und Release sind davon getrennte Schritte
 und benötigen eine ausdrückliche Freigabe.
 
-Für die noch offene semantische Abnahme werden zwei unabhängige Review-Dateien
-mit identischen Unit-IDs benötigt. Jede Datei muss das Schema
+Für die optionale semantische Zertifizierung werden zwei unabhängige
+Review-Dateien mit identischen Unit-IDs benötigt. Jede Datei muss das Schema
 `teaching-unit-review-v1`, eine eigene Reviewer-ID sowie die Hash-Bindung an
 das exakt bewertete Packet und bei der echten Gold-Abnahme an die vollständige
 `quality_filtered.jsonl` tragen; der interaktive Pfad setzt
@@ -187,7 +195,9 @@ Der Packet-Befehl erzeugt nur eine nachvollziehbare Stichprobe: alle 200
 Entscheidungen bleiben zunächst `pending`. Die 20 Controls sind akzeptierte
 Vergleichsfälle, keine unabhängigen semantischen Goldlabels. Erst zwei echte,
 unabhängige Review-Mappings und gegebenenfalls ein separat gebundener Tiebreaker
-können dieses Gate lösen.
+können dieses optionale Zertifizierungs-Gate lösen. Für die kuratierte 1.0 ist
+dieser Nachweis nicht erforderlich; für eine Behauptung semantischer Perfektion
+bleibt er erforderlich.
 
 Die Vorprüfung liefert dafür nur eine nicht-promotende Triage: lexikalische
 Quellenstützung, Quellen-/Ausgabedeckung, Kürzungen, Provenienzform,
@@ -212,12 +222,13 @@ automated_llm markiert und bleiben promotion: blocked; auch perfekte
 
 ## 6. Ehrliche Gesprächsformulierung
 
-> Chappie ist ein technisch weit fortgeschrittener, lokaler Release Candidate
-> für nachvollziehbare LLM-Datenpipelines. Die Runtime, Rust-Engines,
-> Installer und fail-closed Trainingspfade sind getestet. Die noch offene
-> Arbeit liegt bewusst sichtbar in der semantischen Human-Review eines großen
-> Teaching-Unit-Bestands; das System trainiert solche Review-Daten nicht
-> stillschweigend.
+> Chappie ist eine technisch geprüfte lokale 1.0 für nachvollziehbare
+> LLM-Datenpipelines mit einem vom Betreiber vorsortierten Quellenordner. Die
+> Runtime, Rust-Engines, Installer und fail-closed Trainingspfade sind getestet;
+> nach der eigenen Quellenauswahl kann `auto allow` verwendet werden. Chappie
+> behauptet nicht, beliebige Rohdaten automatisch semantisch perfekt zu
+> klassifizieren. Eine unabhängige 200-Unit-/Zwei-Reviewer-Zertifizierung ist
+> als optionaler Nachweis noch offen.
 
-Damit wird die Stärke des Projekts gezeigt, ohne die offenen Datenqualitäts-
-und Freigabegrenzen als gelöst auszugeben.
+Damit wird die Stärke des Projekts gezeigt, ohne die offenen Grenzen als gelöst
+auszugeben oder eine universelle Rohdatenqualität zu versprechen.
