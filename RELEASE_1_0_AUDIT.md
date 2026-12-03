@@ -304,7 +304,7 @@ Gate-Punkt.
 - Der Public-Exporter normalisiert `source_ref` jetzt auf eine Commit-SHA,
   auch wenn versehentlich eine `^{tree}`-Referenz angegeben wird; das Manifest
   bleibt dadurch mit dem tatsächlich archivierten Git-Tree gebunden.
-- Der aktuelle Source-only-Public-Kandidat aus dem geprüften `HEAD` (`e2b66a6`)
+- Der im letzten Public-Tree-Check geprüfte Source-only-Kandidat `e2b66a6`
   enthielt 599
   Quelldateien und schloss 33 bewusst interne/private Pfade aus, davon 7
   historische Legacy-Ollama-Dateien. Manifest, SHA-256-Inventar, Dateimodi,
