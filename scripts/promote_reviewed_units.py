@@ -304,6 +304,8 @@ def _deterministic_issues(
                     issues.append("source_hash_mismatch")
             except OSError:
                 issues.append("source_file_unreadable")
+        else:
+            issues.append("source_file_missing")
     output_value = next(
         (record.get(field) for field in ("output", "unit_output", "text") if record.get(field) not in (None, "")),
         None,

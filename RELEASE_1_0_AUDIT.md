@@ -63,8 +63,13 @@ Gate-Punkt.
 - [x] Der aktuelle v12-Goldstandard ist als hashgebundene Übergabe in
       `quality_fixtures/broad_v12_review_handoff_manifest.example.json`
       dokumentiert; Builder und Validator halten die zwei unabhängigen
-      Reviewer-Spuren, den möglichen Tiebreaker und den Agreement-Report
+      Reviewer-Spuren, die separat erstellte Control-Gold-Datei, den möglichen Tiebreaker und den Agreement-Report
       offen, statt fehlende Human-Evidenz zu simulieren.
+- [x] `scripts/prepare_public_release.py` verweigert die finale Version
+      `1.0.0`, solange keine bestandene Handoff-Validierung und kein
+      erfolgreicher Promotion-Report mit Packet-/Records-/Control-Gold-Bindung
+      vorliegen; ein Kandidatenexport kann separat mit einer RC-Version geprüft
+      werden.
 - [x] Rust `chunk` und `dedup`: Build, Format, Unit-Smoke und reale Pipeline
       (Chunk: 6, Dedup: 5 Unit-Tests);
       beide `Cargo.lock`-Dateien sind Teil des Quellbaums. Der Chunker nutzt

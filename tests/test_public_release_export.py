@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from scripts.prepare_public_release import _write_file
 from scripts.prepare_public_release import build_release
 from scripts.prepare_public_release import LEGACY_OLLAMA_PATHS
 from scripts.prepare_public_release import _git
+from scripts.prepare_public_release import _require_final_release_gate
 from scripts.prepare_public_release import _is_excluded
 from scripts.prepare_public_release import _resolve_commit
 
@@ -60,6 +62,54 @@ def test_public_release_build_is_source_only_and_contains_release_contract(tmp_p
     assert all(not path.startswith(".venv/") for path in exported)
     assert "scripts/prepare_public_release.py" in exported
     assert not (set(LEGACY_OLLAMA_PATHS) & exported)
+
+
+def test_final_1_0_release_requires_completed_gate(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="requires --handoff-validation"):
+        build_release(tmp_path / "public-release", source_ref="HEAD", version="1.0.0")
+
+
+def test_final_1_0_release_accepts_bound_gate_reports(tmp_path: Path) -> None:
+    handoff = tmp_path / "handoff-validation.json"
+    promotion = tmp_path / "promotion.json"
+    packet_hash = "a" * 64
+    records_hash = "b" * 64
+    handoff.write_text(
+        json.dumps({
+            "schema": "teaching-unit-review-handoff-validation-v1",
+            "status": "ok",
+            "human_gate": "pass",
+            "promotion": "blocked",
+            "errors": [],
+            "review_outputs": {
+                "reviewer_a": "present",
+                "reviewer_b": "present",
+                "agreement": "present",
+                "control_gold": "present",
+            },
+            "artifact_hashes": {"packet": packet_hash, "records": records_hash},
+        }) + "\n",
+        encoding="utf-8",
+    )
+    promotion.write_text(
+        json.dumps({
+            "schema": "teaching-unit-promotion-v1",
+            "status": "pass",
+            "promotion": "eligible_for_training",
+            "errors": [],
+            "counts": {"packet": 220, "records": 220},
+            "packet_sha256": packet_hash,
+            "records_sha256": records_hash,
+            "control_gold_sha256": "c" * 64,
+            "agreement": {"status": "pass"},
+        }) + "\n",
+        encoding="utf-8",
+    )
+
+    _require_final_release_gate(
+        handoff_validation=handoff,
+        promotion_report=promotion,
+    )
 
 
 def test_public_release_resolves_tree_reference_to_commit() -> None:

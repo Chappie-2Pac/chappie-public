@@ -412,3 +412,28 @@ def test_promotion_blocks_when_an_available_source_hash_is_wrong(tmp_path: Path)
     )
     assert issue["id"] == "unit-0"
     assert "source_hash_mismatch" in issue["issues"]
+
+
+def test_promotion_blocks_when_source_file_is_missing(tmp_path: Path) -> None:
+    paths = _fixture(tmp_path)
+    records = [json.loads(line) for line in paths["records"].read_text(encoding="utf-8").splitlines()]
+    Path(records[0]["source_path"]).unlink()
+
+    report = promote(
+        records_path=paths["records"],
+        packet_path=paths["packet"],
+        review_a_path=paths["review_a"],
+        review_b_path=paths["review_b"],
+        output_path=paths["output"],
+        report_path=paths["report"],
+        control_gold_path=paths["control_gold"],
+    )
+
+    assert report["status"] == "blocked"
+    issue = next(
+        error for error in report["errors"]
+        if error["kind"] == "accepted_unit_has_deterministic_issues"
+    )
+    assert issue["id"] == "unit-0"
+    assert "source_file_missing" in issue["issues"]
+    assert not paths["output"].exists()

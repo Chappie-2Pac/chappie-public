@@ -106,6 +106,28 @@ def build_manifest(
     agreement: Path,
     control_gold: Path,
 ) -> dict[str, Any]:
+    output_resolved = output_path.expanduser().resolve()
+    input_paths = (
+        packet_path,
+        records_path,
+        preflight_path,
+        validation_path,
+        review_a,
+        review_b,
+        adjudication,
+        agreement,
+        control_gold,
+    )
+    collisions = [
+        str(candidate)
+        for candidate in input_paths
+        if output_resolved == candidate.expanduser().resolve()
+    ]
+    if collisions:
+        raise ValueError(
+            "handoff output must not overwrite an input artifact: "
+            + ", ".join(collisions)
+        )
     packet = load_json(packet_path)
     preflight = load_json(preflight_path)
     validation = load_json(validation_path)
@@ -263,6 +285,7 @@ def build_manifest(
                 "python3 scripts/evaluate_review_agreement.py "
                 f"--packet {packet_path} --records {records_path} "
                 f"--review-a {review_a} --review-b {review_b} "
+                f"--control-gold {control_gold} "
                 f"--report {agreement} --mode human-gate"
             ),
             "control_gold": (

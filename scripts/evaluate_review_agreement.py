@@ -35,6 +35,7 @@ REVIEW_DIMENSIONS = (
 DEFAULT_MIN_REVIEW_ITEMS = 220
 DEFAULT_MIN_REVIEW_CONTROLS = 20
 DEFAULT_MIN_REVIEW_NON_CONTROLS = 200
+CONTROL_GOLD_SCHEMA = "teaching-unit-control-gold-v1"
 _PASS_VALUES = {"pass", "passed", "ok"}
 _FAIL_VALUES = {"fail", "failed", "reject", "rejected"}
 _DECISION_ALIASES = {
@@ -164,6 +165,65 @@ def load_reviews(
         if decision is None and raw_decision != "pending":
             errors.append({"kind": "invalid_decision", "id": record_id})
     return records, errors, metadata
+
+
+def load_control_gold(
+    path: Path,
+    *,
+    packet_sha256: str,
+    records_sha256: str | None,
+    expected_control_ids: set[str],
+) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]], str | None]:
+    """Load independently authored control labels and bind them to the gate inputs."""
+
+    try:
+        raw_bytes = path.read_bytes()
+        payload = _loads_review_json(raw_bytes.decode("utf-8"))
+    except DuplicateJSONKeyError as exc:
+        return {}, [{"kind": "duplicate_json_key", "error": str(exc)}], None
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return {}, [{"kind": "invalid_control_gold", "error": str(exc)}], None
+    digest = hashlib.sha256(raw_bytes).hexdigest()
+    if not isinstance(payload, dict):
+        return {}, [{"kind": "control_gold_not_object"}], digest
+    errors: list[dict[str, Any]] = []
+    if payload.get("schema") != CONTROL_GOLD_SCHEMA:
+        errors.append({"kind": "invalid_control_gold_schema", "schema": payload.get("schema")})
+    if payload.get("packet_sha256") != packet_sha256:
+        errors.append({"kind": "control_gold_packet_hash_mismatch"})
+    if records_sha256 and payload.get("records_sha256") != records_sha256:
+        errors.append({"kind": "control_gold_records_hash_mismatch"})
+    controls = payload.get("controls")
+    if not isinstance(controls, dict):
+        errors.append({"kind": "control_gold_controls_missing"})
+        return {}, errors, digest
+    if set(controls) != expected_control_ids:
+        errors.append({
+            "kind": "control_gold_ids_mismatch",
+            "expected": sorted(expected_control_ids),
+            "actual": sorted(str(record_id) for record_id in controls),
+        })
+    normalized: dict[str, dict[str, Any]] = {}
+    for record_id in expected_control_ids:
+        entry = controls.get(record_id)
+        if not isinstance(entry, dict):
+            errors.append({"kind": "control_gold_entry_incomplete", "control": record_id})
+            continue
+        decision = _canonical_decision(entry.get("decision"))
+        dimensions_raw = entry.get("dimensions")
+        dimensions = {
+            name: _canonical_dimension(dimensions_raw.get(name))
+            for name in REVIEW_DIMENSIONS
+        } if isinstance(dimensions_raw, dict) else {name: None for name in REVIEW_DIMENSIONS}
+        if decision not in {"accept", "reject"} or any(value is None for value in dimensions.values()):
+            errors.append({"kind": "control_gold_entry_incomplete", "control": record_id})
+            continue
+        if decision == "accept" and any(value != "pass" for value in dimensions.values()):
+            errors.append({"kind": "control_gold_accept_has_failure", "control": record_id})
+        if decision == "reject" and not any(value == "fail" for value in dimensions.values()):
+            errors.append({"kind": "control_gold_reject_has_no_failure", "control": record_id})
+        normalized[record_id] = {"decision": decision, "dimensions": dimensions}
+    return normalized, errors, digest
 
 
 def _review_contract_errors(
@@ -483,6 +543,11 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument("--adjudication", type=Path)
+    parser.add_argument(
+        "--control-gold",
+        type=Path,
+        help="Separately authored, packet-/records-bound labels for every control item",
+    )
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--min-items", type=int, default=DEFAULT_MIN_REVIEW_ITEMS)
     parser.add_argument("--min-kappa", type=float, default=0.8)
@@ -536,6 +601,12 @@ def main(argv: list[str] | None = None) -> int:
             "kind": "full_records_file_required",
             "reviewer": "metadata",
             "message": "human-gate requires --records so the complete evidence is hash-bound",
+        })
+    if args.mode == "human-gate" and not args.control_gold:
+        extra_errors.append({
+            "kind": "control_gold_required",
+            "reviewer": "control_gold",
+            "message": "human-gate requires separately authored control labels",
         })
     if not reviewer_a:
         extra_errors.append({"kind": "missing_reviewer_identity", "reviewer": "a"})
@@ -734,6 +805,36 @@ def main(argv: list[str] | None = None) -> int:
                     })
         except (AttributeError, TypeError, ValueError) as exc:
             extra_errors.append({"kind": "invalid_packet", "reviewer": "packet", "error": str(exc)})
+    control_gold_labels: dict[str, dict[str, Any]] = {}
+    control_gold_sha256: str | None = None
+    if args.control_gold:
+        if expected_control_ids is None or not packet_sha256:
+            extra_errors.append({
+                "kind": "control_gold_unbound",
+                "reviewer": "control_gold",
+                "message": "control gold requires a valid packet with control IDs",
+            })
+        else:
+            control_gold_labels, control_gold_errors, control_gold_sha256 = load_control_gold(
+                args.control_gold,
+                packet_sha256=packet_sha256,
+                records_sha256=records_sha256 or None,
+                expected_control_ids=expected_control_ids,
+            )
+            extra_errors.extend(dict(error, reviewer="control_gold") for error in control_gold_errors)
+            if not control_gold_errors:
+                for label, reviews in (("a", reviews_a), ("b", reviews_b)):
+                    for record_id, expected in control_gold_labels.items():
+                        actual = reviews.get(record_id)
+                        if not actual or (
+                            actual.get("decision") != expected["decision"]
+                            or actual.get("dimensions") != expected["dimensions"]
+                        ):
+                            extra_errors.append({
+                                "kind": "control_label_mismatch",
+                                "reviewer": label,
+                                "control": record_id,
+                            })
     report = evaluate(
         reviews_a,
         reviews_b,
@@ -750,6 +851,7 @@ def main(argv: list[str] | None = None) -> int:
         require_full_evidence=bool(args.records),
     )
     report["packet_sha256"] = packet_sha256 or None
+    report["control_gold_sha256"] = control_gold_sha256
     report["reviewer_metadata"] = {
         "a": {
             "reviewer": reviewer_a or None,
@@ -799,6 +901,7 @@ def main(argv: list[str] | None = None) -> int:
         "pass"
         if args.mode == "human-gate"
         and args.records
+        and control_gold_sha256
         and report["status"] == "pass"
         and all(kind == "human_independent" for kind in reviewer_kinds.values())
         else "blocked"

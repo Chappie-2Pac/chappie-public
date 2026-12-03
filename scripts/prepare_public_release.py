@@ -14,6 +14,7 @@ import io
 import json
 import re
 import subprocess
+import sys
 import tarfile
 from pathlib import Path, PurePosixPath
 from typing import Dict, Iterable, List, Tuple
@@ -63,6 +64,10 @@ TEXT_SUFFIXES = {
     ".yaml",
     ".yml",
 }
+FINAL_RELEASE_VERSION = "1.0.0"
+HANDOFF_VALIDATION_SCHEMA = "teaching-unit-review-handoff-validation-v1"
+PROMOTION_SCHEMA = "teaching-unit-promotion-v1"
+SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
 def _parse_args() -> argparse.Namespace:
@@ -84,6 +89,16 @@ def _parse_args() -> argparse.Namespace:
         "--version",
         default="1.0.0",
         help="Release version to write into release metadata (default: 1.0.0).",
+    )
+    parser.add_argument(
+        "--handoff-validation",
+        type=Path,
+        help="Passing hash-bound handoff validation required for the final 1.0.0 export.",
+    )
+    parser.add_argument(
+        "--promotion-report",
+        type=Path,
+        help="Passing reviewed-unit promotion report required for the final 1.0.0 export.",
     )
     parser.add_argument(
         "--dry-run",
@@ -279,9 +294,89 @@ def _write_manifests(
     (output / "PUBLIC_RELEASE_MANIFEST.md").chmod(0o644)
 
 
-def build_release(output: Path, source_ref: str, version: str) -> Dict[str, object]:
+def _load_json_object(path: Path, label: str) -> dict[str, object]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"could not read {label}: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise ValueError(f"{label} must contain a JSON object")
+    return payload
+
+
+def _require_final_release_gate(
+    *,
+    handoff_validation: Path | None,
+    promotion_report: Path | None,
+) -> None:
+    if handoff_validation is None or promotion_report is None:
+        raise ValueError(
+            "final 1.0.0 export requires --handoff-validation and --promotion-report "
+            "from the completed human review gate"
+        )
+    handoff = _load_json_object(handoff_validation, "handoff validation")
+    promotion = _load_json_object(promotion_report, "promotion report")
+    if handoff.get("schema") != HANDOFF_VALIDATION_SCHEMA:
+        raise ValueError("handoff validation has an unsupported schema")
+    if handoff.get("status") != "ok" or handoff.get("human_gate") != "pass":
+        raise ValueError("handoff validation does not prove a passing human gate")
+    if handoff.get("promotion") != "blocked":
+        raise ValueError("handoff validation has an unexpected promotion state")
+    if handoff.get("errors") not in ([], None):
+        raise ValueError("handoff validation contains errors")
+    review_outputs = handoff.get("review_outputs")
+    if not isinstance(review_outputs, dict):
+        raise ValueError("handoff validation has no review output status")
+    for label in ("reviewer_a", "reviewer_b", "agreement", "control_gold"):
+        if review_outputs.get(label) != "present":
+            raise ValueError(f"handoff validation is missing required output: {label}")
+    if promotion.get("schema") != PROMOTION_SCHEMA:
+        raise ValueError("promotion report has an unsupported schema")
+    if promotion.get("status") != "pass" or promotion.get("promotion") != "eligible_for_training":
+        raise ValueError("promotion report is not a successful reviewed-unit promotion")
+    if promotion.get("errors") not in ([], None):
+        raise ValueError("promotion report contains errors")
+    counts = promotion.get("counts")
+    if not isinstance(counts, dict):
+        raise ValueError("promotion report has no counts")
+    for field, minimum in (("packet", 220), ("records", 220)):
+        try:
+            value = int(counts.get(field, -1))
+        except (TypeError, ValueError):
+            value = -1
+        if value < minimum:
+            raise ValueError(f"promotion report does not meet the {field} release floor")
+    control_gold_hash = str(promotion.get("control_gold_sha256") or "").strip()
+    if not SHA256_RE.fullmatch(control_gold_hash):
+        raise ValueError("promotion report has no bound control-gold hash")
+    artifact_hashes = handoff.get("artifact_hashes")
+    if not isinstance(artifact_hashes, dict):
+        raise ValueError("handoff validation has no artifact hashes")
+    for field in ("packet", "records"):
+        handoff_hash = str(artifact_hashes.get(field) or "").strip()
+        promotion_hash = str(promotion.get(f"{field}_sha256") or "").strip()
+        if not SHA256_RE.fullmatch(handoff_hash) or promotion_hash != handoff_hash:
+            raise ValueError(f"promotion report is not bound to the handoff {field}")
+    agreement = promotion.get("agreement")
+    if not isinstance(agreement, dict) or agreement.get("status") != "pass":
+        raise ValueError("promotion report has no passing agreement")
+
+
+def build_release(
+    output: Path,
+    source_ref: str,
+    version: str,
+    *,
+    handoff_validation: Path | None = None,
+    promotion_report: Path | None = None,
+) -> Dict[str, object]:
     if output.exists():
         raise FileExistsError(f"output already exists: {output}")
+    if version == FINAL_RELEASE_VERSION:
+        _require_final_release_gate(
+            handoff_validation=handoff_validation,
+            promotion_report=promotion_report,
+        )
     source_commit = _resolve_commit(source_ref)
     included: Dict[str, str] = {}
     excluded: List[str] = []
@@ -314,19 +409,34 @@ def build_release(output: Path, source_ref: str, version: str) -> Dict[str, obje
 
 def main() -> int:
     args = _parse_args()
-    if args.dry_run:
-        source_commit = _resolve_commit(args.source_ref)
-        paths = [path for path, _payload, _mode in _archive_members(source_commit)]
-        excluded = sorted(path for path in paths if _is_excluded(path))
-        included = [path for path in paths if path not in excluded]
-        print(json.dumps({
-            "source_commit": source_commit,
-            "included_file_count": len(included),
-            "excluded_file_count": len(excluded),
-            "excluded_files": excluded,
-        }, indent=2))
-        return 0
-    result = build_release(args.output, args.source_ref, args.version)
+    try:
+        if args.version == FINAL_RELEASE_VERSION:
+            _require_final_release_gate(
+                handoff_validation=args.handoff_validation,
+                promotion_report=args.promotion_report,
+            )
+        if args.dry_run:
+            source_commit = _resolve_commit(args.source_ref)
+            paths = [path for path, _payload, _mode in _archive_members(source_commit)]
+            excluded = sorted(path for path in paths if _is_excluded(path))
+            included = [path for path in paths if path not in excluded]
+            print(json.dumps({
+                "source_commit": source_commit,
+                "included_file_count": len(included),
+                "excluded_file_count": len(excluded),
+                "excluded_files": excluded,
+            }, indent=2))
+            return 0
+        result = build_release(
+            args.output,
+            args.source_ref,
+            args.version,
+            handoff_validation=args.handoff_validation,
+            promotion_report=args.promotion_report,
+        )
+    except (FileExistsError, OSError, ValueError, subprocess.CalledProcessError) as exc:
+        print(f"Release staging blocked: {exc}", file=sys.stderr)
+        return 2
     print(json.dumps({"output": str(args.output), **result}, indent=2))
     return 0
 

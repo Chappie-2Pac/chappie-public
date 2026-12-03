@@ -12,8 +12,15 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import sys
 from pathlib import Path
 from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.evaluate_review_agreement import evaluate, load_reviews
 
 SCHEMA = "teaching-unit-review-handoff-v1"
 PACKET_SCHEMA = "teaching-unit-review-v1"
@@ -29,6 +36,30 @@ REVIEW_DIMENSIONS = (
 MIN_ITEMS = 220
 MIN_NON_CONTROLS = 200
 MIN_CONTROLS = 20
+MIN_KAPPA = 0.8
+_DECISION_ALIASES = {
+    "accept": "accept",
+    "accepted": "accept",
+    "retain": "accept",
+    "reject": "reject",
+    "rejected": "reject",
+    "repair": "reject",
+}
+_PASS_VALUES = {"pass", "passed", "ok"}
+_FAIL_VALUES = {"fail", "failed", "reject", "rejected"}
+
+
+def _normalize_decision(value: object) -> str | None:
+    return _DECISION_ALIASES.get(str(value or "").strip().casefold())
+
+
+def _normalize_dimension(value: object) -> str | None:
+    normalized = str(value or "").strip().casefold()
+    if normalized in _PASS_VALUES:
+        return "pass"
+    if normalized in _FAIL_VALUES:
+        return "fail"
+    return None
 
 
 def sha256_file(path: Path) -> str:
@@ -61,17 +92,17 @@ def _validate_review_payload(
     expected_records_hash: str | None,
     expected_ids: set[str] | None,
     errors: list[dict[str, Any]],
-) -> tuple[str | None, int]:
+) -> tuple[str | None, int, dict[str, dict[str, Any]]]:
     """Validate reviewer metadata without judging the semantic labels."""
 
     try:
         payload = _load(path)
     except (OSError, json.JSONDecodeError) as exc:
         errors.append({"kind": "invalid_review_file", "reviewer": label, "error": str(exc)})
-        return None, 0
+        return None, 0, {}
     if not isinstance(payload, dict):
         errors.append({"kind": "review_file_not_object", "reviewer": label})
-        return None, 0
+        return None, 0, {}
     if payload.get("schema") != "teaching-unit-review-v1":
         errors.append({
             "kind": "invalid_review_schema",
@@ -87,9 +118,9 @@ def _validate_review_payload(
             "reviewer": label,
             "reviewer_kind": payload.get("reviewer_kind"),
         })
-    if label in {"reviewer_a", "reviewer_b"} and payload.get("role") not in {None, "review"}:
+    if label in {"reviewer_a", "reviewer_b"} and payload.get("role") != "review":
         errors.append({"kind": "invalid_reviewer_role", "reviewer": label, "role": payload.get("role")})
-    if label == "adjudication" and payload.get("role") not in {None, "adjudicator"}:
+    if label == "adjudication" and payload.get("role") != "adjudicator":
         errors.append({"kind": "invalid_adjudicator_role", "role": payload.get("role")})
     if expected_packet_hash and payload.get("packet_sha256") != expected_packet_hash:
         errors.append({"kind": "review_packet_hash_mismatch", "reviewer": label})
@@ -104,7 +135,7 @@ def _validate_review_payload(
     reviews = payload.get("reviews")
     if not isinstance(reviews, dict):
         errors.append({"kind": "review_items_missing", "reviewer": label})
-        return reviewer_id or None, 0
+        return reviewer_id or None, 0, {}
     normalized_ids = {str(record_id).strip() for record_id in reviews if str(record_id).strip()}
     if expected_ids is not None:
         unknown_ids = sorted(normalized_ids - expected_ids)
@@ -121,7 +152,20 @@ def _validate_review_payload(
                 "expected": len(expected_ids),
                 "actual": payload.get("packet_items"),
             })
-    return reviewer_id or None, len(normalized_ids)
+    labels: dict[str, dict[str, Any]] = {}
+    for record_id, raw_review in reviews.items():
+        if not isinstance(raw_review, dict):
+            continue
+        dimensions_raw = raw_review.get("dimensions", raw_review.get("review_dimensions"))
+        dimensions = {
+            name: _normalize_dimension(dimensions_raw.get(name))
+            for name in REVIEW_DIMENSIONS
+        } if isinstance(dimensions_raw, dict) else {name: None for name in REVIEW_DIMENSIONS}
+        labels[str(record_id).strip()] = {
+            "decision": _normalize_decision(raw_review.get("decision", raw_review.get("review_decision"))),
+            "dimensions": dimensions,
+        }
+    return reviewer_id or None, len(normalized_ids), labels
 
 
 def _validate_control_gold_payload(
@@ -131,17 +175,17 @@ def _validate_control_gold_payload(
     expected_records_hash: str | None,
     expected_control_ids: set[str],
     errors: list[dict[str, Any]],
-) -> bool:
+) -> tuple[bool, dict[str, dict[str, Any]]]:
     """Validate the separately authored control labels without generating them."""
 
     try:
         payload = _load(path)
     except (OSError, json.JSONDecodeError) as exc:
         errors.append({"kind": "invalid_control_gold_file", "error": str(exc)})
-        return False
+        return False, {}
     if not isinstance(payload, dict):
         errors.append({"kind": "control_gold_not_object"})
-        return False
+        return False, {}
     valid = True
     if payload.get("schema") != CONTROL_SCHEMA:
         errors.append({
@@ -158,7 +202,7 @@ def _validate_control_gold_payload(
     controls = payload.get("controls")
     if not isinstance(controls, dict):
         errors.append({"kind": "control_gold_controls_missing"})
-        return False
+        return False, {}
     actual_ids = {str(record_id).strip() for record_id in controls if str(record_id).strip()}
     if actual_ids != expected_control_ids:
         errors.append({
@@ -167,20 +211,21 @@ def _validate_control_gold_payload(
             "actual": sorted(actual_ids),
         })
         valid = False
+    normalized: dict[str, dict[str, Any]] = {}
     for record_id in sorted(expected_control_ids):
         entry = controls.get(record_id)
         if not isinstance(entry, dict):
             errors.append({"kind": "control_gold_entry_incomplete", "control": record_id})
             valid = False
             continue
-        decision = str(entry.get("decision") or "").strip().casefold()
+        decision = _normalize_decision(entry.get("decision"))
         dimensions_raw = entry.get("dimensions")
         if decision not in {"accept", "reject"} or not isinstance(dimensions_raw, dict):
             errors.append({"kind": "control_gold_entry_incomplete", "control": record_id})
             valid = False
             continue
         dimensions = {
-            name: str(dimensions_raw.get(name) or "").strip().casefold()
+            name: _normalize_dimension(dimensions_raw.get(name))
             for name in REVIEW_DIMENSIONS
         }
         if any(value not in {"pass", "fail"} for value in dimensions.values()):
@@ -193,7 +238,143 @@ def _validate_control_gold_payload(
         if decision == "reject" and not any(value == "fail" for value in dimensions.values()):
             errors.append({"kind": "control_gold_reject_has_no_failure", "control": record_id})
             valid = False
+        normalized[record_id] = {"decision": decision, "dimensions": dimensions}
+    return valid, normalized
+
+
+def _validate_agreement_payload(
+    *,
+    agreement: object,
+    expected_packet_hash: str | None,
+    expected_item_count: int,
+    expected_control_count: int,
+    errors: list[dict[str, Any]],
+) -> bool:
+    """Reject a forged/low-threshold agreement report at the handoff boundary."""
+
+    if not isinstance(agreement, dict):
+        errors.append({"kind": "agreement_not_object"})
+        return False
+    valid = True
+    if agreement.get("schema_version") != 1:
+        errors.append({"kind": "agreement_schema_version_invalid"})
+        valid = False
+    if agreement.get("review_mode") != "human-gate":
+        errors.append({"kind": "agreement_not_human_gate"})
+        valid = False
+    if agreement.get("promotion") != "eligible_for_separate_review":
+        errors.append({"kind": "agreement_promotion_state_invalid"})
+        valid = False
+    if expected_packet_hash and agreement.get("packet_sha256") != expected_packet_hash:
+        errors.append({"kind": "agreement_packet_hash_mismatch"})
+        valid = False
+    criteria = agreement.get("criteria")
+    required_criteria = (
+        "minimum_items",
+        "same_item_set",
+        "packet_item_set",
+        "minimum_controls",
+        "minimum_non_controls",
+        "complete_dimensions",
+        "decision_kappa",
+        "dimension_kappa",
+        "decision_disagreements_adjudicated",
+        "dimension_disagreements_adjudicated",
+        "disagreements_adjudicated",
+    )
+    if not isinstance(criteria, dict):
+        errors.append({"kind": "agreement_criteria_missing"})
+        return False
+    for key in required_criteria:
+        if criteria.get(key) is not True:
+            errors.append({"kind": "agreement_criterion_failed", "criterion": key})
+            valid = False
+    metrics = agreement.get("metrics")
+    if not isinstance(metrics, dict):
+        errors.append({"kind": "agreement_metrics_missing"})
+        return False
+    metric_floors = {
+        "comparable_items": expected_item_count,
+        "control_items": max(MIN_CONTROLS, expected_control_count),
+        "non_control_items": MIN_NON_CONTROLS,
+    }
+    for key, floor in metric_floors.items():
+        try:
+            value = int(metrics.get(key, -1))
+        except (TypeError, ValueError):
+            value = -1
+        if value < floor:
+            errors.append({"kind": "agreement_metric_below_floor", "metric": key, "minimum": floor})
+            valid = False
+    try:
+        decision_kappa = float(metrics.get("decision_cohen_kappa"))
+    except (TypeError, ValueError):
+        decision_kappa = -1.0
+    if decision_kappa < MIN_KAPPA:
+        errors.append({"kind": "agreement_decision_kappa_below_floor", "minimum": MIN_KAPPA})
+        valid = False
+    dimensions = metrics.get("dimension_agreement")
+    if not isinstance(dimensions, dict):
+        errors.append({"kind": "agreement_dimension_metrics_missing"})
+        valid = False
+    else:
+        for name in REVIEW_DIMENSIONS:
+            metric = dimensions.get(name)
+            try:
+                kappa = float(metric.get("cohen_kappa")) if isinstance(metric, dict) else -1.0
+            except (TypeError, ValueError):
+                kappa = -1.0
+            if kappa < MIN_KAPPA:
+                errors.append({
+                    "kind": "agreement_dimension_kappa_below_floor",
+                    "dimension": name,
+                    "minimum": MIN_KAPPA,
+                })
+                valid = False
+    for key in (
+        "decision_disagreements",
+        "unresolved_disagreements",
+        "dimension_disagreements",
+        "unresolved_dimension_disagreements",
+        "incomplete_dimension_items",
+    ):
+        try:
+            value = int(metrics.get(key, -1))
+        except (TypeError, ValueError):
+            value = -1
+        if value != 0:
+            errors.append({"kind": "agreement_unresolved_items", "metric": key, "actual": value})
+            valid = False
     return valid
+
+
+def _recompute_agreement(
+    *,
+    reviewer_a_path: Path,
+    reviewer_b_path: Path,
+    adjudication_path: Path | None,
+    packet_ids: set[str],
+    control_ids: set[str],
+) -> dict[str, Any]:
+    reviews_a, errors_a, _metadata_a = load_reviews(reviewer_a_path)
+    reviews_b, errors_b, _metadata_b = load_reviews(reviewer_b_path)
+    adjudication = None
+    if adjudication_path is not None:
+        adjudication, _errors_c, _metadata_c = load_reviews(adjudication_path)
+    return evaluate(
+        reviews_a,
+        reviews_b,
+        errors_a=errors_a,
+        errors_b=errors_b,
+        adjudication=adjudication,
+        expected_ids=packet_ids,
+        expected_control_ids=control_ids,
+        min_items=MIN_ITEMS,
+        min_controls=MIN_CONTROLS,
+        min_non_controls=MIN_NON_CONTROLS,
+        min_kappa=MIN_KAPPA,
+        require_full_evidence=True,
+    )
 
 
 def _check_file(
@@ -361,6 +542,7 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
     review_presence: dict[str, str] = {}
     reviewer_ids: dict[str, str] = {}
     review_counts: dict[str, int] = {}
+    review_labels: dict[str, dict[str, dict[str, Any]]] = {}
     packet_ids = {
         str(item.get("id") or item.get("unit_id") or "").strip()
         for item in packet.get("items", [])
@@ -383,7 +565,7 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
         )
         review_presence[label] = "present" if review_path and review_path.is_file() else "pending"
         if review_path and review_path.is_file() and label in {"reviewer_a", "reviewer_b"}:
-            reviewer_id, review_count = _validate_review_payload(
+            reviewer_id, review_count, labels = _validate_review_payload(
                 label=label,
                 path=review_path,
                 expected_packet_hash=packet_hash,
@@ -394,8 +576,9 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
             if reviewer_id:
                 reviewer_ids[label] = reviewer_id
             review_counts[label] = review_count
+            review_labels[label] = labels
     control_gold_descriptor = review_outputs.get("control_gold")
-    control_gold_path, _ = _check_file(
+    control_gold_path, control_gold_hash = _check_file(
         label="control_gold",
         descriptor=control_gold_descriptor,
         base_dir=base,
@@ -407,14 +590,31 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
         "present" if control_gold_path and control_gold_path.is_file() else "pending"
     )
     control_gold_valid = False
+    control_gold_labels: dict[str, dict[str, Any]] = {}
     if control_gold_path and control_gold_path.is_file():
-        control_gold_valid = _validate_control_gold_payload(
+        control_gold_valid, control_gold_labels = _validate_control_gold_payload(
             path=control_gold_path,
             expected_packet_hash=packet_hash,
             expected_records_hash=records_hash,
             expected_control_ids=packet_control_ids,
             errors=errors,
         )
+        if control_gold_valid:
+            control_mismatch = False
+            for label in ("reviewer_a", "reviewer_b"):
+                if review_presence.get(label) != "present":
+                    continue
+                for record_id, expected in control_gold_labels.items():
+                    actual = review_labels.get(label, {}).get(record_id)
+                    if not actual or actual != expected:
+                        errors.append({
+                            "kind": "control_label_mismatch",
+                            "reviewer": label,
+                            "control": record_id,
+                        })
+                        control_mismatch = True
+            if control_mismatch:
+                control_gold_valid = False
     if (
         reviewer_ids.get("reviewer_a")
         and reviewer_ids.get("reviewer_b")
@@ -435,7 +635,7 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
     )
     review_presence["adjudication"] = "present" if adjudication_path and adjudication_path.is_file() else "pending_if_disagreement"
     if adjudication_path and adjudication_path.is_file():
-        adjudicator_id, _ = _validate_review_payload(
+        adjudicator_id, _, _adjudication_labels = _validate_review_payload(
             label="adjudication",
             path=adjudication_path,
             expected_packet_hash=packet_hash,
@@ -453,6 +653,14 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
         review_outputs.get("agreement", {}).get("path") if isinstance(review_outputs.get("agreement"), dict) else None,
         base,
     )
+    reviewer_a_path = _resolve(
+        review_outputs.get("reviewer_a", {}).get("path") if isinstance(review_outputs.get("reviewer_a"), dict) else None,
+        base,
+    )
+    reviewer_b_path = _resolve(
+        review_outputs.get("reviewer_b", {}).get("path") if isinstance(review_outputs.get("reviewer_b"), dict) else None,
+        base,
+    )
     human_gate = "blocked"
     if (
         all(review_presence[label] == "present" for label in ("reviewer_a", "reviewer_b", "agreement"))
@@ -464,9 +672,84 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
             errors.append({"kind": "invalid_agreement", "error": str(exc)})
         else:
             if isinstance(agreement, dict) and agreement.get("human_gate") == "pass" and agreement.get("status") == "pass":
+                agreement_valid = _validate_agreement_payload(
+                    agreement=agreement,
+                    expected_packet_hash=packet_hash,
+                    expected_item_count=len(packet_ids),
+                    expected_control_count=len(packet_control_ids),
+                    errors=errors,
+                )
+                if reviewer_a_path and reviewer_b_path:
+                    recomputed = _recompute_agreement(
+                        reviewer_a_path=reviewer_a_path,
+                        reviewer_b_path=reviewer_b_path,
+                        adjudication_path=adjudication_path if adjudication_path and adjudication_path.is_file() else None,
+                        packet_ids=packet_ids,
+                        control_ids=packet_control_ids,
+                    )
+                    if recomputed.get("status") != "pass":
+                        errors.append({
+                            "kind": "agreement_recomputed_not_pass",
+                            "status": recomputed.get("status"),
+                            "errors": recomputed.get("errors", [])[:20],
+                        })
+                        agreement_valid = False
+                    else:
+                        reported_criteria = agreement.get("criteria")
+                        computed_criteria = recomputed.get("criteria")
+                        if isinstance(reported_criteria, dict) and isinstance(computed_criteria, dict):
+                            for criterion, expected in computed_criteria.items():
+                                if reported_criteria.get(criterion) != expected:
+                                    errors.append({
+                                        "kind": "agreement_criterion_mismatch",
+                                        "criterion": criterion,
+                                    })
+                                    agreement_valid = False
+                        reported_metrics = agreement.get("metrics")
+                        computed_metrics = recomputed.get("metrics")
+                        for metric in (
+                            "comparable_items",
+                            "control_items",
+                            "non_control_items",
+                            "decision_cohen_kappa",
+                            "decision_disagreements",
+                            "unresolved_disagreements",
+                            "dimension_disagreements",
+                            "unresolved_dimension_disagreements",
+                            "incomplete_dimension_items",
+                        ):
+                            if (
+                                isinstance(reported_metrics, dict)
+                                and isinstance(computed_metrics, dict)
+                                and reported_metrics.get(metric) != computed_metrics.get(metric)
+                            ):
+                                errors.append({"kind": "agreement_metric_mismatch", "metric": metric})
+                                agreement_valid = False
+                        if isinstance(reported_metrics, dict) and isinstance(computed_metrics, dict):
+                            reported_dimensions = reported_metrics.get("dimension_agreement")
+                            computed_dimensions = computed_metrics.get("dimension_agreement")
+                            if isinstance(reported_dimensions, dict) and isinstance(computed_dimensions, dict):
+                                for dimension in REVIEW_DIMENSIONS:
+                                    reported_dimension = reported_dimensions.get(dimension)
+                                    computed_dimension = computed_dimensions.get(dimension)
+                                    if not isinstance(reported_dimension, dict) or not isinstance(computed_dimension, dict):
+                                        errors.append({
+                                            "kind": "agreement_dimension_metric_mismatch",
+                                            "dimension": dimension,
+                                        })
+                                        agreement_valid = False
+                                        continue
+                                    for metric in ("cohen_kappa", "disagreements", "comparable_items"):
+                                        if reported_dimension.get(metric) != computed_dimension.get(metric):
+                                            errors.append({
+                                                "kind": "agreement_dimension_metric_mismatch",
+                                                "dimension": dimension,
+                                                "metric": metric,
+                                            })
+                                            agreement_valid = False
                 if not control_gold_valid:
                     errors.append({"kind": "control_gold_required_for_human_gate"})
-                else:
+                elif agreement_valid:
                     human_gate = "pass"
                 metadata = agreement.get("reviewer_metadata")
                 if not isinstance(metadata, dict):
@@ -511,6 +794,7 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
             "records": records_hash,
             "preflight": preflight_hash,
             "validation": validation_hash,
+            "control_gold": control_gold_hash,
         },
         "review_outputs": review_presence,
         "pending": sorted(set(pending)),

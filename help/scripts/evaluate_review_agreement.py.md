@@ -14,6 +14,7 @@ python3 scripts/evaluate_review_agreement.py \
   --records <quality_filtered.jsonl> \
   --review-a <review_a.json> \
   --review-b <review_b.json> \
+  --control-gold <control_gold.json> \
   --report <agreement.json> \
   --mode human-gate
 ```
@@ -22,7 +23,7 @@ Der Standard-Gate verlangt 220 gemeinsame Packet-Items, davon 200 reale
 Nicht-Control-Units und 20 Controls, sowie mindestens 0.80 Cohen-Kappa fuer
 Entscheidungen und jede Rubrikdimension. `diagnostics`
 ist nur fuer technische/automatisierte Gegenproben; `human-gate` verlangt
-`--records`, die `input_sha256`-Bindung des Packets, identische
+`--records` und `--control-gold`, die `input_sha256`-Bindung des Packets, identische
 `records_sha256`-Werte, `evidence_mode=full_jsonl_record` und
 `reviewer_kind=human_independent`. Auch ein bestandener Agreement-Bericht ist
 kein Beweis fachlicher Wahrheit und keine automatische Release-Freigabe.

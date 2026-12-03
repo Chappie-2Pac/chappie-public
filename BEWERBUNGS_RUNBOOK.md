@@ -151,12 +151,24 @@ python3 -m pytest -q
 python3 testsuite.py
 python3 -m pytest -q custom-llm-lab/data_curator/tests
 python3 scripts/prepare_public_release.py --source-ref HEAD \
-  --version 1.0.0 --dry-run
+  --version 0.9.0-rc1 --dry-run
 ```
 
 Der Public-Exporter liest ausschließlich den Git-Tree und erzeugt ein
 SHA-256-Manifest. GitHub-Push, Tag und Release sind davon getrennte Schritte
 und benötigen eine ausdrückliche Freigabe.
+
+Die finale Version `1.0.0` wird vom Exporter fail-closed verweigert, solange
+die bestandene Handoff-Validierung und der erfolgreiche Promotion-Report nicht
+explizit übergeben werden:
+
+```bash
+python3 scripts/prepare_public_release.py --source-ref <reviewed-commit> \
+  --version 1.0.0 \
+  --handoff-validation <review_handoff.validation.json> \
+  --promotion-report <promotion.json> \
+  --output <public-release-1.0.0>
+```
 
 Die Goldstandard-Dateien werden zusätzlich als eine hashgebundene Übergabe
 validiert. Der Builder schreibt keine Reviews und hält den Human-Gate-Status
@@ -213,6 +225,7 @@ python3 scripts/evaluate_review_agreement.py \
   --packet <gold_packet.json> \
   --records <quality_filtered.jsonl> \
   --review-a <review_a.json> --review-b <review_b.json> \
+  --control-gold <control_gold.json> \
   --report <agreement.json> --mode human-gate
 ```
 

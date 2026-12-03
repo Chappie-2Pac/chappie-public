@@ -401,6 +401,7 @@ def test_cli_binds_full_evidence_to_both_reviewers(tmp_path: Path) -> None:
     review_a = tmp_path / "a.json"
     review_b = tmp_path / "b.json"
     report = tmp_path / "report.json"
+    control_gold = tmp_path / "control-gold.json"
     packet.write_text(
         json.dumps({
             "schema": "teaching-unit-review-v1",
@@ -420,6 +421,26 @@ def test_cli_binds_full_evidence_to_both_reviewers(tmp_path: Path) -> None:
     packet.write_text(json.dumps(packet_payload) + "\n", encoding="utf-8")
     packet_hash = hashlib.sha256(packet.read_bytes()).hexdigest()
     records_hash = hashlib.sha256(records.read_bytes()).hexdigest()
+    control_gold.write_text(
+        json.dumps({
+            "schema": "teaching-unit-control-gold-v1",
+            "packet_sha256": packet_hash,
+            "records_sha256": records_hash,
+            "controls": {
+                "u0": {
+                    "decision": "reject",
+                    "dimensions": {
+                        "source_faithfulness": "fail",
+                        "specificity": "pass",
+                        "completeness": "pass",
+                        "no_invented_claims": "pass",
+                        "duplicate_free": "pass",
+                    },
+                }
+            },
+        }) + "\n",
+        encoding="utf-8",
+    )
     full_reviews = {
         record_id: {
             **review,
@@ -446,6 +467,7 @@ def test_cli_binds_full_evidence_to_both_reviewers(tmp_path: Path) -> None:
         "--records", str(records),
         "--review-a", str(review_a),
         "--review-b", str(review_b),
+        "--control-gold", str(control_gold),
         "--report", str(report),
         "--mode", "human-gate",
         "--min-items", "4",
