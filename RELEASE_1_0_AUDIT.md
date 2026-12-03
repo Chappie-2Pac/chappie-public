@@ -7,7 +7,48 @@ inhaltlich zusammengestellten Quellenordner voraus: Nach dieser Auswahl darf
 Massendaten weder automatische Relevanzklassifikation noch semantische
 Perfektion. Ein grüner Pytest-Lauf allein gilt nicht als Release-Freigabe.
 
-## Latest recheck (2026-12-03, commit `1ff7e19`)
+## Latest recheck (2026-12-03; code baseline `8440221`)
+
+Diese aktuelle Bilanz dokumentiert den technischen Kandidaten, nicht eine
+menschliche Semantikfreigabe:
+
+- Der breite lokale Builderlauf erzeugte 4.826 Units aus dem operator-
+  kuratierten Quellenbestand; 3.165 sind `accepted`, 1.661 `review`, 0
+  `rejected`. Die strukturelle Prüfung fand keine doppelten IDs und keine
+  unvollständigen oder inkonsistenten Chunk-Gruppen.
+- Der release-ready Gold-Handoff enthält 220 Items: 200 reale,
+  deterministisch akzeptierte Nicht-Control-Units, 10 positive Controls und
+  10 absichtlich negative Review-Controls. Alle 220 Entscheidungen sind
+  `pending`; Preflight und Packet-Validierung sind `ok`, aber
+  `human_gate=blocked` und `promotion=blocked`. Reviewer A/B, separat
+  verfasstes Control-Gold, Agreement und ein nötiger Tiebreaker fehlen.
+- Der Review-Gate-Code prüft nun fail-closed unabhängige Sessions,
+  Entry-Identitäten, Zeitstempel, Attestation- und Content-Hashes,
+  vollständige JSONL-Evidenz, Control-Gold-Urheberschaft und die feste
+  Untergrenze von 200 akzeptierten realen Nicht-Controls. Attestations sind
+  eine operative Auditspur, kein kryptographischer Identitätsbeweis.
+- Root-Pytest besteht mit `611 passed, 1 skipped`, `testsuite.py` mit
+  `536 passed`; die Rust-Unit-Suiten bestehen mit 8 bzw. 5 Tests. Der
+  source-only Download-Kandidat wurde zusätzlich entpackt und getestet.
+- Der Installer wird nicht durch knappen Speicher in einen unsicheren Zustand
+  gezwungen: Beim Check waren etwa 487 MiB frei, während der Bootstrap
+  mindestens 3 GiB (mit LLM 10 GiB) fordert. Bootstrap-Hilfe, bestehende Venv,
+  `pip check`, Rust-Builds und optionale llama.cpp-Pfade wurden geprüft; ein
+  frischer Voll-Bootstrap bleibt bis zu einer Maschine mit ausreichend freiem
+  Speicher offen.
+- `nvidia-smi` sieht eine GTX 1660 Ti mit 6 GiB, aber PyTorch-CUDA,
+  CTranslate2-CUDA und `llama-cli --list-devices` melden keine nutzbare
+  Beschleunigung. Diagnostics endet deshalb mit `STATUS: DEGRADED`;
+  `run_chappie.py` und die Pipeline akzeptieren bloße Treibersichtbarkeit
+  nicht mehr als GPU-Nachweis. Lokale `.venv/bin/cargo` und `.venv/bin/rustc`
+  werden vor Systemtools verwendet.
+- Der absichtliche `1.0.0`-Export bleibt mit Exit 2 blockiert, solange kein
+  vollständiger Human-Handoff und kein bestandener Promotion-Report vorliegen.
+  Es wurde weder gepusht noch getaggt oder veröffentlicht. Die technische
+  Basis ist belastbar; die vollständige 1.0-Abnahme und jede Behauptung
+  semantischer Perfektion sind weiterhin nicht erreicht.
+
+## Historical recheck (older snapshot, retained for audit history)
 
 Diese Bilanz ersetzt für den aktuellen Stand die älteren v12- und Installer-
 Snapshots weiter unten. Sie dokumentiert den reparierten Codezustand, nicht
