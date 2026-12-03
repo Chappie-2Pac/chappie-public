@@ -7,7 +7,7 @@ inhaltlich zusammengestellten Quellenordner voraus: Nach dieser Auswahl darf
 Massendaten weder automatische Relevanzklassifikation noch semantische
 Perfektion. Ein grüner Pytest-Lauf allein gilt nicht als Release-Freigabe.
 
-## Latest recheck (2026-12-03; code baseline `8440221`)
+## Latest recheck (2026-12-03; code baseline `54c498a`)
 
 Diese aktuelle Bilanz dokumentiert den technischen Kandidaten, nicht eine
 menschliche Semantikfreigabe:
@@ -16,7 +16,7 @@ menschliche Semantikfreigabe:
   kuratierten Quellenbestand; 3.165 sind `accepted`, 1.661 `review`, 0
   `rejected`. Die strukturelle Prüfung fand keine doppelten IDs und keine
   unvollständigen oder inkonsistenten Chunk-Gruppen.
-- Der release-ready Gold-Handoff enthält 220 Items: 200 reale,
+- Der explizit source-gebundene release-ready Gold-Handoff v19 enthält 220 Items: 200 reale,
   deterministisch akzeptierte Nicht-Control-Units, 10 positive Controls und
   10 absichtlich negative Review-Controls. Alle 220 Entscheidungen sind
   `pending`; Preflight und Packet-Validierung sind `ok`, aber
@@ -27,15 +27,24 @@ menschliche Semantikfreigabe:
   vollständige JSONL-Evidenz, Control-Gold-Urheberschaft und die feste
   Untergrenze von 200 akzeptierten realen Nicht-Controls. Attestations sind
   eine operative Auditspur, kein kryptographischer Identitätsbeweis.
-- Root-Pytest besteht mit `611 passed, 1 skipped`, `testsuite.py` mit
-  `536 passed`; die Rust-Unit-Suiten bestehen mit 8 bzw. 5 Tests. Der
-  source-only Download-Kandidat wurde zusätzlich entpackt und getestet.
-- Der Installer wird nicht durch knappen Speicher in einen unsicheren Zustand
-  gezwungen: Beim Check waren etwa 487 MiB frei, während der Bootstrap
-  mindestens 3 GiB (mit LLM 10 GiB) fordert. Bootstrap-Hilfe, bestehende Venv,
-  `pip check`, Rust-Builds und optionale llama.cpp-Pfade wurden geprüft; ein
-  frischer Voll-Bootstrap bleibt bis zu einer Maschine mit ausreichend freiem
-  Speicher offen.
+- Root-Pytest besteht mit `612 passed, 1 skipped`, `testsuite.py` mit
+  `537 passed`; die Rust-Unit-Suiten bestehen mit 8 bzw. 5 Tests. Der
+  source-only Download-Kandidat `0.9.0-rc8` enthält 612 Dateien, davon 33
+  bewusst ausgeschlossene interne/Legacy-Dateien, und besteht mit der
+  Entwicklungs-Venv `602 passed, 8 skipped` sowie `535 passed, 2 skipped`.
+- Der vollständige nicht-sudo Download-Installer (`--skip-system`) wurde auf
+  einem frischen Ziel-Environment mit Basisrequirements plus `llm`- und
+  `llama`-Extras ausgeführt: Venv,
+  Rust-Builds, Torch/Transformers/BitsAndBytes, `llama-cpp-python 0.3.38`
+  und Chappie wurden installiert; `pip check` ist sauber. Der separate,
+  SHA256-geprüfte llama.cpp-CPU-Bundle-Installer installierte anschließend
+  Build `12400` von `llama-cli`. In dieser frisch installierten Venv bestehen
+  Pytest und `testsuite.py` erneut mit denselben Zahlen; der exakte TTY/tmux-
+  Start ohne `--allow-cpu` endet nach Menü und Shutdown mit Exit 0.
+- Der Installer verweigert korrekt einen `llm`/`llama`-Lauf auf einem zu kleinen
+  `/dev/shm` (4,7 GiB frei gegenüber 10 GiB Reserve) und läuft nach Wechsel auf
+  das freie Home-Dateisystem erfolgreich durch. Der reine Venv-/Rust-Smoke
+  ohne Pip ist ebenfalls erfolgreich.
 - `nvidia-smi` sieht eine GTX 1660 Ti mit 6 GiB, aber PyTorch-CUDA,
   CTranslate2-CUDA und `llama-cli --list-devices` melden keine nutzbare
   Beschleunigung. Diagnostics endet deshalb mit `STATUS: DEGRADED`;
