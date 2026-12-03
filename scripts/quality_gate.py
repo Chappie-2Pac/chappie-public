@@ -182,7 +182,11 @@ def parse_args() -> argparse.Namespace:
 
 
 def load_jsonl(path: Path) -> Iterable[object]:
-    with path.open("r", encoding="utf-8", errors="ignore") as handle:
+    # Invalid UTF-8 is input corruption, not content that may be silently
+    # discarded.  Failing closed keeps record alignment and provenance
+    # trustworthy; source extraction has already quarantined replacement
+    # characters before this gate is normally reached.
+    with path.open("r", encoding="utf-8") as handle:
         for line in handle:
             line = line.strip()
             if not line:

@@ -150,11 +150,14 @@ def _source_text(record: dict[str, Any], source_root: Path | None) -> tuple[str,
             )
     if resolved_path is not None:
         try:
+            raw = resolved_path.read_bytes()
             return (
-                resolved_path.read_text(encoding="utf-8", errors="replace"),
+                raw.decode("utf-8"),
                 str(resolved_path),
                 None,
             )
+        except UnicodeDecodeError:
+            return "", str(resolved_path), "invalid_utf8"
         except OSError:
             return "", str(resolved_path), "missing_file"
     return "", str(record.get("source_path") or record.get("source") or ""), source_error
@@ -173,6 +176,9 @@ def _fidelity_review(
         return flags
     if source_error == "missing_file":
         flags.append("review_missing_source")
+        return flags
+    if source_error == "invalid_utf8":
+        flags.append("review_source_encoding")
         return flags
     schema = _schema_name(record)
     input_text = _record_input(record, schema)
@@ -249,13 +255,20 @@ def validate(
     groups: dict[tuple[str, str], list[int]] = defaultdict(list)
     group_totals: dict[tuple[str, str], int] = {}
     group_total_values: dict[tuple[str, str], set[int]] = defaultdict(set)
+    parent_metadata_errors: list[dict[str, Any]] = []
     lengths: list[int] = []
     errors: list[dict[str, Any]] = []
     fidelity_reviews: list[dict[str, Any]] = []
     schema_counts: Counter[str] = Counter()
 
-    with path.open("r", encoding="utf-8", errors="replace") as handle:
-        for line_number, raw in enumerate(handle, start=1):
+    with path.open("rb") as handle:
+        for line_number, raw_bytes in enumerate(handle, start=1):
+            try:
+                raw = raw_bytes.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                counts["invalid_utf8"] += 1
+                errors.append({"line": line_number, "kind": "invalid_utf8", "detail": str(exc)})
+                continue
             if not raw.strip():
                 counts["blank_lines"] += 1
                 continue
@@ -304,6 +317,79 @@ def validate(
                 counts["declared_output_truncation"] += 1
             if schema == "instruction_input_output" and record.get("input_boundary_safe") is not True:
                 counts["missing_input_boundary_metadata"] += 1
+            parent_keys = (
+                "source_chunk_index",
+                "source_chunk_total",
+                "source_chunk_char_start",
+                "source_chunk_char_end",
+                "source_chunk_locator",
+                "source_chunk_citation",
+                "source_chunk_excerpt_sha256",
+            )
+            if any(key in record for key in parent_keys):
+                parent_error: dict[str, Any] | None = None
+                parent_index = record.get("source_chunk_index")
+                parent_total = record.get("source_chunk_total")
+                if parent_index is not None or parent_total is not None:
+                    try:
+                        index_value = int(parent_index)
+                        total_value = int(parent_total)
+                        if index_value < 1 or total_value < 1 or index_value > total_value:
+                            raise ValueError
+                    except (TypeError, ValueError):
+                        parent_error = {
+                            "line": line_number,
+                            "kind": "invalid_source_chunk_metadata",
+                            "fields": ["source_chunk_index", "source_chunk_total"],
+                        }
+                start = record.get("source_chunk_char_start")
+                end = record.get("source_chunk_char_end")
+                if parent_error is None and (start is not None or end is not None):
+                    try:
+                        if start is None or end is None or int(start) < 0 or int(end) <= int(start):
+                            raise ValueError
+                    except (TypeError, ValueError):
+                        parent_error = {
+                            "line": line_number,
+                            "kind": "invalid_source_chunk_locator",
+                            "fields": ["source_chunk_char_start", "source_chunk_char_end"],
+                        }
+                parent_locator = record.get("source_chunk_locator")
+                if parent_error is None and parent_locator is not None:
+                    if not isinstance(parent_locator, dict):
+                        parent_error = {
+                            "line": line_number,
+                            "kind": "invalid_source_chunk_locator",
+                            "fields": ["source_chunk_locator"],
+                        }
+                    else:
+                        locator_start = parent_locator.get("char_start")
+                        locator_end = parent_locator.get("char_end")
+                        if locator_start is not None or locator_end is not None:
+                            try:
+                                if (
+                                    locator_start is None
+                                    or locator_end is None
+                                    or int(locator_start) < 0
+                                    or int(locator_end) <= int(locator_start)
+                                ):
+                                    raise ValueError
+                            except (TypeError, ValueError):
+                                parent_error = {
+                                    "line": line_number,
+                                    "kind": "invalid_source_chunk_locator",
+                                    "fields": ["source_chunk_locator"],
+                                }
+                parent_hash = record.get("source_chunk_excerpt_sha256")
+                if parent_error is None and parent_hash and not SHA256_RE.fullmatch(str(parent_hash).strip()):
+                    parent_error = {
+                        "line": line_number,
+                        "kind": "invalid_source_chunk_excerpt_hash",
+                        "fields": ["source_chunk_excerpt_sha256"],
+                    }
+                if parent_error is not None:
+                    counts[parent_error["kind"]] += 1
+                    parent_metadata_errors.append(parent_error)
             if record.get("chunk_index") is not None or record.get("chunk_total") is not None:
                 try:
                     chunk_index = int(record.get("chunk_index"))
@@ -343,6 +429,7 @@ def validate(
     duplicate_ids = sorted(key for key, count in ids.items() if count > 1)
     incomplete_groups = []
     inconsistent_groups = []
+    duplicate_chunk_groups = []
     for (source, section), indices in groups.items():
         expected = set(range(1, group_totals.get((source, section), max(indices)) + 1))
         missing = sorted(expected - set(indices))
@@ -356,10 +443,22 @@ def validate(
                     "declared_totals": sorted(group_total_values[(source, section)]),
                 }
             )
+        duplicate_indices = sorted(
+            index for index, count in Counter(indices).items() if count > 1
+        )
+        if duplicate_indices:
+            duplicate_chunk_groups.append(
+                {
+                    "source": source,
+                    "section": section,
+                    "duplicate_indices": duplicate_indices,
+                }
+            )
 
     counts["duplicate_ids"] = len(duplicate_ids)
     counts["incomplete_chunk_groups"] = len(incomplete_groups)
     counts["inconsistent_chunk_groups"] = len(inconsistent_groups)
+    counts["duplicate_chunk_groups"] = len(duplicate_chunk_groups)
     review_flags = {
         "trailing_cut_markers",
         "missing_required_fields",
@@ -376,12 +475,19 @@ def validate(
         "review_source_file_path",
         "review_source_locator",
         "invalid_chunk_metadata",
+        "invalid_source_chunk_metadata",
+        "invalid_source_chunk_locator",
+        "invalid_source_chunk_excerpt_hash",
+        "review_source_encoding",
+        "invalid_utf8",
     }
     needs_review = bool(
         errors
         or duplicate_ids
         or incomplete_groups
         or inconsistent_groups
+        or duplicate_chunk_groups
+        or parent_metadata_errors
         or any(counts[key] for key in review_flags)
     )
     report = {
@@ -396,8 +502,10 @@ def validate(
         "duplicate_ids": duplicate_ids[:100],
         "incomplete_chunk_groups": incomplete_groups[:100],
         "inconsistent_chunk_groups": inconsistent_groups[:100],
+        "duplicate_chunk_groups": duplicate_chunk_groups[:100],
         "errors": errors[:100],
         "source_fidelity_reviews": fidelity_reviews[:100],
+        "parent_metadata_errors": parent_metadata_errors[:100],
         "semantic_validation": {
             "performed": False,
             "lexical_evidence_check": True,

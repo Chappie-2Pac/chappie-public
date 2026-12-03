@@ -110,6 +110,59 @@ def test_validator_detects_incomplete_chunk_groups(tmp_path):
     assert report["incomplete_chunk_groups"][0]["missing_indices"] == [2]
 
 
+def test_validator_detects_duplicate_chunk_indices_and_bad_parent_coordinates(tmp_path):
+    source = tmp_path / "units.jsonl"
+    records = [
+        {
+            "id": "one",
+            "instruction": "Extract facts.",
+            "input": "First source passage.",
+            "output": "- First source passage.",
+            "source": "source.md",
+            "section": "Section",
+            "chunk_index": 1,
+            "chunk_total": 2,
+            "source_chunk_index": 3,
+            "source_chunk_total": 2,
+            "source_chunk_char_start": 90,
+            "source_chunk_char_end": 40,
+            "input_boundary_safe": True,
+        },
+        {
+            "id": "two",
+            "instruction": "Extract facts.",
+            "input": "Second source passage.",
+            "output": "- Second source passage.",
+            "source": "source.md",
+            "section": "Section",
+            "chunk_index": 1,
+            "chunk_total": 2,
+            "source_chunk_index": 1,
+            "source_chunk_total": 2,
+            "input_boundary_safe": True,
+        },
+    ]
+    source.write_text("\n".join(json.dumps(record) for record in records) + "\n", encoding="utf-8")
+
+    report = validate(source)
+
+    assert report["status"] == "review"
+    assert report["counts"]["duplicate_chunk_groups"] == 1
+    assert report["counts"]["invalid_source_chunk_metadata"] == 1
+    assert report["parent_metadata_errors"][0]["kind"] == "invalid_source_chunk_metadata"
+
+
+def test_validator_reports_invalid_utf8_instead_of_replacing_it(tmp_path):
+    source = tmp_path / "invalid.jsonl"
+    source.write_bytes(b'{"id":"valid","instruction":"Extract","input":"text","output":"fact"}\xff\n')
+
+    report = validate(source)
+
+    assert report["status"] == "review"
+    assert report["counts"]["invalid_utf8"] == 1
+    assert report["errors"][0]["kind"] == "invalid_utf8"
+
+
 def test_validator_reports_source_fidelity_without_deleting_units(tmp_path):
     source_root = tmp_path / "sources"
     source_root.mkdir()

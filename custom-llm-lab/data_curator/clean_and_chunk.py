@@ -275,6 +275,14 @@ def _chunk_payload(
         if "char_start" in locator or "char_end" in locator:
             payload["source_chunk_locator"] = locator
     payload["chunk_span_scope"] = "input_record_text"
+    # Keep the remaining parent evidence under the same namespace as the
+    # parent range.  Rust and Python must expose the same nested provenance;
+    # otherwise switching engines silently loses the citation/hash that lets
+    # a reviewer identify the parent excerpt.
+    if item.get("citation") is not None:
+        payload["source_chunk_citation"] = item["citation"]
+    if item.get("source_excerpt_sha256") is not None:
+        payload["source_chunk_excerpt_sha256"] = item["source_excerpt_sha256"]
     payload.update(
         {
             "text": text,

@@ -43,6 +43,31 @@ def test_quality_gate_marks_review_cases_and_rejects_only_empty(tmp_path):
     assert summary["dropped_duplicate"] == 0
 
 
+def test_quality_gate_rejects_invalid_utf8_jsonl_instead_of_shifting_records(tmp_path):
+    source = tmp_path / "invalid.jsonl"
+    output = tmp_path / "quality.jsonl"
+    report = tmp_path / "report.json"
+    source.write_bytes(b'{"id":"valid","text":"valid source"}\xff\n')
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "scripts/quality_gate.py",
+            "--input", str(source),
+            "--output", str(output),
+            "--report", str(report),
+            "--min-chars", "1",
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode != 0
+    assert not output.exists()
+    assert not report.exists()
+
+
 def test_quality_gate_keyword_filter_excludes_misses_and_reviews_missing_metadata(tmp_path):
     source = tmp_path / "input.jsonl"
     output = tmp_path / "quality.jsonl"

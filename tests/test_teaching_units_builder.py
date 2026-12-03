@@ -309,3 +309,76 @@ def test_builder_deduplicates_identical_source_bytes_by_default(tmp_path):
     assert {record["source_file"] for record in records} == {first.name}
     report = json.loads((tmp_path / "teaching_units.source-report.json").read_text(encoding="utf-8"))
     assert any("duplicate_source" in event["flags"] for event in report["events"])
+
+
+def test_jsonl_builder_preserves_nested_parent_provenance_and_deduplicates_rows(tmp_path):
+    input_jsonl = tmp_path / "chunks.jsonl"
+    text = "A parent chunk contains a complete, reviewable source fact. " * 12
+    first = {
+        "id": "volatile-a",
+        "text": text,
+        "source_path": "lesson.txt",
+        "source_file": "lesson.txt",
+        "source_sha256": "a" * 64,
+        "chunk_index": 1,
+        "chunk_total": 2,
+        "source_chunk_index": 4,
+        "source_chunk_total": 7,
+        "source_chunk_char_start": 1200,
+        "source_chunk_char_end": 1800,
+        "source_chunk_locator": {"kind": "source_chunk", "char_start": 1200, "char_end": 1800},
+        "source_chunk_citation": "lesson.txt :: parent 4",
+        "source_chunk_excerpt_sha256": "b" * 64,
+        "chunk_span_scope": "input_record_text",
+    }
+    second = dict(first)
+    second.update(
+        {
+            "id": "volatile-b",
+            "chunk_index": 2,
+            "source_chunk_index": 5,
+            "source_chunk_char_start": 1800,
+            "source_chunk_char_end": 2400,
+            "source_chunk_locator": {"kind": "source_chunk", "char_start": 1800, "char_end": 2400},
+            "source_chunk_citation": "lesson.txt :: parent 5",
+        }
+    )
+    # Same stable source row, different volatile ID: it must not be emitted twice.
+    duplicate = dict(first)
+    duplicate["id"] = "volatile-duplicate"
+    input_jsonl.write_text(
+        "\n".join(json.dumps(item) for item in (first, second, duplicate)) + "\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "teaching_units.jsonl"
+
+    subprocess.run(
+        [
+            sys.executable,
+            str(Path("scripts") / "build_teaching_units.py"),
+            "--input-jsonl", str(input_jsonl),
+            "--output", str(output),
+            "--min-chars", "20",
+            "--max-input-chars", "140",
+            "--overlap-chars", "10",
+        ],
+        check=True,
+    )
+
+    records = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+    assert len(records) > 2
+    assert len({record["unit_id"] for record in records}) == len(records)
+    assert {record["source_chunk_index"] for record in records} == {4, 5}
+    assert {record["source_id"] for record in records} == {
+        records[0]["source_id"],
+        next(record["source_id"] for record in records if record["source_chunk_index"] == 5),
+    }
+    for record in records:
+        assert record["chunk_span_scope"] == "input_record_text"
+        assert record["source_locator"]["scope"] == "input_record_text"
+        assert record["source_chunk_locator"]["kind"] == "source_chunk"
+        assert len(record["source_chunk_excerpt_sha256"]) == 64
+
+    report = json.loads((tmp_path / "teaching_units.source-report.json").read_text(encoding="utf-8"))
+    assert report["skipped"] == 1
+    assert any("duplicate_jsonl_record" in event["flags"] for event in report["events"])

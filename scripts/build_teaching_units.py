@@ -15,7 +15,7 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 _DATA_CURATOR = Path(__file__).resolve().parents[1] / "custom-llm-lab" / "data_curator"
 if str(_DATA_CURATOR) not in sys.path:
@@ -46,6 +46,18 @@ class Section:
     source_sha256: str = ""
     extraction_method: str = ""
     source_normalization_flags: List[str] = field(default_factory=list)
+    # A JSONL input may already be a chunk of a larger source.  These fields
+    # preserve that parent coordinate system while this builder creates a new
+    # child chunk coordinate system for the teaching-unit input.
+    source_chunk_index: Optional[int] = None
+    source_chunk_total: Optional[int] = None
+    source_chunk_char_start: Optional[int] = None
+    source_chunk_char_end: Optional[int] = None
+    source_chunk_locator: Optional[Dict[str, Any]] = None
+    source_chunk_citation: str = ""
+    source_chunk_excerpt_sha256: str = ""
+    chunk_span_scope: str = ""
+    source_record_key: str = ""
 
 
 def _source_sha256(source: str) -> str:
@@ -67,6 +79,126 @@ def _normalize_source_text(text: str) -> tuple[str, List[str]]:
     if "\ufffd" in text:
         flags.append("source_replacement_char")
     return text, list(dict.fromkeys(flags))
+
+
+def _optional_int(value: object) -> Optional[int]:
+    """Return a real integer coordinate, or None for absent/malformed input."""
+
+    if isinstance(value, bool) or value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _first_present(payload: dict, *keys: str) -> object:
+    for key in keys:
+        if key in payload and payload[key] is not None:
+            return payload[key]
+    return None
+
+
+def _parent_metadata(payload: dict) -> dict[str, object]:
+    """Read an existing chunk as parent metadata without reusing its ranges.
+
+    ``clean_and_chunk`` namespaces the upstream coordinates as
+    ``source_chunk_*``.  Older JSONL producers put those same coordinates at
+    the top level, so support both layouts while keeping the new child range
+    separate.
+    """
+
+    namespaced = any(
+        key in payload
+        for key in (
+            "source_chunk_index",
+            "source_chunk_total",
+            "source_chunk_char_start",
+            "source_chunk_char_end",
+            "source_chunk_locator",
+            "source_chunk_citation",
+            "source_chunk_excerpt_sha256",
+        )
+    )
+    if namespaced:
+        return {
+            "source_chunk_index": _optional_int(payload.get("source_chunk_index")),
+            "source_chunk_total": _optional_int(payload.get("source_chunk_total")),
+            "source_chunk_char_start": _optional_int(payload.get("source_chunk_char_start")),
+            "source_chunk_char_end": _optional_int(payload.get("source_chunk_char_end")),
+            "source_chunk_locator": (
+                dict(payload["source_chunk_locator"])
+                if isinstance(payload.get("source_chunk_locator"), dict)
+                else None
+            ),
+            "source_chunk_citation": str(payload.get("source_chunk_citation") or ""),
+            "source_chunk_excerpt_sha256": str(
+                payload.get("source_chunk_excerpt_sha256") or ""
+            ),
+            "chunk_span_scope": str(payload.get("chunk_span_scope") or "input_record_text"),
+        }
+    has_parent = any(
+        payload.get(key) is not None
+        for key in ("chunk_index", "chunk_total", "chunk_count", "char_start", "char_end")
+    ) or isinstance(payload.get("source_locator"), dict)
+    if not has_parent:
+        return {
+            "source_chunk_index": None,
+            "source_chunk_total": None,
+            "source_chunk_char_start": None,
+            "source_chunk_char_end": None,
+            "source_chunk_locator": None,
+            "source_chunk_citation": "",
+            "source_chunk_excerpt_sha256": "",
+            "chunk_span_scope": "",
+        }
+    return {
+        "source_chunk_index": _optional_int(payload.get("chunk_index")),
+        "source_chunk_total": _optional_int(_first_present(payload, "chunk_total", "chunk_count")),
+        "source_chunk_char_start": _optional_int(payload.get("char_start")),
+        "source_chunk_char_end": _optional_int(payload.get("char_end")),
+        "source_chunk_locator": (
+            dict(payload["source_locator"])
+            if isinstance(payload.get("source_locator"), dict)
+            else None
+        ),
+        "source_chunk_citation": str(payload.get("citation") or ""),
+        "source_chunk_excerpt_sha256": str(payload.get("source_excerpt_sha256") or ""),
+        "chunk_span_scope": "input_record_text",
+    }
+
+
+def _jsonl_record_key(
+    payload: dict,
+    *,
+    text: str,
+    source: str,
+    source_path: str,
+    source_file: str,
+    source_sha256: str,
+    parent: dict[str, object],
+) -> str:
+    """Create a stable identity that excludes volatile record IDs.
+
+    Distinct parent ranges or chunk indices remain distinct.  Exact repeated
+    records, including rows that only differ in a generated UUID, collapse to
+    one source record instead of producing duplicate teaching units.
+    """
+
+    identity = {
+        "source": source,
+        "source_path": source_path,
+        "source_file": source_file,
+        "source_sha256": source_sha256,
+        "text": text,
+        "input_chunk_index": payload.get("chunk_index"),
+        "input_chunk_total": _first_present(payload, "chunk_total", "chunk_count"),
+        "input_char_start": payload.get("char_start"),
+        "input_char_end": payload.get("char_end"),
+        "parent": parent,
+    }
+    encoded = json.dumps(identity, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def _is_quarantined_source(flags: Iterable[str]) -> bool:
@@ -94,6 +226,11 @@ def parse_args() -> argparse.Namespace:
         "--allow-duplicate-sources",
         action="store_true",
         help="Keep distinct files with identical source bytes (review duplicates later)",
+    )
+    parser.add_argument(
+        "--allow-duplicate-input-records",
+        action="store_true",
+        help="Keep repeated JSONL records instead of skipping exact source-record duplicates",
     )
     return parser.parse_args()
 
@@ -136,15 +273,39 @@ def _iter_texts_from_jsonl(
     path: Path,
     *,
     source_reports: Optional[List[dict]] = None,
+    deduplicate_records: bool = True,
 ) -> Iterable[Section]:
+    seen_records: set[str] = set()
     with path.open("r", encoding="utf-8") as handle:
-        for line in handle:
+        for line_number, line in enumerate(handle, start=1):
             line = line.strip()
             if not line:
                 continue
             try:
                 payload = json.loads(line)
             except json.JSONDecodeError:
+                if source_reports is not None:
+                    source_reports.append(
+                        {
+                            "source": str(path),
+                            "action": "skipped",
+                            "flags": ["invalid_json"],
+                            "line": line_number,
+                            "reason": "json_decode_failed",
+                        }
+                    )
+                continue
+            if not isinstance(payload, dict):
+                if source_reports is not None:
+                    source_reports.append(
+                        {
+                            "source": str(path),
+                            "action": "skipped",
+                            "flags": ["invalid_record"],
+                            "line": line_number,
+                            "reason": "jsonl_record_is_not_object",
+                        }
+                    )
                 continue
             text = (
                 payload.get("text")
@@ -175,15 +336,48 @@ def _iter_texts_from_jsonl(
             source_sha256 = str(payload.get("source_sha256") or "")
             if not source_sha256:
                 source_sha256 = _source_sha256(source_path)
+            source_file = str(payload.get("source_file") or Path(source_path).name)
+            parent = _parent_metadata(payload)
+            record_key = _jsonl_record_key(
+                payload,
+                text=text,
+                source=str(source),
+                source_path=source_path,
+                source_file=source_file,
+                source_sha256=source_sha256,
+                parent=parent,
+            )
+            if deduplicate_records and record_key in seen_records:
+                if source_reports is not None:
+                    source_reports.append(
+                        {
+                            "source": source_path,
+                            "action": "skipped",
+                            "flags": ["duplicate_jsonl_record"],
+                            "line": line_number,
+                            "reason": "same_source_record_seen_before",
+                        }
+                    )
+                continue
+            seen_records.add(record_key)
             yield Section(
                 title="Extracted Text",
                 body=text,
                 source=str(source),
                 source_path=source_path,
-                source_file=str(payload.get("source_file") or Path(source_path).name),
+                source_file=source_file,
                 source_sha256=source_sha256,
                 extraction_method=str(payload.get("extraction_method") or "jsonl_input"),
                 source_normalization_flags=normalization_flags,
+                source_chunk_index=parent["source_chunk_index"],
+                source_chunk_total=parent["source_chunk_total"],
+                source_chunk_char_start=parent["source_chunk_char_start"],
+                source_chunk_char_end=parent["source_chunk_char_end"],
+                source_chunk_locator=parent["source_chunk_locator"],
+                source_chunk_citation=str(parent["source_chunk_citation"]),
+                source_chunk_excerpt_sha256=str(parent["source_chunk_excerpt_sha256"]),
+                chunk_span_scope=str(parent["chunk_span_scope"]),
+                source_record_key=record_key,
             )
 
 
@@ -377,6 +571,30 @@ def _stable_source_id(section: Section) -> str:
 
     source_key = section.source_sha256 or section.source_path or section.source
     payload = f"{source_key}\n{section.source_file or Path(section.source).name}"
+    # JSONL rows can represent different parent chunks of the same physical
+    # source.  Include the row identity (or explicit parent coordinates) so
+    # their child chunk groups and unit IDs cannot collide.
+    if section.source_record_key:
+        payload += f"\nrecord={section.source_record_key}"
+    elif any(
+        value is not None
+        for value in (
+            section.source_chunk_index,
+            section.source_chunk_total,
+            section.source_chunk_char_start,
+            section.source_chunk_char_end,
+        )
+    ) or section.source_chunk_locator or section.source_chunk_citation:
+        parent = {
+            "index": section.source_chunk_index,
+            "total": section.source_chunk_total,
+            "char_start": section.source_chunk_char_start,
+            "char_end": section.source_chunk_char_end,
+            "locator": section.source_chunk_locator,
+            "citation": section.source_chunk_citation,
+            "excerpt_sha256": section.source_chunk_excerpt_sha256,
+        }
+        payload += "\nparent=" + json.dumps(parent, ensure_ascii=False, sort_keys=True)
     return f"src_{hashlib.sha256(payload.encode('utf-8')).hexdigest()[:24]}"
 
 
@@ -433,9 +651,14 @@ def _iter_sections(
     max_file_bytes: int,
     source_reports: Optional[List[dict]] = None,
     deduplicate_sources: bool = True,
+    deduplicate_input_records: bool = True,
 ) -> Iterable[Section]:
     if input_jsonl and input_jsonl.exists():
-        yield from _iter_texts_from_jsonl(input_jsonl, source_reports=source_reports)
+        yield from _iter_texts_from_jsonl(
+            input_jsonl,
+            source_reports=source_reports,
+            deduplicate_records=deduplicate_input_records,
+        )
         return
 
     paths: Iterable[Path] = []
@@ -576,6 +799,33 @@ def build_units(
                     window_text=window_text,
                 )
             )
+            if any(
+                value is not None
+                for value in (
+                    section.source_chunk_index,
+                    section.source_chunk_total,
+                    section.source_chunk_char_start,
+                    section.source_chunk_char_end,
+                )
+            ) or section.source_chunk_locator or section.source_chunk_citation:
+                record["chunk_span_scope"] = section.chunk_span_scope or "input_record_text"
+                if section.source_chunk_index is not None:
+                    record["source_chunk_index"] = section.source_chunk_index
+                if section.source_chunk_total is not None:
+                    record["source_chunk_total"] = section.source_chunk_total
+                if section.source_chunk_char_start is not None:
+                    record["source_chunk_char_start"] = section.source_chunk_char_start
+                if section.source_chunk_char_end is not None:
+                    record["source_chunk_char_end"] = section.source_chunk_char_end
+                if section.source_chunk_locator is not None:
+                    record["source_chunk_locator"] = dict(section.source_chunk_locator)
+                if section.source_chunk_citation:
+                    record["source_chunk_citation"] = section.source_chunk_citation
+                if section.source_chunk_excerpt_sha256:
+                    record["source_chunk_excerpt_sha256"] = section.source_chunk_excerpt_sha256
+                locator = record.get("source_locator")
+                if isinstance(locator, dict):
+                    locator["scope"] = record["chunk_span_scope"]
             if section.source_normalization_flags:
                 record["source_normalization_flags"] = list(section.source_normalization_flags)
                 locator = record.get("source_locator")
@@ -607,6 +857,7 @@ def main() -> None:
         max_file_bytes=args.max_file_bytes,
         source_reports=source_reports,
         deduplicate_sources=not args.allow_duplicate_sources,
+        deduplicate_input_records=not args.allow_duplicate_input_records,
     )
 
     units = build_units(

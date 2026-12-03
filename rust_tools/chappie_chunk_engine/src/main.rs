@@ -473,6 +473,10 @@ mod tests {
         map.insert("char_end".to_string(), json!(80));
         map.insert("citation".to_string(), json!("parent chars=40-80"));
         map.insert(
+            "source_excerpt_sha256".to_string(),
+            json!("b".repeat(64)),
+        );
+        map.insert(
             "source_locator".to_string(),
             json!({"char_start": 40, "char_end": 80}),
         );
@@ -483,6 +487,14 @@ mod tests {
         assert!(!map.contains_key("char_end"));
         assert_eq!(map.get("source_chunk_char_start"), Some(&json!(40)));
         assert_eq!(map.get("source_chunk_char_end"), Some(&json!(80)));
+        assert_eq!(
+            map.get("source_chunk_citation"),
+            Some(&json!("parent chars=40-80"))
+        );
+        assert_eq!(
+            map.get("source_chunk_excerpt_sha256"),
+            Some(&json!("b".repeat(64)))
+        );
         assert!(map.contains_key("source_chunk_locator"));
         assert_eq!(map.get("chunk_span_scope"), Some(&json!("input_record_text")));
     }

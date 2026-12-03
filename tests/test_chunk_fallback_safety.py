@@ -105,6 +105,8 @@ def test_chunk_payload_keeps_provenance_and_nested_chunk_indices() -> None:
             "char_start": 100,
             "char_end": 140,
             "source_locator": {"char_start": 100, "char_end": 140},
+            "citation": "lesson.md :: parent [section_chars=100-140]",
+            "source_excerpt_sha256": "b" * 64,
         },
         text="chunk body",
         source_key="/tmp/lesson.md",
@@ -120,6 +122,8 @@ def test_chunk_payload_keeps_provenance_and_nested_chunk_indices() -> None:
     assert payload["source_chunk_char_start"] == 100
     assert payload["source_chunk_char_end"] == 140
     assert payload["source_chunk_locator"]["char_end"] == 140
+    assert payload["source_chunk_citation"].startswith("lesson.md :: parent")
+    assert payload["source_chunk_excerpt_sha256"] == "b" * 64
     assert "char_start" not in payload
     assert "char_end" not in payload
     assert payload["chunk_span_scope"] == "input_record_text"
