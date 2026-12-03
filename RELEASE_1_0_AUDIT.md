@@ -16,7 +16,7 @@ menschliche Semantikfreigabe:
   kuratierten Quellenbestand; 3.165 sind `accepted`, 1.661 `review`, 0
   `rejected`. Die strukturelle Prüfung fand keine doppelten IDs und keine
   unvollständigen oder inkonsistenten Chunk-Gruppen.
-- Der explizit source-gebundene release-ready Gold-Handoff v19 enthält 220 Items: 200 reale,
+- Der explizit source-gebundene release-ready Gold-Handoff v21 enthält 220 Items: 200 reale,
   deterministisch akzeptierte Nicht-Control-Units, 10 positive Controls und
   10 absichtlich negative Review-Controls. Alle 220 Entscheidungen sind
   `pending`; Preflight und Packet-Validierung sind `ok`, aber
