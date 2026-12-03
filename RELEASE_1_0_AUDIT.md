@@ -136,7 +136,8 @@ Goldstandard mit Tiebreaker jedoch ein offener Gate-Punkt.
       Quellenstützung, Quellen-/Ausgabedeckung, Kürzungen, Provenienzform,
       Quality-Flags und Duplikatrisiken; sie kann dieselben Kennzahlen mit
       `--records` gegen vollständige, hashgebundene Evidenz berechnen. Ihr
-      Ergebnis bleibt immer `blocked`.
+      diagnostischer `preflight_status` kann `ok` sein; eine Promotion bleibt
+      unabhängig davon immer `blocked`, bis das Human-Gate bestanden ist.
 - [x] Eine lokale, checkpoint-fähige LLM-Triage hydratisiert vollständige
       JSONL-Evidenz, bindet Packet- und Quellen-Datei-Hashes, bleibt bei
       Unsicherheit pending und kennzeichnet ihre Ergebnisse als
@@ -155,10 +156,13 @@ Goldstandard mit Tiebreaker jedoch ein offener Gate-Punkt.
       Duplikat-Gates bestehen. Ausgaben tragen die Freigabebasis
       `operator_curated_source_set`; semantische Human-Review wird nicht
       behauptet.
-- [ ] Optionaler semantischer Goldstandard mit 200 realen Units, 20
+- [ ] Vollständiger semantischer Goldstandard mit 200 realen Units, 20
       Kontrollfällen, zwei unabhängigen Reviewern, Tiebreaker und gemessenen
-      Release-Metriken: fuer die kuratierte 1.0 nicht erforderlich, fuer eine
-      unabhaengige Behauptung semantischer Perfektion weiterhin offen.
+      Release-Metriken. Dieser Gate-Punkt ist für die hier angestrebte
+      vollständige 1.0-Abnahme und jede Behauptung semantischer Perfektion
+      erforderlich. Der operator-kuratierte Betriebsmodus bleibt als bewusst
+      begrenzte Nutzungsmöglichkeit dokumentiert, ersetzt dieses Human-Gate
+      aber nicht.
 - [x] Bekannte schlechte Einheiten werden als Regressionstest abgewiesen.
 - [x] Repair-Schritte sind nicht-destruktiv und erzeugen Vorher/Nachher-Reports.
 
@@ -268,19 +272,20 @@ Goldstandard mit Tiebreaker jedoch ein offener Gate-Punkt.
   nicht semantische oder menschliche Freigabe und darf nicht gegen den
   kanonischen, aktuellen Review-Bericht mit `promotion: blocked` gelesen
   werden. Der Public-Exporter liest diesen `work/`-Baum nicht.
-- Aus dem Quality-Gate-Lauf wurde ein reproduzierbares Review-Paket mit 1.788
-  markierten Units und ausstehender Rubrik erzeugt. Die Paketvalidierung meldet
-  1.788 `pending` und `promotion: blocked`; der Review-Pfad hat keine
-  Promotion-Semantik. Der separate Trainingsvertrag blockiert zusätzlich
-  Quality-/Provenienz-Reviews vor jedem lokalen Trainer.
-- Die nicht-promotende Vorprüfung des aktuellen 200er-Gold-Packets erfasste
-  20 Controls und 200 `pending`-Entscheidungen gegen die vollständige,
-  hashgebundene JSONL-Evidenz. 180 Units tragen mindestens ein vorhandenes
-  Quality-Flag; 32 Units liegen in 16 identischen Ausgabegruppen. 20 Units
-  waren in dieser Volltext-Vorprüfung risikofrei. Packet-Auszugkürzungen
-  werden dabei nicht fälschlich als Volltext-Risiko gezählt; auch der
-  Volltextbericht bleibt `promotion: blocked`, weil die Vorprüfung keine
-  semantische oder menschliche Freigabe ersetzt.
+- Ein historischer Quality-Gate-Lauf erzeugte ein reproduzierbares Review-
+  Paket mit 1.788 markierten Units und ausstehender Rubrik. Die damalige
+  Paketvalidierung meldete 1.788 `pending` und `promotion: blocked`; dieser
+  Lauf ist nicht der aktuelle v11-Gold-Packet-Nachweis. Der Review-Pfad hat
+  keine Promotion-Semantik. Der separate Trainingsvertrag blockiert
+  zusätzlich Quality-/Provenienz-Reviews vor jedem lokalen Trainer.
+- Die nicht-promotende Vorprüfung des aktuellen v11-200er-Gold-Packets
+  erfasste 20 Controls und 200 `pending`-Entscheidungen gegen die
+  vollständige, hashgebundene JSONL-Evidenz. 180 Units tragen mindestens ein
+  vorhandenes Quality-Flag; 20 Units liegen in 10 identischen Ausgabegruppen.
+  20 Units waren in dieser Volltext-Vorprüfung risikofrei. Packet-
+  Auszugkürzungen werden dabei nicht fälschlich als Volltext-Risiko gezählt;
+  auch der Volltextbericht bleibt `promotion: blocked`, weil die Vorprüfung
+  keine semantische oder menschliche Freigabe ersetzt.
 - Der Curator-Export des historischen DB-Bestands ergab 66 akzeptierte,
   1.959 Review- und 2 verworfene Records. Die 1.879 Quellen ohne explizite
   Review-Entscheidung bleiben fail-closed außerhalb des Trainingssets.
@@ -289,7 +294,7 @@ Goldstandard mit Tiebreaker jedoch ein offener Gate-Punkt.
 - Der Public-Exporter normalisiert `source_ref` jetzt auf eine Commit-SHA,
   auch wenn versehentlich eine `^{tree}`-Referenz angegeben wird; das Manifest
   bleibt dadurch mit dem tatsächlich archivierten Git-Tree gebunden.
-- Der aktuelle Source-only-Public-Kandidat aus dem geprüften `HEAD` enthielt 597
+- Der aktuelle Source-only-Public-Kandidat aus dem geprüften `HEAD` enthielt 598
   Quelldateien und schloss 33 bewusst interne/private Pfade aus, davon 7
   historische Legacy-Ollama-Dateien. Manifest, SHA-256-Inventar, Dateimodi,
   `1.0.0`-Metadaten und der darin eingetragene Quellcommit wurden gegen den
@@ -297,12 +302,18 @@ Goldstandard mit Tiebreaker jedoch ein offener Gate-Punkt.
   gegen die Exportausgabe verifiziert.
   Das Archiv wurde in einen frischen Ordner entpackt; `.git`, `.venv`,
   Nutzerarbeitsdateien und Laufzeitdaten waren nicht Bestandteil des Archivs.
-  Der Voll-Installer lief dort interaktiv mit System-Rust/Cargo und baute beide
-  Rust-Release-Binaries. Danach liefen im frischen Installationsbaum `pytest`
-  mit `536 passed, 8 skipped`, `testsuite.py` mit `474 passed, 2 skipped` und
-  die Curator-Tests mit `62 passed, 5 skipped`. Diagnostics meldeten keine
-  erforderlichen fehlenden Abhängigkeiten; `whisper` und `llama-cli` blieben
-  als optionale Grenzen sichtbar, die Python-Llama-Bindung war importierbar.
+  Der Voll-Installer lief im frischen Public-Tree des letzten vollständigen
+  Installationslaufs mit System-Rust/Cargo und baute beide Rust-Release-
+  Binaries. Der danach geprüfte, funktionsgleiche Public-Tree `66e6b45`
+  (HEAD ergänzt hier nur Audit-Dokumentation und das v11-Beispielmanifest)
+  lief im exportierten Source-Tree mit `pytest` `544 passed, 8 skipped`,
+  `testsuite.py` `481 passed, 2 skipped` und Curator-Suite `47 passed`.
+  Die frische Installationsumgebung wurde für diesen Funktionsstand aus dem
+  vorherigen Installerlauf wiederverwendet; ein zweiter 5-GB-Downloadlauf
+  wäre kein zusätzlicher Codebeleg. Diagnostics meldeten keine erforderlichen
+  fehlenden Abhängigkeiten nach dem Rust-Build; `whisper` und `llama-cli`
+  blieben als optionale Grenzen sichtbar, die Python-Llama-Bindung war
+  importierbar.
   Die CUDA-Initialisierungswarnung der vorhandenen Laufzeitumgebung blieb
   reproduzierbar und wird nicht als GPU-Erfolg verschwiegen.
 - Im selben frischen Baum lief der Non-TTY-CLI-Aufruf kontrolliert mit Exit 2
