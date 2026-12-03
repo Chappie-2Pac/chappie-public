@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+import scripts.llm_review_teaching_packet as review_script
 from scripts.llm_review_teaching_packet import (
     REVIEW_DIMENSIONS,
     ReviewFormatError,
@@ -265,3 +266,26 @@ def test_automated_review_requires_packet_input_hash_for_full_records(tmp_path: 
             retries=0,
             llm=_FakeLLM([]),
         )
+
+
+def test_cli_reports_backend_load_failure_without_traceback(monkeypatch, capsys) -> None:
+    def fail_backend(*_args, **_kwargs):
+        raise RuntimeError("CUDA unknown error")
+
+    monkeypatch.setattr(review_script, "review_packet", fail_backend)
+
+    result = review_script.main(
+        [
+            "--input",
+            "/tmp/packet.json",
+            "--output",
+            "/tmp/review.json",
+            "--reviewer",
+            "automated-test",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert result == 2
+    assert "llm_review_teaching_packet: CUDA unknown error" in captured.err
+    assert "Traceback" not in captured.err

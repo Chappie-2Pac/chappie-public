@@ -785,7 +785,12 @@ def main(argv: list[str] | None = None) -> int:
             max_input_tokens=args.max_input_tokens,
             only_ids=only_ids,
         )
-    except (OSError, ValueError, JSONDecodeError) as exc:
+    except (OSError, ValueError, JSONDecodeError, RuntimeError) as exc:
+        # Model loading happens before item-level fail-closed handling.  A
+        # broken CUDA runtime, missing backend, or incompatible local model
+        # must therefore be reported as a concise blocked run instead of an
+        # unhandled traceback that leaves the reviewer guessing whether the
+        # packet or the environment is at fault.
         print(f"llm_review_teaching_packet: {exc}", file=sys.stderr)
         return 2
     print(
