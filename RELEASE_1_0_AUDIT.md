@@ -180,8 +180,10 @@ Goldstandard mit Tiebreaker jedoch ein offener Gate-Punkt.
 - Die QA-Härtungen sind in den lokalen QA-Commits enthalten; der Public-
   Exporter liest genau den Git-Tree und schreibt den exakten Commit in sein
   Manifest.
-- Aktueller QA-Lauf: Root-Suite `533 passed, 1 skipped`, `testsuite.py`
-  `465 passed` und Curator-Suite `68 passed`.
+- Aktueller QA-Lauf: Root-Suite `553 passed, 1 skipped`, `testsuite.py`
+  `482 passed` und Curator-Suite `54 passed`; der exakte Public-Tree-Test
+  (Commit `66e6b45`) ergab `544 passed, 8 skipped`, `481 passed, 2 skipped`
+  und `47 passed`.
 - Ein PDF-End-to-End-Lauf meldete `diagnostics=4`, `recoveries=4`,
   `failures=0`; echte unreparierte Extraktionsfehler führen jetzt zu Exit 1.
 - Das Gold-Set `quality_fixtures/example_run_intro.*` läuft mit vollständiger
@@ -205,17 +207,20 @@ Goldstandard mit Tiebreaker jedoch ein offener Gate-Punkt.
   5.085 provenance-vollstaendige Units aus 2.598 von 2.627 Inhaltsquellen;
   die 29 nicht-lehrhaltigen Kurzdateien sind mit Hash und Klassifikation im
   Coverage-Fixture nachvollziehbar, die deterministische Inhaltsabdeckung ist
-  damit 1.0. Das Quality-Gate behielt alle 5.085 Units, akzeptierte 3.474 und
-  routete 1.611 zur Review. Die aktuellen Review-Signale sind 704
-  Encoding-, 617 Noise-, 223 Duplicate-, 147 Near-Duplicate-, 22
-  Kursmetadaten-, 18 Short- und 1 Extractive-Fidelity-Faehnchen; 554
-  Near-Duplicate-Paare wurden erkannt. Die Strukturvalidierung meldet keine
-  doppelten IDs und keine unvollstaendigen oder inkonsistenten Chunk-Gruppen,
-  aber 1 Unit mit NUL-beschaedigter Quelle bleibt korrekt in `review`.
+  damit 1.0. Das korrigierte Quality-Gate behielt alle 5.085 Units,
+  akzeptierte 3.793 und routete 1.292 zur Review. Die aktuellen Review-Signale
+  sind 545 Encoding-, 816 Source-Encoding-, 273 Noise-, 223 Duplicate-, 147
+  Near-Duplicate-, 19 Kursmetadaten-, 18 Short- und 1
+  Extractive-Fidelity-Faehnchen; 554 Near-Duplicate-Paare wurden erkannt.
+  Quellenintegrität wird blockweise über die komplette referenzierte Datei
+  geprüft; erwartete Form-Feed-Seitenumbrüche bleiben erlaubt. Die
+  Strukturvalidierung meldet keine doppelten IDs und keine unvollstaendigen
+  oder inkonsistenten Chunk-Gruppen, aber 1 Unit mit NUL-beschaedigter Quelle
+  bleibt korrekt in `review`.
   Der reproduzierbare Lauf ist deshalb keine universelle semantische Abnahme
   beliebiger Rohdaten; fuer den kuratierten 1.0-Betriebsmodus sind seine
   Kennzahlen, Warnungen und Packet-Hashes als Betreiber-Reviewmaterial in
-  `quality_fixtures/broad_v9_gold_200_manifest.example.json` festgehalten.
+  `quality_fixtures/broad_v11_gold_200_manifest.example.json` festgehalten.
   Eine ausdrueckliche semantische Perfektionsbehauptung bleibt an die optionale
   200-Unit-Human-Review gebunden.
 - Der historische Belastungstest mit etwa 500 GB Rohdaten und rund zwei Tagen
