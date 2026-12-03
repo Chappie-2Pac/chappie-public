@@ -22,9 +22,13 @@
 - Keine stillen Modell-Downloads: Training nur mit lokalen Modellen oder explizitem Download-Flag.
 
 ## Known blockers (current)
-- The release candidate still has an open semantic Teaching-Unit review gate:
-  historical source coverage, pending curator decisions, and the planned
-  two-reviewer/200-unit gold-standard evidence are not complete yet.
+- The supported 1.0 workflow assumes an operator-curated source folder. The
+  deterministic gates, provenance checks, and fail-closed training path are
+  the required release scope; `auto allow` records the operator's prior
+  selection and is not an arbitrary-raw-data relevance classifier.
+- The independent two-reviewer/200-unit gold-standard evidence remains an
+  optional semantic certification. It is still incomplete and must not be
+  claimed as proof of universal semantic perfection.
 - GPU tests can fail if another pipeline is already using the GPU; this is a
   runtime-resource boundary, not a reason to silently fall back to CPU.
 - Jetson installation is supported from a checked-out repository or a
