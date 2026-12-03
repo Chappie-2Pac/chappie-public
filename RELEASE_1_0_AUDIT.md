@@ -194,10 +194,12 @@ Gate-Punkt.
 - Die QA-Härtungen sind in den lokalen QA-Commits enthalten; der Public-
   Exporter liest genau den Git-Tree und schreibt den exakten Commit in sein
   Manifest.
-- Aktueller QA-Lauf auf `e2b66a6`: Root-Suite `555 passed, 1 skipped`,
-  `testsuite.py` `484 passed` und `python3 scripts/test_data_curator.py`
-  `47/47`; der historische exakte Public-Tree-Test von Commit `66e6b45`
-  ergab `544 passed, 8 skipped`, `481 passed, 2 skipped` und `47 passed`.
+- Der aktuelle QA-Lauf auf Commit `9b1a6a2` besteht mit Root-Suite
+  `564 passed, 1 skipped`, `testsuite.py` `493 passed` und
+  `python3 scripts/test_data_curator.py` `47/47`; die separaten Curator-
+  Pytest-Tests bestehen mit `71 passed`. Frühere Zahlen auf `e2b66a6` und
+  `66e6b45` bleiben historische Vergleichswerte und sind kein aktueller
+  Release-Nachweis.
 - Ein PDF-End-to-End-Lauf meldete `diagnostics=4`, `recoveries=4`,
   `failures=0`; echte unreparierte Extraktionsfehler führen jetzt zu Exit 1.
 - Das Gold-Set `quality_fixtures/example_run_intro.*` läuft mit vollständiger
@@ -346,6 +348,21 @@ Gate-Punkt.
   und Nutzungstest, aber kein Ersatz fuer menschliche semantische Review.
   Diese lokale Bilanz ist noch kein GitHub-Release; Push/Tag bleibt
   benutzerfreigabepflichtig.
+- Der aktuelle Source-only-Export von `9b1a6a2` enthielt 603 Quelldateien und
+  schloss weiterhin 33 interne/private Pfade aus. Im frischen Export bestanden
+  `pytest` mit `554 passed, 8 skipped`, `testsuite.py` mit
+  `491 passed, 2 skipped` sowie der Curator-Selbsttest mit `47/47`. Eine neue
+  Venv wurde
+  aus genau diesem Baum erstellt; beide Rust-Engines bauten, die
+  Basisanforderungen installierten und `pip check` meldete keine gebrochenen
+  Anforderungen. Danach liefen `llama-cpp-python` 0.3.38, die gepinnte CPU-
+  CLI/Server-Bundle-Installation, Diagnostics, das deterministische
+  LLM-Interface, der CLI-TTY-Smoke und ein Offline-Teach-Pipeline-Smoke
+  erfolgreich. Die optionale `[llm]`-Installation wurde bei 5,3 GiB freiem
+  Speicher durch den neuen Preflight vor jeder Änderung korrekt blockiert;
+  der zuvor separat vollständig durchgelaufene LLM-Installationsnachweis
+  bleibt davon getrennt. Das beweist technische Installierbarkeit unter den
+  getesteten Ressourcen, nicht die offene menschliche Semantik-Abnahme.
 
 ## Entscheidungsregel
 
