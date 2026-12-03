@@ -57,7 +57,7 @@ from chappie_core.transcribe_tuner import (
 )
 from chappie_core.transcribe_utils import faster_whisper_supports_batch_size
 from chappie_core.lineage import compute_lineage_id
-from chappie_core.tool_resolution import rust_engine_path
+from chappie_core.tool_resolution import resolve_tool, rust_engine_path
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -1262,25 +1262,7 @@ class DataCurationPipeline:
     @staticmethod
     def _find_cargo() -> Optional[str]:
         """Find Cargo even when the Python virtualenv hides rustup's PATH."""
-
-        discovered = shutil.which("cargo")
-        if discovered:
-            return discovered
-
-        candidates: List[Path] = []
-        configured_home = os.environ.get("CARGO_HOME", "").strip()
-        if configured_home:
-            candidates.append(Path(configured_home).expanduser() / "bin" / "cargo")
-        candidates.extend(
-            [
-                ROOT / ".venv" / "bin" / "cargo",
-                Path.home() / ".cargo" / "bin" / "cargo",
-            ]
-        )
-        for candidate in candidates:
-            if candidate.is_file() and os.access(candidate, os.X_OK):
-                return str(candidate)
-        return None
+        return resolve_tool("cargo")
 
     def _acquire_locks(self) -> None:
         if not self.spec.locks_enabled:

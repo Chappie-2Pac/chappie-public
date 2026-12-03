@@ -223,7 +223,7 @@ def test_missing_rust_binary_builds_offline(monkeypatch, tmp_path):
     crate_dir.mkdir()
     calls = []
 
-    monkeypatch.setattr(data_curation_pipeline.shutil, "which", lambda name: "/usr/bin/cargo")
+    monkeypatch.setattr(data_curation_pipeline, "resolve_tool", lambda _name: "/usr/bin/cargo")
 
     def fake_run(command, **kwargs):
         calls.append((command, kwargs))

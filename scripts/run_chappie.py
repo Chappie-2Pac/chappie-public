@@ -66,6 +66,7 @@ from chappie_core.session_state import (
 )
 from chappie_core.interface_manager import InterfaceContext, InterfaceManager
 from chappie_core.training_adapter import resolve_engine
+from chappie_core.tool_resolution import resolve_tool
 from interfaces.cli import ChappieCLI
 from interfaces.llm_factory import build_llm
 from interfaces.llm_booster import run_booster, _format_context
@@ -2922,26 +2923,37 @@ def _gpu_available(*, use_torch: bool = True, llama_binary: Optional[str] = None
     if use_torch:
         try:
             import torch
-
-            if torch.cuda.is_available():
-                return True
+            return bool(torch.cuda.is_available())
         except Exception:
-            pass
+            return False
 
-    if shutil.which("nvidia-smi"):
+    if llama_binary:
+        binary = resolve_tool(llama_binary)
+        if not binary:
+            return False
         try:
             result = subprocess.run(
-                ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
+                [binary, "--list-devices"],
                 check=False,
                 capture_output=True,
                 text=True,
+                timeout=5,
             )
         except Exception:
             return False
-        if (result.stdout or "").strip():
-            return True
+        output = f"{result.stdout or ''}\n{result.stderr or ''}".upper()
+        if "(NONE)" in output:
+            return False
+        return any(marker in output for marker in ("CUDA", "VULKAN", "METAL", "ROCM", "GPU"))
 
-    return False
+    # faster-whisper uses CTranslate2 rather than PyTorch.  Probe the actual
+    # backend so nvidia-smi visibility cannot authorize a CUDA transcribe run.
+    try:
+        import ctranslate2
+
+        return int(ctranslate2.get_cuda_device_count()) > 0
+    except Exception:
+        return False
 
 
 def _internet_features_enabled(args: argparse.Namespace, settings: Dict[str, Any]) -> bool:

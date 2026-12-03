@@ -193,10 +193,10 @@ def _venv_python(path: Path) -> Path:
 
 def _resolve_tool(name: str, venv_path: Path) -> str | None:
     candidates = [
-        shutil.which(name),
         str(venv_path / ("Scripts" if os.name == "nt" else "bin") / name),
         str(ROOT / ".venv" / ("Scripts" if os.name == "nt" else "bin") / name),
         str(Path.home() / ".cargo" / "bin" / name),
+        shutil.which(name),
     ]
     for candidate in candidates:
         if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):

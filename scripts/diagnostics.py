@@ -147,6 +147,14 @@ def _missing_tesseract_langs(default_lang: str, available: list[str]) -> list[st
     return [lang for lang in wanted if lang not in available_set]
 
 
+def _gpu_runtime_blocked(report: dict) -> bool:
+    """Return whether the configured LLM provider requires unavailable CUDA."""
+
+    gpu = report.get("gpu") or {}
+    provider = str(gpu.get("provider_hint") or "transformers").strip().lower()
+    return provider == "transformers" and not bool(gpu.get("cuda_available"))
+
+
 def collect_diagnostics() -> dict:
     report = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -276,6 +284,7 @@ def render_diagnostics(report: dict) -> bool:
         return False
 
     gpu = report.get("gpu", {})
+    gpu_runtime_blocked = _gpu_runtime_blocked(report)
     if gpu.get("cuda_available"):
         name = gpu.get("device_name") or "GPU"
         memory = gpu.get("memory_gb")
@@ -290,6 +299,8 @@ def render_diagnostics(report: dict) -> bool:
         print("  GPU-first paths remain blocked; no silent CPU fallback is assumed.")
     else:
         print("INFO GPU not detected (CUDA not available).")
+    if gpu_runtime_blocked:
+        print("WARN Configured transformers LLM requires a usable CUDA runtime.")
 
     missing = report.get("missing") or []
     if missing:
@@ -315,6 +326,9 @@ def render_diagnostics(report: dict) -> bool:
 
     if required_missing:
         return False
+    if gpu_runtime_blocked:
+        print("STATUS: DEGRADED")
+        return False
     print("STATUS: HEALTHY")
     return True
 
@@ -337,7 +351,12 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(report, ensure_ascii=False, indent=2))
         core_error = (report.get("core") or {}).get("error")
         required_missing = report.get("required_missing") or []
-        return 0 if not (report.get("error") or core_error or required_missing) else 1
+        return 0 if not (
+            report.get("error")
+            or core_error
+            or required_missing
+            or _gpu_runtime_blocked(report)
+        ) else 1
     return 0 if render_diagnostics(report) else 1
 
 

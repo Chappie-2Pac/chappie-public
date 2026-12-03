@@ -127,6 +127,18 @@ def test_bootstrap_parses_optional_project_extras() -> None:
     assert args.skip_rust is True
 
 
+def test_bootstrap_prefers_project_rust_tools_before_system_path(monkeypatch, tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    cargo = project / ".venv" / "bin" / "cargo"
+    cargo.parent.mkdir(parents=True)
+    cargo.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    cargo.chmod(0o755)
+    monkeypatch.setattr(bootstrap_chappie, "ROOT", project)
+    monkeypatch.setattr(bootstrap_chappie.shutil, "which", lambda _name: "/usr/bin/cargo")
+
+    assert bootstrap_chappie._resolve_tool("cargo", tmp_path / "new-venv") == str(cargo)
+
+
 def test_bootstrap_disables_pip_cache_by_default_but_respects_explicit_policy() -> None:
     assert bootstrap_chappie._normalize_pip_args("") == ["--no-cache-dir"]
     assert bootstrap_chappie._normalize_pip_args("--no-deps") == [
@@ -322,3 +334,29 @@ def test_diagnostics_fails_when_required_rust_engines_are_missing(capsys) -> Non
 
     assert diagnostics.render_diagnostics(report) is False
     assert "rust_chunk_engine" in capsys.readouterr().out
+
+
+def test_diagnostics_fails_when_configured_transformers_cuda_is_unavailable(capsys) -> None:
+    report = {
+        "core": {
+            "config_loaded": True,
+            "constraints_loaded": True,
+            "lifecycle_ready": True,
+            "core_initialized": True,
+            "self_description": True,
+        },
+        "gpu": {
+            "provider_hint": "transformers",
+            "cuda_available": False,
+            "hardware_visible": True,
+        },
+        "missing": [],
+        "required_missing": [],
+        "tesseract_languages": [],
+        "ocr_default_lang": "",
+    }
+
+    assert diagnostics.render_diagnostics(report) is False
+    output = capsys.readouterr().out
+    assert "CUDA runtime" in output
+    assert "DEGRADED" in output
