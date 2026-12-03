@@ -34,6 +34,11 @@ deterministisch über Wortfenster; für modellgenaue Grenzen kann ein lokales
 `CARGO_TARGET_DIR` kann dabei ein gemeinsames absolutes Zielverzeichnis
 vorgeben; Pipeline und Diagnostics finden die dort erzeugten Release-Binaries
 ebenfalls. Diagnostics meldet fehlende Standard-Engines mit Exit 1.
+Bootstrap verwendet standardmäßig `--no-cache-dir` und prüft vor der
+Installation den freien Platz für die gewählten Extras (10 GiB für `llm`,
+12 GiB für `training`, 2 GiB für `llama`). Bei zu wenig Speicher wird vor dem
+Anlegen der Venv abgebrochen; `--allow-low-disk` ist nur für bewusst begrenzte
+Testläufe vorgesehen.
 
 Zur Kontrolle:
 
@@ -152,6 +157,26 @@ python3 scripts/prepare_public_release.py --source-ref HEAD \
 Der Public-Exporter liest ausschließlich den Git-Tree und erzeugt ein
 SHA-256-Manifest. GitHub-Push, Tag und Release sind davon getrennte Schritte
 und benötigen eine ausdrückliche Freigabe.
+
+Die Goldstandard-Dateien werden zusätzlich als eine hashgebundene Übergabe
+validiert. Der Builder schreibt keine Reviews und hält den Human-Gate-Status
+offen:
+
+```bash
+python3 scripts/build_review_handoff_manifest.py \
+  --packet <gold_packet.json> --records <quality_filtered.jsonl> \
+  --preflight <gold_packet.preflight.json> \
+  --validation <gold_packet.validation.json> \
+  --review-a <review_a.json> --review-b <review_b.json> \
+  --adjudication <adjudication.json> --agreement <agreement.json> \
+  --output <review_handoff_manifest.json>
+python3 scripts/validate_review_handoff.py \
+  --manifest <review_handoff_manifest.json> \
+  --report <review_handoff.validation.json>
+```
+
+`promotion` bleibt bis zu zwei unabhängigen menschlichen Reviews, einem
+notwendigen Tiebreaker und einem erfolgreichen Agreement-Report blockiert.
 
 Für die vollständige 1.0-Abnahme werden zwei unabhängige
 Review-Dateien mit identischen Unit-IDs benötigt. Jede Datei muss das Schema

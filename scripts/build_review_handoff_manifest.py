@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+"""Build a hash-bound handoff manifest for the Teaching-Unit release gate.
+
+The manifest joins the exact packet, full JSONL evidence, deterministic
+preflight, structural validation, and the expected independent review outputs.
+It is a handoff artifact, not a review decision: absent reviewer files remain
+pending and the generated manifest always keeps promotion blocked.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+REVIEW_DIMENSIONS = (
+    "source_faithfulness",
+    "specificity",
+    "completeness",
+    "no_invented_claims",
+    "duplicate_free",
+)
+SCHEMA = "teaching-unit-review-handoff-v1"
+PACKET_SCHEMA = "teaching-unit-review-v1"
+PREFLIGHT_SCHEMA = "teaching-unit-review-preflight-v1"
+MIN_ITEMS = 220
+MIN_NON_CONTROLS = 200
+MIN_CONTROLS = 20
+MIN_KAPPA = 0.8
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def load_json(path: Path) -> dict[str, Any]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"{path} must contain a JSON object")
+    return payload
+
+
+def _record_id(item: dict[str, Any]) -> str:
+    return str(item.get("id") or item.get("unit_id") or "").strip()
+
+
+def _read_record_ids(path: Path) -> tuple[int, set[str]]:
+    ids: set[str] = set()
+    count = 0
+    with path.open(encoding="utf-8") as handle:
+        for line_number, raw in enumerate(handle, 1):
+            if not raw.strip():
+                continue
+            try:
+                item = json.loads(raw)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"invalid JSONL at {path}:{line_number}: {exc}") from exc
+            if not isinstance(item, dict):
+                raise ValueError(f"record at {path}:{line_number} is not an object")
+            record_id = _record_id(item)
+            if not record_id:
+                raise ValueError(f"record at {path}:{line_number} has no id")
+            if record_id in ids:
+                raise ValueError(f"duplicate record id in {path}: {record_id}")
+            ids.add(record_id)
+            count += 1
+    return count, ids
+
+
+def _output_descriptor(
+    path: Path,
+    *,
+    required: bool,
+    status: str,
+    role: str,
+) -> dict[str, Any]:
+    descriptor: dict[str, Any] = {
+        "path": str(path),
+        "required": required,
+        "status": status,
+        "role": role,
+    }
+    if path.is_file():
+        descriptor["sha256"] = sha256_file(path)
+        descriptor["status"] = "present"
+    return descriptor
+
+
+def build_manifest(
+    *,
+    packet_path: Path,
+    records_path: Path,
+    preflight_path: Path,
+    validation_path: Path,
+    output_path: Path,
+    review_a: Path,
+    review_b: Path,
+    adjudication: Path,
+    agreement: Path,
+) -> dict[str, Any]:
+    packet = load_json(packet_path)
+    preflight = load_json(preflight_path)
+    validation = load_json(validation_path)
+    errors: list[str] = []
+
+    packet_sha256 = sha256_file(packet_path)
+    records_sha256 = sha256_file(records_path)
+    items = packet.get("items")
+    if packet.get("schema") != PACKET_SCHEMA:
+        errors.append(f"packet schema must be {PACKET_SCHEMA}")
+    if not isinstance(items, list):
+        errors.append("packet items must be a list")
+        items = []
+    packet_ids: set[str] = set()
+    duplicate_ids: list[str] = []
+    controls = 0
+    pending = 0
+    for item in items:
+        if not isinstance(item, dict):
+            errors.append("packet contains a non-object item")
+            continue
+        record_id = _record_id(item)
+        if not record_id:
+            errors.append("packet contains an item without an id")
+        elif record_id in packet_ids:
+            duplicate_ids.append(record_id)
+        packet_ids.add(record_id)
+        controls += int(item.get("control") is True)
+        pending += int(item.get("review_decision") == "pending")
+    if duplicate_ids:
+        errors.append(f"packet contains duplicate ids: {duplicate_ids[:5]}")
+
+    record_count, record_ids = _read_record_ids(records_path)
+    missing_records = sorted(packet_ids - record_ids)
+    if missing_records:
+        errors.append(f"full records missing packet ids: {missing_records[:5]}")
+    packet_input_sha256 = str(packet.get("input_sha256") or "").strip()
+    if packet_input_sha256 != records_sha256:
+        errors.append("packet input_sha256 does not match the full records file")
+    if len(items) != MIN_ITEMS:
+        errors.append(f"packet must contain {MIN_ITEMS} items, got {len(items)}")
+    non_controls = len(items) - controls
+    if non_controls < MIN_NON_CONTROLS:
+        errors.append(f"packet must contain at least {MIN_NON_CONTROLS} non-controls, got {non_controls}")
+    if controls < MIN_CONTROLS:
+        errors.append(f"packet must contain at least {MIN_CONTROLS} controls, got {controls}")
+
+    if preflight.get("schema") != PREFLIGHT_SCHEMA:
+        errors.append(f"preflight schema must be {PREFLIGHT_SCHEMA}")
+    if preflight.get("packet_sha256") != packet_sha256:
+        errors.append("preflight packet hash does not match the packet")
+    if preflight.get("records_sha256") != records_sha256:
+        errors.append("preflight records hash does not match the full records")
+    if preflight.get("status") != "ok":
+        errors.append("preflight status is not ok")
+    if preflight.get("promotion") != "blocked":
+        errors.append("preflight must remain promotion blocked")
+
+    validation_counts = validation.get("counts")
+    if not isinstance(validation_counts, dict):
+        errors.append("validation counts are missing")
+        validation_counts = {}
+    if validation.get("status") != "ok":
+        errors.append("packet validation status is not ok")
+    if validation.get("promotion") != "blocked":
+        errors.append("packet validation must remain promotion blocked")
+    if validation_counts.get("items") != len(items):
+        errors.append("packet validation item count does not match the packet")
+    if validation_counts.get("decision_pending") != pending:
+        errors.append("packet validation pending count does not match the packet")
+
+    manifest: dict[str, Any] = {
+        "schema": SCHEMA,
+        "status": "human_reviews_pending",
+        "promotion": "blocked",
+        "packet": {
+            "path": str(packet_path),
+            "sha256": packet_sha256,
+            "schema": packet.get("schema"),
+            "items": len(items),
+            "real_non_control_units": non_controls,
+            "controls": controls,
+            "pending": pending,
+        },
+        "records": {
+            "path": str(records_path),
+            "sha256": records_sha256,
+            "records": record_count,
+            "packet_input_sha256": packet_input_sha256,
+        },
+        "preflight": {
+            "path": str(preflight_path),
+            "sha256": sha256_file(preflight_path),
+            "schema": preflight.get("schema"),
+            "status": preflight.get("status"),
+            "promotion": preflight.get("promotion"),
+            "counts": preflight.get("counts", {}),
+        },
+        "validation": {
+            "path": str(validation_path),
+            "sha256": sha256_file(validation_path),
+            "status": validation.get("status"),
+            "promotion": validation.get("promotion"),
+            "counts": validation_counts,
+        },
+        "rubric": {
+            "schema": "teaching-unit-review-v1",
+            "version": "teaching-unit-rubric-v1",
+            "dimensions": list(REVIEW_DIMENSIONS),
+            "decision_values": ["accept", "reject"],
+        },
+        "review_outputs": {
+            "reviewer_a": _output_descriptor(
+                review_a, required=True, status="pending", role="review"
+            ),
+            "reviewer_b": _output_descriptor(
+                review_b, required=True, status="pending", role="review"
+            ),
+            "adjudication": _output_descriptor(
+                adjudication,
+                required=False,
+                status="pending_if_disagreement",
+                role="adjudicator",
+            ),
+            "agreement": _output_descriptor(
+                agreement, required=True, status="pending", role="agreement_evaluation"
+            ),
+        },
+        "gate": {
+            "minimum_items": MIN_ITEMS,
+            "minimum_non_controls": MIN_NON_CONTROLS,
+            "minimum_controls": MIN_CONTROLS,
+            "minimum_cohen_kappa": MIN_KAPPA,
+            "human_gate": "blocked",
+            "reason": "Two independent human reviews and any required tiebreaker are pending.",
+        },
+        "commands": {
+            "review_a": (
+                "python3 scripts/review_teaching_packet.py "
+                f"--input {packet_path} --records {records_path} "
+                f"--output {review_a} --reviewer reviewer-a"
+            ),
+            "review_b": (
+                "python3 scripts/review_teaching_packet.py "
+                f"--input {packet_path} --records {records_path} "
+                f"--output {review_b} --reviewer reviewer-b"
+            ),
+            "agreement": (
+                "python3 scripts/evaluate_review_agreement.py "
+                f"--packet {packet_path} --records {records_path} "
+                f"--review-a {review_a} --review-b {review_b} "
+                f"--report {agreement} --mode human-gate"
+            ),
+        },
+        "interpretation": (
+            "This manifest binds deterministic evidence and identifies the "
+            "review outputs required for the release gate. It never supplies "
+            "human decisions; missing reviews keep promotion blocked."
+        ),
+    }
+    if errors:
+        manifest["status"] = "invalid_handoff"
+        manifest["errors"] = errors
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return manifest
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--packet", type=Path, required=True)
+    parser.add_argument("--records", type=Path, required=True)
+    parser.add_argument("--preflight", type=Path, required=True)
+    parser.add_argument("--validation", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--review-a", type=Path, required=True)
+    parser.add_argument("--review-b", type=Path, required=True)
+    parser.add_argument("--adjudication", type=Path, required=True)
+    parser.add_argument("--agreement", type=Path, required=True)
+    args = parser.parse_args(argv)
+    try:
+        manifest = build_manifest(
+            packet_path=args.packet,
+            records_path=args.records,
+            preflight_path=args.preflight,
+            validation_path=args.validation,
+            output_path=args.output,
+            review_a=args.review_a,
+            review_b=args.review_b,
+            adjudication=args.adjudication,
+            agreement=args.agreement,
+        )
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        parser.error(str(exc))
+    print(
+        json.dumps(
+            {
+                "status": manifest["status"],
+                "promotion": manifest["promotion"],
+                "packet_items": manifest.get("packet", {}).get("items"),
+                "human_gate": manifest["gate"]["human_gate"],
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0 if manifest["status"] == "human_reviews_pending" else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

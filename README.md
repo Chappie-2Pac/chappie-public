@@ -105,6 +105,14 @@ extra because it installs GPU-heavy packages:
 python scripts/bootstrap_chappie.py --pip-extra llm
 ```
 
+Bootstrap disables pip's cache by default so a large CUDA/LLM installation
+does not silently consume the filesystem twice. Before creating or modifying a
+venv it checks free space on the venv and temporary filesystems: 3 GiB for the
+base runtime, 10 GiB with `llm`, 12 GiB with `training`, 2 GiB with `llama`,
+and 3 GiB with `speech`. Use `--pip-args "--cache-dir /path/to/cache"` only
+when that storage is intentional; `--allow-low-disk` is an explicit, unsafe
+override for constrained test environments.
+
 Manual setup:
 
 ```bash

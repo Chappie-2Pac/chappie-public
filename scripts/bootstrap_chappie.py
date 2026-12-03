@@ -12,6 +12,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +22,15 @@ RUST_CRATES = (
     ROOT / "rust_tools" / "chappie_dedup_engine",
 )
 MIN_RUST_VERSION = (1, 75, 0)
+GIB = 1024 ** 3
+MIN_FREE_SPACE_BYTES = 3 * GIB
+EXTRA_MIN_FREE_SPACE_BYTES = {
+    "llm": 10 * GIB,
+    "training": 12 * GIB,
+    "llama": 2 * GIB,
+    "speech": 3 * GIB,
+    "dev": 1 * GIB,
+}
 _BOOTSTRAP_OPTIONS = {
     "--venv",
     "--skip-system",
@@ -30,6 +40,7 @@ _BOOTSTRAP_OPTIONS = {
     "--pip-args",
     "--pip-extra",
     "--skip-rust",
+    "--allow-low-disk",
 }
 
 
@@ -93,6 +104,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Do not fetch/build the default Rust chunk and dedup engines",
     )
+    parser.add_argument(
+        "--allow-low-disk",
+        action="store_true",
+        help="Override the conservative free-space preflight (may exhaust the filesystem)",
+    )
     args = parser.parse_args(normalized_argv)
     try:
         shlex.split(args.pip_args)
@@ -104,6 +120,69 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def _run(cmd: list[str], *, cwd: Path) -> int:
     print(">> " + " ".join(cmd))
     return subprocess.run(cmd, cwd=str(cwd), check=False).returncode
+
+
+def _normalize_pip_args(raw: str) -> list[str]:
+    """Return pip arguments with cache growth disabled unless explicitly overridden."""
+
+    parsed = shlex.split(raw) if raw else []
+    has_cache_policy = any(
+        argument == "--no-cache-dir"
+        or argument == "--cache-dir"
+        or argument.startswith("--cache-dir=")
+        for argument in parsed
+    )
+    return parsed if has_cache_policy else ["--no-cache-dir", *parsed]
+
+
+def _required_free_space_bytes(extras: list[str] | tuple[str, ...]) -> int:
+    required = MIN_FREE_SPACE_BYTES
+    for extra in dict.fromkeys(extras):
+        required = max(required, EXTRA_MIN_FREE_SPACE_BYTES.get(extra, MIN_FREE_SPACE_BYTES))
+    return required
+
+
+def _existing_filesystem_path(path: Path) -> Path:
+    candidate = path
+    while not candidate.exists() and candidate != candidate.parent:
+        candidate = candidate.parent
+    return candidate
+
+
+def _free_space_error(
+    venv_path: Path,
+    extras: list[str] | tuple[str, ...],
+    *,
+    usage_fn=None,
+) -> str | None:
+    """Describe insufficient target/tmp space, or return ``None`` when safe."""
+
+    required = _required_free_space_bytes(extras)
+    if usage_fn is None:
+        usage_fn = shutil.disk_usage
+    checks = {
+        "venv filesystem": _existing_filesystem_path(venv_path),
+        "temporary filesystem": _existing_filesystem_path(Path(tempfile.gettempdir())),
+    }
+    failures: list[str] = []
+    for label, path in checks.items():
+        try:
+            free = int(usage_fn(path).free)
+        except OSError as exc:
+            failures.append(f"{label} ({path}): free-space check failed: {exc}")
+            continue
+        if free < required:
+            failures.append(
+                f"{label} ({path}): {free / GIB:.1f} GiB free, "
+                f"{required / GIB:.1f} GiB required"
+            )
+    if not failures:
+        return None
+    extras_text = ", ".join(dict.fromkeys(extras)) or "base runtime"
+    return (
+        "Insufficient free disk space for Chappie bootstrap "
+        f"({extras_text}). " + "; ".join(failures)
+    )
 
 
 def _venv_python(path: Path) -> Path:
@@ -309,6 +388,25 @@ def _repair_venv_scripts(path: Path) -> int:
 
 def main() -> int:
     args = parse_args()
+    extras = list(dict.fromkeys(args.pip_extra or []))
+    space_extras = [] if args.skip_pip else extras
+    venv_path = Path(args.venv).expanduser()
+    if not venv_path.is_absolute():
+        venv_path = (Path.cwd() / venv_path).resolve()
+    else:
+        venv_path = venv_path.resolve()
+    space_error = _free_space_error(venv_path, space_extras)
+    if space_error:
+        if args.allow_low_disk:
+            print(
+                f"WARNING: {space_error}; continuing because --allow-low-disk was set",
+                file=sys.stderr,
+            )
+        else:
+            sys.stderr.write(
+                f"{space_error}. Free space or pass --allow-low-disk explicitly.\n"
+            )
+            return 2
     if not args.skip_system:
         cmd = [sys.executable, str(ROOT / "scripts" / "install_system_deps.py")]
         if args.skip_update:
@@ -319,11 +417,6 @@ def main() -> int:
         if rc != 0:
             return rc
 
-    venv_path = Path(args.venv).expanduser()
-    if not venv_path.is_absolute():
-        venv_path = (Path.cwd() / venv_path).resolve()
-    else:
-        venv_path = venv_path.resolve()
     if not venv_path.exists():
         rc = _run([sys.executable, "-m", "venv", str(venv_path)], cwd=ROOT)
         if rc != 0:
@@ -354,7 +447,7 @@ def main() -> int:
         print(f"Pip installation skipped; virtual environment ready: {venv_path}")
         return 0
 
-    pip_args = shlex.split(args.pip_args) if args.pip_args else []
+    pip_args = _normalize_pip_args(args.pip_args)
     rc = _run(
         [str(venv_python), "-m", "pip", "install", "--upgrade", "pip"] + pip_args,
         cwd=ROOT,
@@ -370,10 +463,10 @@ def main() -> int:
     if rc != 0:
         return rc
 
-    extras = ",".join(dict.fromkeys(args.pip_extra or []))
-    if extras:
+    extras_arg = ",".join(extras)
+    if extras_arg:
         rc = _run(
-            [str(venv_python), "-m", "pip", "install", f"{ROOT}[{extras}]"] + pip_args,
+            [str(venv_python), "-m", "pip", "install", f"{ROOT}[{extras_arg}]"] + pip_args,
             cwd=ROOT,
         )
     return rc

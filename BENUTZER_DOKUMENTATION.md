@@ -14,6 +14,15 @@ Für den lokalen Transformers-/Qwen-Pfad zusätzlich:
 python scripts/bootstrap_chappie.py --pip-extra llm
 ```
 
+Der Bootstrap deaktiviert den Pip-Cache standardmäßig, damit eine große
+CUDA-/LLM-Installation den freien Speicher nicht unbemerkt doppelt belegt.
+Vor dem Anlegen oder Ändern der Venv werden 3 GiB für die Basis, 10 GiB für
+`llm`, 12 GiB für `training`, 2 GiB für `llama` und 3 GiB für `speech` auf
+Venv- und temporärem Dateisystem geprüft. Mit
+`--pip-args "--cache-dir /pfad/zum/cache"` kann ein bewusst gewählter Cache
+aktiviert werden; `--allow-low-disk` ist nur ein expliziter unsicherer
+Override für begrenzte Testumgebungen.
+
 ## Schnellstart (Standard mit Sidecar)
 Der einzige Benutzer-Startpunkt fuer alle Chappie-Modi ist der Tmux-Launcher.
 Er startet die zweispaltige Oberflaeche mit CLI links und Sidebar rechts und

@@ -55,9 +55,16 @@ Gate-Punkt.
       1.75 wird vor dem Build geprueft und apt installiert `python3-venv`.
 - [x] Systemdependency-Dry-Run und bereits installierte Abhaengigkeiten.
 - [x] Diagnostics ohne falsche positive/negative Backendmeldung.
-- [x] `--pip-args` gilt fuer Pip-Upgrade, Basisrequirements und Extras; der
-      Offline-Wheel-Cache wird dadurch nicht unbemerkt von einem Indexzugriff
-      umgangen.
+- [x] `--pip-args` gilt fuer Pip-Upgrade, Basisrequirements und Extras; ohne
+      explizite Cache-Option setzt Bootstrap `--no-cache-dir`. Der Installer
+      prueft den freien Platz fuer Venv und temporäres Dateisystem vor dem
+      Start (inklusive Extra-spezifischer Mindestwerte) und bietet nur mit
+      `--allow-low-disk` einen sichtbaren unsicheren Override.
+- [x] Der aktuelle v12-Goldstandard ist als hashgebundene Übergabe in
+      `quality_fixtures/broad_v12_review_handoff_manifest.example.json`
+      dokumentiert; Builder und Validator halten die zwei unabhängigen
+      Reviewer-Spuren, den möglichen Tiebreaker und den Agreement-Report
+      offen, statt fehlende Human-Evidenz zu simulieren.
 - [x] Rust `chunk` und `dedup`: Build, Format, Unit-Smoke und reale Pipeline
       (Chunk: 6, Dedup: 5 Unit-Tests);
       beide `Cargo.lock`-Dateien sind Teil des Quellbaums. Der Chunker nutzt

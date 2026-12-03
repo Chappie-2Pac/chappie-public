@@ -52,6 +52,8 @@ def test_bootstrap_skip_pip_still_creates_virtualenv(tmp_path: Path) -> None:
             "--skip-system",
             "--skip-pip",
             "--skip-rust",
+            "--pip-extra",
+            "llm",
             "--venv",
             str(venv_path),
         ],
@@ -123,6 +125,45 @@ def test_bootstrap_parses_optional_project_extras() -> None:
 
     assert args.pip_extra == ["llama"]
     assert args.skip_rust is True
+
+
+def test_bootstrap_disables_pip_cache_by_default_but_respects_explicit_policy() -> None:
+    assert bootstrap_chappie._normalize_pip_args("") == ["--no-cache-dir"]
+    assert bootstrap_chappie._normalize_pip_args("--no-deps") == [
+        "--no-cache-dir",
+        "--no-deps",
+    ]
+    assert bootstrap_chappie._normalize_pip_args("--cache-dir /tmp/pip-cache") == [
+        "--cache-dir",
+        "/tmp/pip-cache",
+    ]
+
+
+def test_bootstrap_low_disk_preflight_reports_extra_specific_requirement(tmp_path: Path) -> None:
+    usage = lambda _path: SimpleNamespace(free=6 * bootstrap_chappie.GIB)
+    error = bootstrap_chappie._free_space_error(
+        tmp_path / "venv",
+        ["llm", "llama"],
+        usage_fn=usage,
+    )
+
+    assert error is not None
+    assert "10.0 GiB required" in error
+    assert "allow-low-disk" not in error
+
+
+def test_bootstrap_low_disk_preflight_accepts_sufficient_space(tmp_path: Path) -> None:
+    usage = lambda _path: SimpleNamespace(free=10 * bootstrap_chappie.GIB)
+
+    assert bootstrap_chappie._free_space_error(
+        tmp_path / "venv",
+        ["llm"],
+        usage_fn=usage,
+    ) is None
+
+
+def test_bootstrap_skipped_pip_does_not_require_extra_disk_budget() -> None:
+    assert bootstrap_chappie._required_free_space_bytes([]) == bootstrap_chappie.MIN_FREE_SPACE_BYTES
 
 
 def test_pipeline_quality_fallback_is_explicit() -> None:

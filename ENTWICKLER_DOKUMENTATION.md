@@ -40,8 +40,12 @@ der bewusst explizite Ausnahmefall.
 Die gelockten Crates benötigen Cargo/Rustc 1.75 oder neuer; beide Lockfiles
 bleiben im Cargo-v3-Format fuer kompatible LTS-Distributionen. Alle
 `--pip-args` werden auf Basis-, Upgrade- und optionale Extra-Installationen
-angewandt, damit ein lokaler Wheel-Cache wirklich offline verwendet werden
-kann.
+angewandt. Ohne explizite Cache-Option ergänzt Bootstrap `--no-cache-dir`, um
+bei GPU-schweren Extras keinen unbemerkten Cache-Verbrauch zu erzeugen; für
+einen bewusst verwalteten Offline-Wheel-Cache kann `--pip-args "--cache-dir
+/pfad/zum/cache"` gesetzt werden. Vor der Installation prüft Bootstrap die
+freien GiB auf Venv- und temporärem Dateisystem und blockiert bei zu wenig
+Platz; `--allow-low-disk` bleibt ein expliziter unsicherer Test-Override.
 `CARGO_TARGET_DIR` wird von Bootstrap, Pipeline und Diagnostics gemeinsam
 aufgeloest; fehlt eine Standard-Rust-Engine, meldet Diagnostics einen Fehler
 statt den Zustand als gesund zu verschleiern.

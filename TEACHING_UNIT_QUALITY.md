@@ -46,6 +46,12 @@ konkret definiert:
   Qualitätsflags und die Control-Rolle werden im Reviewer-Frontend nicht
   angezeigt. Reviewer-Dateien tragen außerdem ihre Identität und den SHA-256-
   Hash des exakt bewerteten Packets.
+- Die Übergabe der aktuellen 220er-Stichprobe wird durch
+  `scripts/build_review_handoff_manifest.py` und
+  `scripts/validate_review_handoff.py` an Packet-, JSONL-, Preflight- und
+  Validierungshashes gebunden. Die Manifest-Datei ist nur eine
+  Nachvollziehbarkeitsspur; fehlende menschliche Reviews bleiben `pending` und
+  `promotion: blocked`.
 
 Der derzeit implementierte Rubrikvertrag ist bewusst binär und fail-closed:
 
