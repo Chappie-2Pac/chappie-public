@@ -7,7 +7,7 @@ inhaltlich zusammengestellten Quellenordner voraus: Nach dieser Auswahl darf
 Massendaten weder automatische Relevanzklassifikation noch semantische
 Perfektion. Ein grüner Pytest-Lauf allein gilt nicht als Release-Freigabe.
 
-## Latest recheck (2026-12-03; code baseline `54c498a`)
+## Latest recheck (2026-12-03; code baseline `adedecc`)
 
 Diese aktuelle Bilanz dokumentiert den technischen Kandidaten, nicht eine
 menschliche Semantikfreigabe:
@@ -16,7 +16,7 @@ menschliche Semantikfreigabe:
   kuratierten Quellenbestand; 3.165 sind `accepted`, 1.661 `review`, 0
   `rejected`. Die strukturelle Prüfung fand keine doppelten IDs und keine
   unvollständigen oder inkonsistenten Chunk-Gruppen.
-- Der explizit source-gebundene release-ready Gold-Handoff v21 enthält 220 Items: 200 reale,
+- Der explizit source-gebundene release-ready Gold-Handoff v23 enthält 220 Items: 200 reale,
   deterministisch akzeptierte Nicht-Control-Units, 10 positive Controls und
   10 absichtlich negative Review-Controls. Alle 220 Entscheidungen sind
   `pending`; Preflight und Packet-Validierung sind `ok`, aber
@@ -27,8 +27,8 @@ menschliche Semantikfreigabe:
   vollständige JSONL-Evidenz, Control-Gold-Urheberschaft und die feste
   Untergrenze von 200 akzeptierten realen Nicht-Controls. Attestations sind
   eine operative Auditspur, kein kryptographischer Identitätsbeweis.
-- Root-Pytest besteht mit `612 passed, 1 skipped`, `testsuite.py` mit
-  `537 passed`; die Rust-Unit-Suiten bestehen mit 8 bzw. 5 Tests. Der
+- Root-Pytest besteht mit `617 passed, 1 skipped`, `testsuite.py` mit
+  `539 passed`; die Rust-Unit-Suiten bestehen mit 8 bzw. 5 Tests. Der
   source-only Download-Kandidat `0.9.0-rc8` enthält 612 Dateien, davon 33
   bewusst ausgeschlossene interne/Legacy-Dateien, und besteht mit der
   Entwicklungs-Venv `602 passed, 8 skipped` sowie `535 passed, 2 skipped`.
@@ -53,6 +53,25 @@ menschliche Semantikfreigabe:
   Treibersichtbarkeit weiterhin nicht als GPU-Nachweis; der GPU-Gate- und
   Rust-Pipeline-Lauf ohne `--allow-cpu` war erfolgreich. Lokale
   `.venv/bin/cargo` und `.venv/bin/rustc` werden vor Systemtools verwendet.
+- Der Fix-Commit `adedecc` erkennt operator-kuratierte extensionlose UTF-8-
+  Quellen und PDFs per `%PDF-`-Header, quarantänisiert extensionlose NUL-
+  Binärdateien und hält unbekannte Dateiendungen fail-closed. Er korrigiert
+  außerdem die direkte Rust-Standardauflösung bei leerem `CARGO_TARGET_DIR`;
+  beide Wrapper melden im Smoke `Done (rust engine)`. Die zugehörigen
+  Extraktions-/Auflösungstests bestehen mit 11 bzw. 7 Tests.
+- Ein kleiner realer Full-Pipeline-Lauf mit `example_input/Beispiel.pdf`
+  durchlief alle 11 Schritte bis `pipeline_complete`: Transcribe, Extract,
+  Chunk und Dedup ohne Fehler. Der Lauf protokolliert `faster-whisper`/Medium
+  mit `gpu_memory_gb=5.6126708984375`; die direkten Rust-Wrapper liefen
+  ebenfalls erfolgreich. Die 1.850-seitige extensionlose Voll-PDF wurde in
+  einem separaten Regressionstest korrekt erkannt und bis zur OCR-Verarbeitung
+  gebracht; die extrem teure abschließende PDF/A-Konvertierung wurde danach
+  kontrolliert beendet und nicht als vollständiger End-to-End-Erfolg gezählt.
+- Der neue source-gebundene Handoff v23 validiert sich mit Manifest-SHA256
+  `ad4e6fe55f8cd8e8a28b8afda5bd48c08bf76849ac17f29e7e8c57d4372a3832`,
+  `source_commit=adedecc`, `status=ok`, aber weiterhin
+  `human_gate=blocked` und `promotion=blocked`. Der absichtliche
+  `1.0.0`-Dry-Run endet deshalb weiterhin fail-closed mit Exit 2.
 - Der absichtliche `1.0.0`-Export bleibt mit Exit 2 blockiert, solange kein
   vollständiger Human-Handoff und kein bestandener Promotion-Report vorliegen.
   Es wurde weder gepusht noch getaggt oder veröffentlicht. Die technische
