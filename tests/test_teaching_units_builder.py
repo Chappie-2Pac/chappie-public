@@ -228,9 +228,9 @@ def test_mixed_prose_and_lists_preserve_source_context(tmp_path):
     record = json.loads(output.read_text(encoding="utf-8"))
     assert record["output"].splitlines() == [
         "- A running average tracks the central tendency of sensor measurements.",
-        "- Add the current observation to the running sum",
+        "- 1. Add the current observation to the running sum",
         "   before computing the average.",
-        "- Divide by the total count of recorded observations.",
+        "- 2. Divide by the total count of recorded observations.",
         "- An empty observation set has no defined average.",
     ]
     assert record["output_truncated"] is False
@@ -238,6 +238,33 @@ def test_mixed_prose_and_lists_preserve_source_context(tmp_path):
     assert flags == []
     assert evidence["source_coverage_ratio"] == 1.0
     assert evidence["output_line_match_ratio"] == 1.0
+
+
+def test_builder_preserves_numbered_source_markers(tmp_path):
+    sample = tmp_path / "numbered.txt"
+    sample.write_text(
+        "0. Zero-based item remains identifiable.\n"
+        "20. High-index item remains identifiable.\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "teaching_units.jsonl"
+
+    subprocess.run(
+        [
+            sys.executable,
+            str(Path("scripts") / "build_teaching_units.py"),
+            "--source", str(sample),
+            "--output", str(output),
+            "--min-chars", "1",
+        ],
+        check=True,
+    )
+
+    record = json.loads(output.read_text(encoding="utf-8").splitlines()[0])
+    assert record["output"].splitlines() == [
+        "- 0. Zero-based item remains identifiable.",
+        "- 20. High-index item remains identifiable.",
+    ]
 
 
 def test_builder_strips_only_a_leading_bom_and_records_normalization(tmp_path):

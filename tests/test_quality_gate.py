@@ -495,6 +495,46 @@ def test_quality_gate_routes_long_single_bullet_extract_to_review(tmp_path):
     assert evidence["source_paragraph_count"] >= 3
 
 
+def test_quality_gate_routes_dropped_numeric_source_marker_to_review(tmp_path):
+    source = tmp_path / "input.jsonl"
+    output = tmp_path / "output.jsonl"
+    report = tmp_path / "report.json"
+    row = {
+        "id": "marker-loss",
+        "instruction": "Extract facts.",
+        "input": (
+            "0. Zero-based item remains identifiable.\n"
+            "20. High-index item remains identifiable."
+        ),
+        "output": (
+            "- Zero-based item remains identifiable.\n"
+            "- High-index item remains identifiable."
+        ),
+        "source_excerpt_sha256": "d" * 64,
+        "source_locator": {"kind": "section_char_range"},
+        "input_boundary_safe": True,
+    }
+    source.write_text(json.dumps(row) + "\n", encoding="utf-8")
+
+    subprocess.run(
+        [
+            sys.executable,
+            "scripts/quality_gate.py",
+            "--input", str(source),
+            "--output", str(output),
+            "--report", str(report),
+            "--min-chars", "1",
+        ],
+        check=True,
+    )
+
+    result = json.loads(output.read_text(encoding="utf-8").splitlines()[0])
+    evidence = result["teaching_unit_extractive_evidence"]
+    assert result["quality_status"] == "review"
+    assert "review_source_marker_loss" in result["quality_flags"]
+    assert evidence["missing_source_numeric_list_markers"] == ["0.", "20."]
+
+
 def test_quality_gate_routes_course_marketing_units_to_review(tmp_path):
     source = tmp_path / "input.jsonl"
     output = tmp_path / "output.jsonl"

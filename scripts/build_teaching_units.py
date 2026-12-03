@@ -33,7 +33,10 @@ DEFAULT_MAX_FILE_BYTES = 8 * 1024 * 1024
 DEFAULT_MAX_INPUT_CHARS = 4000
 DEFAULT_MAX_OUTPUT_CHARS = 6000
 DEFAULT_OVERLAP_CHARS = 400
-_LIST_ITEM = re.compile(r"^(?:[-*+]\s+|•\s+|\d+[.)]\s+)(.+)$")
+_LIST_ITEM = re.compile(
+    r"^(?:(?P<unordered>[-*+]\s+|•\s+)|(?P<number>\d+[.)])\s+)"
+    r"(?P<content>.+)$"
+)
 
 
 @dataclass
@@ -521,7 +524,14 @@ def _note_parts(text: str) -> Iterable[str]:
         match = _LIST_ITEM.match(line.strip())
         if match:
             yield from flush()
-            lines = [match.group(1).strip()]
+            content = match.group("content").strip()
+            number_marker = match.group("number")
+            # The outer teaching-unit bullet is our own format. Preserve an
+            # explicit numeric marker inside it so deterministic extraction
+            # does not silently lose source structure/provenance.
+            lines = [
+                f"{number_marker} {content}" if number_marker else content
+            ]
             in_list_item = True
         elif in_list_item and not line.strip():
             yield from flush()

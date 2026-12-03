@@ -61,6 +61,9 @@ STOPWORDS = frozenset(
 DEFAULT_MIN_OUTPUT_SUPPORT = 0.5
 DEFAULT_MIN_SOURCE_COVERAGE = 0.75
 MIN_SINGLE_BULLET_REVIEW_CHARS = 800
+SOURCE_NUMERIC_LIST_ITEM_RE = re.compile(
+    r"(?m)^[ \t]*(?P<marker>\d+[.)])[ \t]+(?P<content>\S.*)$"
+)
 
 # These are deliberately high-signal course boilerplate phrases.  A generic
 # mention of a course or a certification is not enough on its own; routing is
@@ -315,6 +318,8 @@ def extractive_source_coverage(
         "unmatched_output_lines": [],
         "output_bullet_count": 0,
         "source_paragraph_count": 0,
+        "source_numeric_list_marker_count": 0,
+        "missing_source_numeric_list_markers": [],
     }
     if not applicable:
         result["reason"] = "missing_builder_provenance_markers"
@@ -357,9 +362,26 @@ def extractive_source_coverage(
         (len(output_lines) - len(unmatched)) / len(output_lines), 6
     ) if output_lines else 0.0
 
+    source_numeric_items = list(SOURCE_NUMERIC_LIST_ITEM_RE.finditer(source))
+    result["source_numeric_list_marker_count"] = len(source_numeric_items)
+    output_normalized = " ".join(" ".join(output_lines).casefold().split())
+    missing_markers: list[str] = []
+    for item in source_numeric_items:
+        marker = item.group("marker").casefold()
+        content = " ".join(item.group("content").casefold().split())
+        # Only assess a marker when its associated source text was actually
+        # emitted. This keeps truncation/selection separate from marker
+        # fidelity while still catching a dropped ``0.``/``20.`` prefix.
+        if content and content in output_normalized:
+            if f"{marker} {content}" not in output_normalized:
+                missing_markers.append(item.group("marker"))
+    result["missing_source_numeric_list_markers"] = missing_markers
+
     flags: list[str] = []
     if unmatched:
         flags.append("review_extractive_fidelity")
+    if missing_markers:
+        flags.append("review_source_marker_loss")
     if float(result["source_coverage_ratio"]) < min_source_coverage:
         flags.append("review_source_incomplete")
     if (
