@@ -44,9 +44,26 @@ eine menschliche Semantikfreigabe.
   `human_gate` und `promotion` bleiben daher `blocked`.
 - Die aktuellen Regressionen bestehen mit Root-Pytest `595 passed, 1 skipped`
   und `testsuite.py` `520 passed`; die Rust-Unit-Suiten bestehen mit 8 bzw. 5
-  Tests. Ein frischer Public-Candidate-Export und dessen Installationslauf
-  werden nach diesem Audit-Commit noch einmal ausgeführt; die älteren
-  Candidate-Zahlen weiter unten sind historische Vergleichswerte.
+  Tests.
+- Der Clean-Download-Kandidat `0.9.0-rc5` wurde aus Commit
+  `9864a13358d6d6efb70194adf38414a3960fca0c` exportiert (608 enthaltene,
+  33 bewusst ausgeschlossene Dateien). In einer wirklich frischen Venv
+  installierte der Bootstrap die Basisanforderungen, baute beide Rust-Engines
+  und `llama-cpp-python 0.3.38`; `pip check` war sauber. Der geprüfte
+  CPU-llama.cpp-Pin `b12400` meldete seine Version erfolgreich. In genau
+  dieser Venv bestanden `pytest` mit `581 passed, 11 skipped` und
+  `testsuite.py` mit `514 passed, 5 skipped`; die Skips sind optionale
+  Abhängigkeiten, nicht Testfehler. Diagnostics meldeten `STATUS: HEALTHY`.
+  LLM-Interface, policy-deaktiviertes LLM-Front, Offline-Lite-Pipeline mit
+  Stub-Training und der echte TTY-Start über
+  `scripts/run_chappie_tmux.py -- --mode cli` liefen erfolgreich; Menü,
+  Sidebar und Shutdown waren sichtbar, der TTY-Lauf endete mit Exit 0 und
+  ließ die bestehende Nutzer-Tmux-Session unangetastet. Der Kandidat wurde
+  danach auf die vier vorgesehenen `storage/*.example.*`-Dateien bereinigt;
+  Modelle und generierte Laufzeitdaten sind nicht Bestandteil des Exports.
+- Das zu diesem Kandidaten neu gebundene Runtime-Handoff validierte sich mit
+  `status=ok`, `human_gate=blocked`, `promotion=blocked`; Manifest-SHA256:
+  `e8bfa00bb737e94b2831f87d0858d13cbef8cc3f08fbcbc457ff73b025b8134e`.
 - Der isolierte Source-only-Kandidat `0.9.0-rc4` wurde aus Commit
   `97538bb7d59c387de43b487bd0e6752efa617334` exportiert (608 enthaltene,
   33 bewusst ausgeschlossene Dateien). In einer frischen Venv baute der
