@@ -45,12 +45,14 @@ menschliche Semantikfreigabe:
   `/dev/shm` (4,7 GiB frei gegenüber 10 GiB Reserve) und läuft nach Wechsel auf
   das freie Home-Dateisystem erfolgreich durch. Der reine Venv-/Rust-Smoke
   ohne Pip ist ebenfalls erfolgreich.
-- `nvidia-smi` sieht eine GTX 1660 Ti mit 6 GiB, aber PyTorch-CUDA,
-  CTranslate2-CUDA und `llama-cli --list-devices` melden keine nutzbare
-  Beschleunigung. Diagnostics endet deshalb mit `STATUS: DEGRADED`;
-  `run_chappie.py` und die Pipeline akzeptieren bloße Treibersichtbarkeit
-  nicht mehr als GPU-Nachweis. Lokale `.venv/bin/cargo` und `.venv/bin/rustc`
-  werden vor Systemtools verwendet.
+- `nvidia-smi` sieht eine GTX 1660 Ti mit 6 GiB. Nach der gezielten
+  `nvidia_uvm`-Neuinitialisierung liefert die CUDA-Driver-API `cuInit=0`, beide
+  Venvs bestehen einen echten CUDA-Tensor-Test, CTranslate2 meldet je ein
+  CUDA-Gerät und Diagnostics endet mit `STATUS: HEALTHY` sowie
+  `llm_quant_4bit=true`. `run_chappie.py` und die Pipeline akzeptieren bloße
+  Treibersichtbarkeit weiterhin nicht als GPU-Nachweis; der GPU-Gate- und
+  Rust-Pipeline-Lauf ohne `--allow-cpu` war erfolgreich. Lokale
+  `.venv/bin/cargo` und `.venv/bin/rustc` werden vor Systemtools verwendet.
 - Der absichtliche `1.0.0`-Export bleibt mit Exit 2 blockiert, solange kein
   vollständiger Human-Handoff und kein bestandener Promotion-Report vorliegen.
   Es wurde weder gepusht noch getaggt oder veröffentlicht. Die technische
