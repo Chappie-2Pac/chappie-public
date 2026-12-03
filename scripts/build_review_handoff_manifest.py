@@ -104,6 +104,7 @@ def build_manifest(
     review_b: Path,
     adjudication: Path,
     agreement: Path,
+    control_gold: Path,
 ) -> dict[str, Any]:
     packet = load_json(packet_path)
     preflight = load_json(preflight_path)
@@ -232,6 +233,9 @@ def build_manifest(
             "agreement": _output_descriptor(
                 agreement, required=True, status="pending", role="agreement_evaluation"
             ),
+            "control_gold": _output_descriptor(
+                control_gold, required=True, status="pending", role="control_gold"
+            ),
         },
         "gate": {
             "minimum_items": MIN_ITEMS,
@@ -239,7 +243,10 @@ def build_manifest(
             "minimum_controls": MIN_CONTROLS,
             "minimum_cohen_kappa": MIN_KAPPA,
             "human_gate": "blocked",
-            "reason": "Two independent human reviews and any required tiebreaker are pending.",
+            "reason": (
+                "Two independent human reviews, separately authored control gold, "
+                "and any required tiebreaker are pending."
+            ),
         },
         "commands": {
             "review_a": (
@@ -257,6 +264,11 @@ def build_manifest(
                 f"--packet {packet_path} --records {records_path} "
                 f"--review-a {review_a} --review-b {review_b} "
                 f"--report {agreement} --mode human-gate"
+            ),
+            "control_gold": (
+                "Create a separately authored control-gold file bound to this "
+                f"packet ({packet_path}) and full records ({records_path}) "
+                f"at {control_gold}; do not derive labels from automated quality flags."
             ),
         },
         "interpretation": (
@@ -284,6 +296,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--review-b", type=Path, required=True)
     parser.add_argument("--adjudication", type=Path, required=True)
     parser.add_argument("--agreement", type=Path, required=True)
+    parser.add_argument("--control-gold", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         manifest = build_manifest(
@@ -296,6 +309,7 @@ def main(argv: list[str] | None = None) -> int:
             review_b=args.review_b,
             adjudication=args.adjudication,
             agreement=args.agreement,
+            control_gold=args.control_gold,
         )
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         parser.error(str(exc))

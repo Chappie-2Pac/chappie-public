@@ -87,7 +87,41 @@ def _fixture_files(tmp_path: Path) -> dict[str, Path]:
         "records": records,
         "preflight": preflight,
         "validation": validation,
+        "control_gold": tmp_path / "control_gold.json",
     }
+
+
+def _write_control_gold(files: dict[str, Path]) -> None:
+    packet = json.loads(files["packet"].read_text(encoding="utf-8"))
+    controls = {
+        item["id"]: {
+            "decision": "accept",
+            "dimensions": {
+                name: "pass"
+                for name in (
+                    "source_faithfulness",
+                    "specificity",
+                    "completeness",
+                    "no_invented_claims",
+                    "duplicate_free",
+                )
+            },
+        }
+        for item in packet["items"]
+        if item["control"] is True
+    }
+    files["control_gold"].write_text(
+        json.dumps(
+            {
+                "schema": "teaching-unit-control-gold-v1",
+                "packet_sha256": _sha(files["packet"]),
+                "records_sha256": _sha(files["records"]),
+                "controls": controls,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
 
 
 def test_handoff_binds_current_artifacts_and_stays_pending(tmp_path: Path) -> None:
@@ -103,6 +137,7 @@ def test_handoff_binds_current_artifacts_and_stays_pending(tmp_path: Path) -> No
         review_b=tmp_path / "review_b.json",
         adjudication=tmp_path / "adjudication.json",
         agreement=tmp_path / "agreement.json",
+        control_gold=files["control_gold"],
     )
 
     report = validate_manifest(manifest_path)
@@ -110,7 +145,9 @@ def test_handoff_binds_current_artifacts_and_stays_pending(tmp_path: Path) -> No
     assert report["status"] == "ok"
     assert report["human_gate"] == "blocked"
     assert report["promotion"] == "blocked"
-    assert set(report["pending"]) == {"reviewer_a", "reviewer_b", "agreement", "adjudication"}
+    assert set(report["pending"]) == {
+        "reviewer_a", "reviewer_b", "agreement", "adjudication", "control_gold"
+    }
 
 
 def test_handoff_detects_changed_packet(tmp_path: Path) -> None:
@@ -126,6 +163,7 @@ def test_handoff_detects_changed_packet(tmp_path: Path) -> None:
         review_b=tmp_path / "review_b.json",
         adjudication=tmp_path / "adjudication.json",
         agreement=tmp_path / "agreement.json",
+        control_gold=files["control_gold"],
     )
     files["packet"].write_text(files["packet"].read_text(encoding="utf-8") + "\n", encoding="utf-8")
 
@@ -133,6 +171,31 @@ def test_handoff_detects_changed_packet(tmp_path: Path) -> None:
 
     assert report["status"] == "invalid"
     assert any(error["kind"] == "artifact_hash_mismatch" for error in report["errors"])
+
+
+def test_handoff_validates_separate_control_gold(tmp_path: Path) -> None:
+    files = _fixture_files(tmp_path)
+    _write_control_gold(files)
+    manifest_path = tmp_path / "handoff.json"
+    build_manifest(
+        packet_path=files["packet"],
+        records_path=files["records"],
+        preflight_path=files["preflight"],
+        validation_path=files["validation"],
+        output_path=manifest_path,
+        review_a=tmp_path / "review_a.json",
+        review_b=tmp_path / "review_b.json",
+        adjudication=tmp_path / "adjudication.json",
+        agreement=tmp_path / "agreement.json",
+        control_gold=files["control_gold"],
+    )
+
+    report = validate_manifest(manifest_path)
+
+    assert report["status"] == "ok"
+    assert report["human_gate"] == "blocked"
+    assert report["review_outputs"]["control_gold"] == "present"
+    assert not any(error["kind"].startswith("control_gold_") for error in report["errors"])
 
 
 def test_handoff_requires_deterministic_artifacts(tmp_path: Path) -> None:
@@ -148,6 +211,7 @@ def test_handoff_requires_deterministic_artifacts(tmp_path: Path) -> None:
         review_b=tmp_path / "review_b.json",
         adjudication=tmp_path / "adjudication.json",
         agreement=tmp_path / "agreement.json",
+        control_gold=files["control_gold"],
     )
     files["packet"].unlink()
 
@@ -175,6 +239,7 @@ def test_handoff_does_not_accept_agreement_without_human_gate(tmp_path: Path) ->
         review_b=tmp_path / "review_b.json",
         adjudication=tmp_path / "adjudication.json",
         agreement=tmp_path / "agreement.json",
+        control_gold=files["control_gold"],
     )
 
     report = validate_manifest(manifest_path)
@@ -204,6 +269,7 @@ def test_handoff_rejects_unbound_files_even_with_fake_passing_agreement(tmp_path
         review_b=tmp_path / "review_b.json",
         adjudication=tmp_path / "adjudication.json",
         agreement=tmp_path / "agreement.json",
+        control_gold=files["control_gold"],
     )
 
     report = validate_manifest(manifest_path)

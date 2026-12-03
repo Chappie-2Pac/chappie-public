@@ -169,14 +169,17 @@ python3 scripts/build_review_handoff_manifest.py \
   --validation <gold_packet.validation.json> \
   --review-a <review_a.json> --review-b <review_b.json> \
   --adjudication <adjudication.json> --agreement <agreement.json> \
+  --control-gold <control_gold.json> \
   --output <review_handoff_manifest.json>
 python3 scripts/validate_review_handoff.py \
   --manifest <review_handoff_manifest.json> \
   --report <review_handoff.validation.json>
 ```
 
-`promotion` bleibt bis zu zwei unabhängigen menschlichen Reviews, einem
-notwendigen Tiebreaker und einem erfolgreichen Agreement-Report blockiert.
+`promotion` bleibt bis zu zwei unabhängigen menschlichen Reviews, einer
+separat erstellten Control-Gold-Datei für alle 20 Controls, einem notwendigen
+Tiebreaker und einem erfolgreichen Agreement-Report blockiert. Die
+Control-Gold-Datei wird nicht aus automatischen Qualitätsflags erzeugt.
 
 Für die vollständige 1.0-Abnahme werden zwei unabhängige
 Review-Dateien mit identischen Unit-IDs benötigt. Jede Datei muss das Schema

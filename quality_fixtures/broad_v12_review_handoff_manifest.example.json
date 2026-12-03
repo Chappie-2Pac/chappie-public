@@ -78,6 +78,12 @@
       "required": true,
       "status": "pending",
       "role": "agreement_evaluation"
+    },
+    "control_gold": {
+      "path": "<runtime>/control_gold.json",
+      "required": true,
+      "status": "pending",
+      "role": "control_gold"
     }
   },
   "gate": {
@@ -86,7 +92,7 @@
     "minimum_controls": 20,
     "minimum_cohen_kappa": 0.8,
     "human_gate": "blocked",
-    "reason": "Two independent human reviews and any required tiebreaker are pending."
+    "reason": "Two independent human reviews, separately authored control gold, and any required tiebreaker are pending."
   },
   "interpretation": "This tracked example binds the current deterministic gold-standard evidence. The generated runtime packet and records are not committed; missing human review files keep promotion blocked."
 }

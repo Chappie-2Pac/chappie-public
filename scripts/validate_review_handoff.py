@@ -18,6 +18,14 @@ from typing import Any
 SCHEMA = "teaching-unit-review-handoff-v1"
 PACKET_SCHEMA = "teaching-unit-review-v1"
 PREFLIGHT_SCHEMA = "teaching-unit-review-preflight-v1"
+CONTROL_SCHEMA = "teaching-unit-control-gold-v1"
+REVIEW_DIMENSIONS = (
+    "source_faithfulness",
+    "specificity",
+    "completeness",
+    "no_invented_claims",
+    "duplicate_free",
+)
 MIN_ITEMS = 220
 MIN_NON_CONTROLS = 200
 MIN_CONTROLS = 20
@@ -114,6 +122,78 @@ def _validate_review_payload(
                 "actual": payload.get("packet_items"),
             })
     return reviewer_id or None, len(normalized_ids)
+
+
+def _validate_control_gold_payload(
+    *,
+    path: Path,
+    expected_packet_hash: str | None,
+    expected_records_hash: str | None,
+    expected_control_ids: set[str],
+    errors: list[dict[str, Any]],
+) -> bool:
+    """Validate the separately authored control labels without generating them."""
+
+    try:
+        payload = _load(path)
+    except (OSError, json.JSONDecodeError) as exc:
+        errors.append({"kind": "invalid_control_gold_file", "error": str(exc)})
+        return False
+    if not isinstance(payload, dict):
+        errors.append({"kind": "control_gold_not_object"})
+        return False
+    valid = True
+    if payload.get("schema") != CONTROL_SCHEMA:
+        errors.append({
+            "kind": "invalid_control_gold_schema",
+            "schema": payload.get("schema"),
+        })
+        valid = False
+    if expected_packet_hash and payload.get("packet_sha256") != expected_packet_hash:
+        errors.append({"kind": "control_gold_packet_hash_mismatch"})
+        valid = False
+    if expected_records_hash and payload.get("records_sha256") != expected_records_hash:
+        errors.append({"kind": "control_gold_records_hash_mismatch"})
+        valid = False
+    controls = payload.get("controls")
+    if not isinstance(controls, dict):
+        errors.append({"kind": "control_gold_controls_missing"})
+        return False
+    actual_ids = {str(record_id).strip() for record_id in controls if str(record_id).strip()}
+    if actual_ids != expected_control_ids:
+        errors.append({
+            "kind": "control_gold_ids_mismatch",
+            "expected": sorted(expected_control_ids),
+            "actual": sorted(actual_ids),
+        })
+        valid = False
+    for record_id in sorted(expected_control_ids):
+        entry = controls.get(record_id)
+        if not isinstance(entry, dict):
+            errors.append({"kind": "control_gold_entry_incomplete", "control": record_id})
+            valid = False
+            continue
+        decision = str(entry.get("decision") or "").strip().casefold()
+        dimensions_raw = entry.get("dimensions")
+        if decision not in {"accept", "reject"} or not isinstance(dimensions_raw, dict):
+            errors.append({"kind": "control_gold_entry_incomplete", "control": record_id})
+            valid = False
+            continue
+        dimensions = {
+            name: str(dimensions_raw.get(name) or "").strip().casefold()
+            for name in REVIEW_DIMENSIONS
+        }
+        if any(value not in {"pass", "fail"} for value in dimensions.values()):
+            errors.append({"kind": "control_gold_dimensions_incomplete", "control": record_id})
+            valid = False
+            continue
+        if decision == "accept" and any(value != "pass" for value in dimensions.values()):
+            errors.append({"kind": "control_gold_accept_has_failure", "control": record_id})
+            valid = False
+        if decision == "reject" and not any(value == "fail" for value in dimensions.values()):
+            errors.append({"kind": "control_gold_reject_has_no_failure", "control": record_id})
+            valid = False
+    return valid
 
 
 def _check_file(
@@ -286,6 +366,11 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
         for item in packet.get("items", [])
         if isinstance(item, dict)
     }
+    packet_control_ids = {
+        str(item.get("id") or item.get("unit_id") or "").strip()
+        for item in packet.get("items", [])
+        if isinstance(item, dict) and item.get("control") is True
+    }
     for label in ("reviewer_a", "reviewer_b", "agreement"):
         descriptor = review_outputs.get(label)
         review_path, _ = _check_file(
@@ -309,6 +394,27 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
             if reviewer_id:
                 reviewer_ids[label] = reviewer_id
             review_counts[label] = review_count
+    control_gold_descriptor = review_outputs.get("control_gold")
+    control_gold_path, _ = _check_file(
+        label="control_gold",
+        descriptor=control_gold_descriptor,
+        base_dir=base,
+        errors=errors,
+        pending=pending,
+        missing_is_error=False,
+    )
+    review_presence["control_gold"] = (
+        "present" if control_gold_path and control_gold_path.is_file() else "pending"
+    )
+    control_gold_valid = False
+    if control_gold_path and control_gold_path.is_file():
+        control_gold_valid = _validate_control_gold_payload(
+            path=control_gold_path,
+            expected_packet_hash=packet_hash,
+            expected_records_hash=records_hash,
+            expected_control_ids=packet_control_ids,
+            errors=errors,
+        )
     if (
         reviewer_ids.get("reviewer_a")
         and reviewer_ids.get("reviewer_b")
@@ -348,14 +454,20 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
         base,
     )
     human_gate = "blocked"
-    if all(review_presence[label] == "present" for label in ("reviewer_a", "reviewer_b", "agreement")) and agreement_path:
+    if (
+        all(review_presence[label] == "present" for label in ("reviewer_a", "reviewer_b", "agreement"))
+        and agreement_path
+    ):
         try:
             agreement = _load(agreement_path)
         except (OSError, json.JSONDecodeError) as exc:
             errors.append({"kind": "invalid_agreement", "error": str(exc)})
         else:
             if isinstance(agreement, dict) and agreement.get("human_gate") == "pass" and agreement.get("status") == "pass":
-                human_gate = "pass"
+                if not control_gold_valid:
+                    errors.append({"kind": "control_gold_required_for_human_gate"})
+                else:
+                    human_gate = "pass"
                 metadata = agreement.get("reviewer_metadata")
                 if not isinstance(metadata, dict):
                     errors.append({"kind": "agreement_reviewer_metadata_missing"})
@@ -384,6 +496,9 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
                         human_gate = "blocked"
             else:
                 errors.append({"kind": "agreement_does_not_pass_human_gate"})
+
+    if errors:
+        human_gate = "blocked"
 
     report = {
         "schema": "teaching-unit-review-handoff-validation-v1",
