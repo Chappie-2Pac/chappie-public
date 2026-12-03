@@ -45,6 +45,77 @@ def _load(path: Path) -> object:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _validate_review_payload(
+    *,
+    label: str,
+    path: Path,
+    expected_packet_hash: str | None,
+    expected_records_hash: str | None,
+    expected_ids: set[str] | None,
+    errors: list[dict[str, Any]],
+) -> tuple[str | None, int]:
+    """Validate reviewer metadata without judging the semantic labels."""
+
+    try:
+        payload = _load(path)
+    except (OSError, json.JSONDecodeError) as exc:
+        errors.append({"kind": "invalid_review_file", "reviewer": label, "error": str(exc)})
+        return None, 0
+    if not isinstance(payload, dict):
+        errors.append({"kind": "review_file_not_object", "reviewer": label})
+        return None, 0
+    if payload.get("schema") != "teaching-unit-review-v1":
+        errors.append({
+            "kind": "invalid_review_schema",
+            "reviewer": label,
+            "schema": payload.get("schema"),
+        })
+    reviewer_id = str(payload.get("reviewer") or "").strip()
+    if not reviewer_id:
+        errors.append({"kind": "missing_reviewer_identity", "reviewer": label})
+    if payload.get("reviewer_kind") != "human_independent":
+        errors.append({
+            "kind": "reviewer_not_human_independent",
+            "reviewer": label,
+            "reviewer_kind": payload.get("reviewer_kind"),
+        })
+    if label in {"reviewer_a", "reviewer_b"} and payload.get("role") not in {None, "review"}:
+        errors.append({"kind": "invalid_reviewer_role", "reviewer": label, "role": payload.get("role")})
+    if label == "adjudication" and payload.get("role") not in {None, "adjudicator"}:
+        errors.append({"kind": "invalid_adjudicator_role", "role": payload.get("role")})
+    if expected_packet_hash and payload.get("packet_sha256") != expected_packet_hash:
+        errors.append({"kind": "review_packet_hash_mismatch", "reviewer": label})
+    if expected_records_hash and payload.get("records_sha256") != expected_records_hash:
+        errors.append({"kind": "review_records_hash_mismatch", "reviewer": label})
+    if expected_records_hash and payload.get("evidence_mode") != "full_jsonl_record":
+        errors.append({
+            "kind": "review_not_bound_to_full_records",
+            "reviewer": label,
+            "evidence_mode": payload.get("evidence_mode"),
+        })
+    reviews = payload.get("reviews")
+    if not isinstance(reviews, dict):
+        errors.append({"kind": "review_items_missing", "reviewer": label})
+        return reviewer_id or None, 0
+    normalized_ids = {str(record_id).strip() for record_id in reviews if str(record_id).strip()}
+    if expected_ids is not None:
+        unknown_ids = sorted(normalized_ids - expected_ids)
+        if unknown_ids:
+            errors.append({
+                "kind": "review_contains_unknown_ids",
+                "reviewer": label,
+                "ids": unknown_ids[:20],
+            })
+        if payload.get("packet_items") not in {None, len(expected_ids)}:
+            errors.append({
+                "kind": "review_packet_count_mismatch",
+                "reviewer": label,
+                "expected": len(expected_ids),
+                "actual": payload.get("packet_items"),
+            })
+    return reviewer_id or None, len(normalized_ids)
+
+
 def _check_file(
     *,
     label: str,
@@ -208,6 +279,13 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
         errors.append({"kind": "missing_review_outputs"})
         review_outputs = {}
     review_presence: dict[str, str] = {}
+    reviewer_ids: dict[str, str] = {}
+    review_counts: dict[str, int] = {}
+    packet_ids = {
+        str(item.get("id") or item.get("unit_id") or "").strip()
+        for item in packet.get("items", [])
+        if isinstance(item, dict)
+    }
     for label in ("reviewer_a", "reviewer_b", "agreement"):
         descriptor = review_outputs.get(label)
         review_path, _ = _check_file(
@@ -219,6 +297,27 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
             missing_is_error=False,
         )
         review_presence[label] = "present" if review_path and review_path.is_file() else "pending"
+        if review_path and review_path.is_file() and label in {"reviewer_a", "reviewer_b"}:
+            reviewer_id, review_count = _validate_review_payload(
+                label=label,
+                path=review_path,
+                expected_packet_hash=packet_hash,
+                expected_records_hash=records_hash,
+                expected_ids=packet_ids or None,
+                errors=errors,
+            )
+            if reviewer_id:
+                reviewer_ids[label] = reviewer_id
+            review_counts[label] = review_count
+    if (
+        reviewer_ids.get("reviewer_a")
+        and reviewer_ids.get("reviewer_b")
+        and reviewer_ids["reviewer_a"] == reviewer_ids["reviewer_b"]
+    ):
+        errors.append({
+            "kind": "reviewer_identity_not_independent",
+            "reviewer": reviewer_ids.get("reviewer_a"),
+        })
     adjudication_descriptor = review_outputs.get("adjudication")
     adjudication_path, _ = _check_file(
         label="adjudication",
@@ -229,6 +328,20 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
         missing_is_error=False,
     )
     review_presence["adjudication"] = "present" if adjudication_path and adjudication_path.is_file() else "pending_if_disagreement"
+    if adjudication_path and adjudication_path.is_file():
+        adjudicator_id, _ = _validate_review_payload(
+            label="adjudication",
+            path=adjudication_path,
+            expected_packet_hash=packet_hash,
+            expected_records_hash=records_hash,
+            expected_ids=None,
+            errors=errors,
+        )
+        if adjudicator_id in set(reviewer_ids.values()):
+            errors.append({
+                "kind": "adjudicator_identity_not_independent",
+                "reviewer": adjudicator_id,
+            })
 
     agreement_path = _resolve(
         review_outputs.get("agreement", {}).get("path") if isinstance(review_outputs.get("agreement"), dict) else None,
@@ -243,6 +356,32 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
         else:
             if isinstance(agreement, dict) and agreement.get("human_gate") == "pass" and agreement.get("status") == "pass":
                 human_gate = "pass"
+                metadata = agreement.get("reviewer_metadata")
+                if not isinstance(metadata, dict):
+                    errors.append({"kind": "agreement_reviewer_metadata_missing"})
+                    human_gate = "blocked"
+                else:
+                    for label in ("a", "b"):
+                        entry = metadata.get(label)
+                        if not isinstance(entry, dict):
+                            errors.append({"kind": "agreement_reviewer_metadata_missing", "reviewer": label})
+                            human_gate = "blocked"
+                            continue
+                        if entry.get("reviewer") != reviewer_ids.get(f"reviewer_{label}"):
+                            errors.append({"kind": "agreement_reviewer_identity_mismatch", "reviewer": label})
+                            human_gate = "blocked"
+                        if entry.get("reviewer_kind") != "human_independent":
+                            errors.append({"kind": "agreement_reviewer_not_human", "reviewer": label})
+                            human_gate = "blocked"
+                        if records_hash and entry.get("records_sha256") != records_hash:
+                            errors.append({"kind": "agreement_records_hash_mismatch", "reviewer": label})
+                            human_gate = "blocked"
+                        if review_counts.get(f"reviewer_{label}") != len(packet_ids):
+                            errors.append({"kind": "review_incomplete", "reviewer": label})
+                            human_gate = "blocked"
+                    if packet_hash and agreement.get("packet_sha256") != packet_hash:
+                        errors.append({"kind": "agreement_packet_hash_mismatch"})
+                        human_gate = "blocked"
             else:
                 errors.append({"kind": "agreement_does_not_pass_human_gate"})
 

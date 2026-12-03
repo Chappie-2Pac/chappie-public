@@ -181,3 +181,33 @@ def test_handoff_does_not_accept_agreement_without_human_gate(tmp_path: Path) ->
 
     assert report["human_gate"] == "blocked"
     assert any(error["kind"] == "agreement_does_not_pass_human_gate" for error in report["errors"])
+
+
+def test_handoff_rejects_unbound_files_even_with_fake_passing_agreement(tmp_path: Path) -> None:
+    files = _fixture_files(tmp_path)
+    for name in ("review_a.json", "review_b.json"):
+        (tmp_path / name).write_text(
+            json.dumps({"status": "pass", "human_gate": "pass"}) + "\n",
+            encoding="utf-8",
+        )
+    (tmp_path / "agreement.json").write_text(
+        json.dumps({"status": "pass", "human_gate": "pass"}) + "\n", encoding="utf-8"
+    )
+    manifest_path = tmp_path / "handoff.json"
+    build_manifest(
+        packet_path=files["packet"],
+        records_path=files["records"],
+        preflight_path=files["preflight"],
+        validation_path=files["validation"],
+        output_path=manifest_path,
+        review_a=tmp_path / "review_a.json",
+        review_b=tmp_path / "review_b.json",
+        adjudication=tmp_path / "adjudication.json",
+        agreement=tmp_path / "agreement.json",
+    )
+
+    report = validate_manifest(manifest_path)
+
+    assert report["status"] == "invalid"
+    assert report["human_gate"] == "blocked"
+    assert any(error["kind"] == "invalid_review_schema" for error in report["errors"])
