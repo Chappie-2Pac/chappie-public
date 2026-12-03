@@ -7,29 +7,37 @@ inhaltlich zusammengestellten Quellenordner voraus: Nach dieser Auswahl darf
 Massendaten weder automatische Relevanzklassifikation noch semantische
 Perfektion. Ein grüner Pytest-Lauf allein gilt nicht als Release-Freigabe.
 
-## Latest recheck (2026-12-03; release baseline `6944b8d`, functional code includes `b23f53c` and `adedecc`)
+## Latest recheck (2026-12-03; release baseline `148c5a8`)
 
 Diese aktuelle Bilanz dokumentiert den technischen Kandidaten, nicht eine
 menschliche Semantikfreigabe:
 
 - Der breite lokale Builderlauf erzeugte 4.826 Units aus dem operator-
-  kuratierten Quellenbestand; nach dem erneuten Quality-Gate sind 3.157
-  `accepted`, 1.669 `review`, 0
-  `rejected`. Die strukturelle Prüfung fand keine doppelten IDs und keine
-  unvollständigen oder inkonsistenten Chunk-Gruppen.
-- Der explizit source-gebundene release-ready Gold-Handoff v28 enthält 220 Items: 200 reale,
-  deterministisch akzeptierte Nicht-Control-Units, 10 positive Controls und
-  10 absichtlich negative Review-Controls. Alle 220 Entscheidungen sind
-  `pending`; Preflight und Packet-Validierung sind `ok`, aber
-  `human_gate=blocked` und `promotion=blocked`. Reviewer A/B, separat
-  verfasstes Control-Gold, Agreement und ein nötiger Tiebreaker fehlen.
+  kuratierten Quellenbestand; nach dem aktuellen Quality-Gate sind 3.015
+  `accepted`, 1.811 `review`, 0 `rejected`. Der Builder erhält nummerierte
+  Quellenmarker wie `0.` und `20.` jetzt im Output; die neue Markerprüfung
+  fand `review_source_marker_loss=0`. Zusätzlich routet
+  `review_bullet_structure` 100 lange Ein-Bullet-Extrakte fail-closed in
+  Review. Die strukturelle Prüfung meldet 0 doppelte IDs sowie 0
+  unvollständige oder inkonsistente Chunk-Gruppen; 39 Einheiten bleiben wegen
+  fehlender Boundary-Metadaten in Review.
+- Das aktuelle release-ready Review-Packet v35 enthält 220 Items: 200 reale,
+  deterministisch akzeptierte Nicht-Control-Units, 10 positive Controls und 10
+  absichtlich negative Review-Controls. Alle 220 Entscheidungen sind
+  `pending`; Preflight und Packet-Validierung sind `ok` (210 clean, 10 risk),
+  aber `human_gate=blocked` und `promotion=blocked`. Packet-SHA256:
+  `fe7dc0f31bf12ec6bd2ae16d11984b64db8413148db28df647d425b3d3d2c33e`;
+  Records-SHA256:
+  `0c00b79c64a19692e9a3efd27048517f6275adfe3c91ccb416636e3eca9a7bdf`.
+  Reviewer A/B, separat verfasstes Control-Gold, Agreement und ein nötiger
+  Tiebreaker fehlen weiterhin.
 - Der Review-Gate-Code prüft nun fail-closed unabhängige Sessions,
   Entry-Identitäten, Zeitstempel, Attestation- und Content-Hashes,
   vollständige JSONL-Evidenz, Control-Gold-Urheberschaft und die feste
   Untergrenze von 200 akzeptierten realen Nicht-Controls. Attestations sind
   eine operative Auditspur, kein kryptographischer Identitätsbeweis.
-- Root-Pytest besteht mit `622 passed, 1 skipped`, `testsuite.py` mit
-  `544 passed`; die Data-Curator-Tests bestehen mit `78 passed`, die
+- Root-Pytest besteht mit `625 passed, 1 skipped`, `testsuite.py` mit
+  `547 passed`; die Data-Curator-Tests bestehen mit `78 passed`, die
   Rust-Unit-Suiten mit 8 bzw. 5 Tests. Der
   source-only Download-Kandidat `0.9.0-rc8` enthält 612 Dateien, davon 33
   bewusst ausgeschlossene interne/Legacy-Dateien, und besteht mit der
@@ -88,11 +96,12 @@ menschliche Semantikfreigabe:
   OCR-Verarbeitung gebracht; die extrem teure abschließende PDF/A-Konvertierung
   wurde danach kontrolliert beendet und nicht als vollständiger End-to-End-Erfolg
   gezählt.
-- Der neue source-gebundene Handoff v28 validiert sich mit Manifest-SHA256
-  `6065574cd22a07c1c225c219a59152468b8564b103a4f0a3d3f852b633c3a7f5`,
-  `source_commit=6944b8d8db530d0a902f68a69d20e19dfabc7345`, `status=ok`, aber weiterhin
-  `human_gate=blocked` und `promotion=blocked`. Der absichtliche
-  `1.0.0`-Dry-Run endet deshalb weiterhin fail-closed mit Exit 2.
+- Die source-gebundene Handoff-Kette für dieses Packet wird an den vollständigen
+  Quellcommit dieses Abnahmestands gebunden. Ihre technische Validierung muss
+  `status=ok` melden; ohne Reviewer A/B, separat verfasstes Control-Gold,
+  Agreement und gegebenenfalls Tiebreaker bleiben `human_gate=blocked` und
+  `promotion=blocked`. Der absichtliche `1.0.0`-Dry-Run endet deshalb weiterhin
+  fail-closed mit Exit 2.
 - Der absichtliche `1.0.0`-Export bleibt mit Exit 2 blockiert, solange kein
   vollständiger Human-Handoff und kein bestandener Promotion-Report vorliegen.
   Es wurde weder gepusht noch getaggt oder veröffentlicht. Die technische
