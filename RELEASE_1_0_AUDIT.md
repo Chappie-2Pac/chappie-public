@@ -7,16 +7,17 @@ inhaltlich zusammengestellten Quellenordner voraus: Nach dieser Auswahl darf
 Massendaten weder automatische Relevanzklassifikation noch semantische
 Perfektion. Ein grüner Pytest-Lauf allein gilt nicht als Release-Freigabe.
 
-## Latest recheck (2026-12-03; release baseline `b23f53c`, functional code includes `adedecc`)
+## Latest recheck (2026-12-03; release baseline `6944b8d`, functional code includes `b23f53c` and `adedecc`)
 
 Diese aktuelle Bilanz dokumentiert den technischen Kandidaten, nicht eine
 menschliche Semantikfreigabe:
 
 - Der breite lokale Builderlauf erzeugte 4.826 Units aus dem operator-
-  kuratierten Quellenbestand; 3.165 sind `accepted`, 1.661 `review`, 0
+  kuratierten Quellenbestand; nach dem erneuten Quality-Gate sind 3.157
+  `accepted`, 1.669 `review`, 0
   `rejected`. Die strukturelle Prüfung fand keine doppelten IDs und keine
   unvollständigen oder inkonsistenten Chunk-Gruppen.
-- Der explizit source-gebundene release-ready Gold-Handoff v24 enthält 220 Items: 200 reale,
+- Der explizit source-gebundene release-ready Gold-Handoff v28 enthält 220 Items: 200 reale,
   deterministisch akzeptierte Nicht-Control-Units, 10 positive Controls und
   10 absichtlich negative Review-Controls. Alle 220 Entscheidungen sind
   `pending`; Preflight und Packet-Validierung sind `ok`, aber
@@ -27,8 +28,9 @@ menschliche Semantikfreigabe:
   vollständige JSONL-Evidenz, Control-Gold-Urheberschaft und die feste
   Untergrenze von 200 akzeptierten realen Nicht-Controls. Attestations sind
   eine operative Auditspur, kein kryptographischer Identitätsbeweis.
-- Root-Pytest besteht mit `621 passed, 1 skipped`, `testsuite.py` mit
-  `543 passed`; die Rust-Unit-Suiten bestehen mit 8 bzw. 5 Tests. Der
+- Root-Pytest besteht mit `622 passed, 1 skipped`, `testsuite.py` mit
+  `544 passed`; die Data-Curator-Tests bestehen mit `78 passed`, die
+  Rust-Unit-Suiten mit 8 bzw. 5 Tests. Der
   source-only Download-Kandidat `0.9.0-rc8` enthält 612 Dateien, davon 33
   bewusst ausgeschlossene interne/Legacy-Dateien, und besteht mit der
   Entwicklungs-Venv `602 passed, 8 skipped` sowie `535 passed, 2 skipped`.
@@ -67,6 +69,13 @@ menschliche Semantikfreigabe:
   GPU-Test übergebenes PDF wird seit dem Fix-Commit `b23f53c` fail-closed mit
   Exit 1 abgewiesen; dadurch kann PDF-Textverarbeitung kein CUDA-Ergebnis
   mehr vortäuschen.
+- Die unabhängige automatisierte Goldpacket-Diagnostik fand in der ersten
+  Fassung drei ungeflagte Kurs-/Ressourcen-Units. Der Fix-Commit `6944b8d`
+  routet eng definierte Google-Drive-, Community-, Channel- und Future-Update-
+  Boilerplate in `review`; eine erneute Prüfung aller 4.826 Records verschob
+  diese Fälle nachvollziehbar von `accepted` nach `review`. Die beiden neuen
+  Diagnosespuren sind ausdrücklich `automated_only`; sie ersetzen keine
+  menschliche Semantikabnahme.
 - Ein erneuter kleiner realer Full-Pipeline-Lauf mit `example_input/Beispiel.pdf`
   (`run_id=cuda-acceptance-final`) durchlief alle 11 Schritte bis
   `pipeline_complete`: die CUDA-Transkription mit `faster-whisper`/Medium
@@ -79,9 +88,9 @@ menschliche Semantikfreigabe:
   OCR-Verarbeitung gebracht; die extrem teure abschließende PDF/A-Konvertierung
   wurde danach kontrolliert beendet und nicht als vollständiger End-to-End-Erfolg
   gezählt.
-- Der neue source-gebundene Handoff v25 validiert sich mit Manifest-SHA256
-  `a37b6741082b73a77e002686d6fb1079be483f7b856dcd920efc97b64d61b779`,
-  `source_commit=b23f53c833114f627c1807514a81cff7a91bd92a`, `status=ok`, aber weiterhin
+- Der neue source-gebundene Handoff v28 validiert sich mit Manifest-SHA256
+  `6065574cd22a07c1c225c219a59152468b8564b103a4f0a3d3f852b633c3a7f5`,
+  `source_commit=6944b8d8db530d0a902f68a69d20e19dfabc7345`, `status=ok`, aber weiterhin
   `human_gate=blocked` und `promotion=blocked`. Der absichtliche
   `1.0.0`-Dry-Run endet deshalb weiterhin fail-closed mit Exit 2.
 - Der absichtliche `1.0.0`-Export bleibt mit Exit 2 blockiert, solange kein
