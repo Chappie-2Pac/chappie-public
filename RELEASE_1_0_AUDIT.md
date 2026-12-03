@@ -11,9 +11,11 @@ Perfektion. Ein grüner Pytest-Lauf allein gilt nicht als Release-Freigabe.
 
 Die kuratierte 1.0 darf erst vorbereitet werden, wenn jeder fuer diesen
 Betriebsmodus erforderliche Punkt entweder mit einem reproduzierbaren Test
-belegt oder als externe Grenze dokumentiert ist. Die 200-Unit-/Zwei-Reviewer-
-Pruefung bleibt eine optionale semantische Zertifizierung; sie ist nur fuer
-eine ausdrueckliche Behauptung universeller semantischer Qualitaet erforderlich.
+belegt oder als externe Grenze dokumentiert ist. Fuer den bewusst begrenzten
+operator-kuratierten Betriebsmodus ist die semantische Zwei-Reviewer-Pruefung
+eine externe Grenze. Fuer die hier angestrebte vollstaendige 1.0-Abnahme und
+jede Behauptung semantischer Perfektion bleibt der 200-Unit-/Zwei-Reviewer-
+Goldstandard mit Tiebreaker jedoch ein offener Gate-Punkt.
 
 ### A. Reale CLI und Menues
 
@@ -282,17 +284,29 @@ eine ausdrueckliche Behauptung universeller semantischer Qualitaet erforderlich.
 - Der Public-Exporter normalisiert `source_ref` jetzt auf eine Commit-SHA,
   auch wenn versehentlich eine `^{tree}`-Referenz angegeben wird; das Manifest
   bleibt dadurch mit dem tatsächlich archivierten Git-Tree gebunden.
-- Das finale Source-only-Public-Staging gemäß dem Quellcommit im jeweiligen
-  Export-Manifest enthielt 595 Quelldateien und schloss
-  33 bewusst interne/private Pfade aus, davon 7 historische Legacy-Ollama-
-  Dateien. Manifest, SHA-256-Inventar, Dateimodi, `1.0.0`-Metadaten und der
-  darin eingetragene Quellcommit wurden gegen den geprüften `HEAD` verifiziert.
-  Im `.git`-losen Staging liefen `pytest` mit `523 passed, 8 skipped`,
-  `testsuite.py` mit `463 passed, 2 skipped` und Curator-Tests mit
-  `60 passed, 5 skipped`; Python-Kompilierung, Installer-Bootstrap mit
-  beiden Rust-Release-Binaries, beide
-  Rust-Crates mit 6/5 Unit-Tests, Release-Builds, frischer Public-Bootstrap,
-  Diagnostics, Workflow-Validierung und Launcher-Smokes waren erfolgreich.
+- Der aktuelle Source-only-Public-Kandidat aus `HEAD=440893f` enthielt 597
+  Quelldateien und schloss 33 bewusst interne/private Pfade aus, davon 7
+  historische Legacy-Ollama-Dateien. Manifest, SHA-256-Inventar, Dateimodi,
+  `1.0.0`-Metadaten und der darin eingetragene Quellcommit wurden gegen den
+  geprüften `HEAD` verifiziert; das Archiv hatte SHA-256
+  `ad0ec6ddfe205ac9c2daefb5300aad08825c0a096c1edc8d285cc334155fbac5`.
+  Das Archiv wurde in einen frischen Ordner entpackt; `.git`, `.venv`,
+  Nutzerarbeitsdateien und Laufzeitdaten waren nicht Bestandteil des Archivs.
+  Der Voll-Installer lief dort interaktiv mit System-Rust/Cargo und baute beide
+  Rust-Release-Binaries. Danach liefen im frischen Installationsbaum `pytest`
+  mit `536 passed, 8 skipped`, `testsuite.py` mit `474 passed, 2 skipped` und
+  die Curator-Tests mit `62 passed, 5 skipped`. Diagnostics meldeten keine
+  erforderlichen fehlenden Abhängigkeiten; `whisper` und `llama-cli` blieben
+  als optionale Grenzen sichtbar, die Python-Llama-Bindung war importierbar.
+  Die CUDA-Initialisierungswarnung der vorhandenen Laufzeitumgebung blieb
+  reproduzierbar und wird nicht als GPU-Erfolg verschwiegen.
+- Im selben frischen Baum lief der Non-TTY-CLI-Aufruf kontrolliert mit Exit 2
+  und TTY-Hinweis, das deterministische LLM-Interface mit Exit 0, ein Lite-
+  Pipeline-Smoke mit Exit 0 sowie ein vollständiger
+  `--pipeline-operator-curated`-Lauf mit Stub-Training über alle 16 Schritte
+  mit Exit 0. Der Full-Lauf verwendete sichtbar den Rust-Chunker und die Rust-
+  Deduplizierung. Das ist ein belastbarer technischer Download-/Installations-
+  und Nutzungstest, aber kein Ersatz fuer menschliche semantische Review.
   Diese lokale Bilanz ist noch kein GitHub-Release; Push/Tag bleibt
   benutzerfreigabepflichtig.
 
