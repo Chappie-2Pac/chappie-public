@@ -818,6 +818,20 @@ class Transcriber:
             return self._transcribe_whisper(audio_path)
         raise RuntimeError(f"Unsupported transcribe engine: {self.engine}")
 
+    def runtime_metadata(self) -> tuple[Optional[str], Optional[str]]:
+        """Return the backend device and compute type used by the loaded model."""
+        backend = getattr(self._model, "model", None)
+        runtime_device = getattr(backend, "device", None)
+        runtime_compute_type = getattr(backend, "compute_type", None)
+        if runtime_device is None and self.engine in {"faster-whisper", "whisper"}:
+            runtime_device = self.device
+        if runtime_compute_type is None:
+            runtime_compute_type = self._resolved_fw_compute_type
+        return (
+            str(runtime_device) if runtime_device is not None else None,
+            str(runtime_compute_type) if runtime_compute_type is not None else None,
+        )
+
     def _ensure_model(self) -> None:
         if self._model is not None:
             return
@@ -1736,7 +1750,7 @@ def main() -> None:
         language: Optional[str],
         *,
         fw_compute_type_override: Optional[str] = None,
-    ) -> tuple[str, str, str, Optional[str]]:
+    ) -> tuple[str, str, str, Optional[str], Optional[str]]:
         transcriber = get_transcriber(
             engine,
             model,
@@ -1744,11 +1758,13 @@ def main() -> None:
             fw_compute_type_override=fw_compute_type_override,
         )
         text = transcriber.transcribe(audio_path)
+        runtime_device, runtime_compute_type = transcriber.runtime_metadata()
         return (
             text,
             transcriber.engine,
             transcriber.model_name,
-            transcriber._resolved_fw_compute_type,
+            runtime_device,
+            runtime_compute_type,
         )
 
     def _transcribe_with_fallback(
@@ -1757,15 +1773,15 @@ def main() -> None:
         model: str,
         language: Optional[str],
         source: Path,
-    ) -> tuple[Optional[str], str, str]:
-        text, used_engine, used_model, used_compute_type = _transcribe_audio(
+    ) -> tuple[Optional[str], str, str, Optional[str], Optional[str]]:
+        text, used_engine, used_model, used_device, used_compute_type = _transcribe_audio(
             audio_path,
             engine,
             model,
             language,
         )
         if not _looks_like_garbage_transcript(text):
-            return text, used_engine, used_model
+            return text, used_engine, used_model, used_device, used_compute_type
         if used_engine == "faster-whisper":
             compute_type = (used_compute_type or "").strip().lower()
             if args.device != "cpu" and compute_type != "float32":
@@ -1774,7 +1790,7 @@ def main() -> None:
                         f"[Transcribe] Suspect output for {source}. Retrying with faster-whisper float32.",
                         file=sys.stderr,
                     )
-                    alt_text, alt_engine, alt_model, _ = _transcribe_audio(
+                    alt_text, alt_engine, alt_model, alt_device, alt_compute_type = _transcribe_audio(
                         audio_path,
                         used_engine,
                         model,
@@ -1782,7 +1798,7 @@ def main() -> None:
                         fw_compute_type_override="float32",
                     )
                     if not _looks_like_garbage_transcript(alt_text):
-                        return alt_text, alt_engine, alt_model
+                        return alt_text, alt_engine, alt_model, alt_device, alt_compute_type
                 except Exception as exc:
                     print(
                         f"[Transcribe] Float32 retry failed for {source}: {exc}",
@@ -1799,21 +1815,21 @@ def main() -> None:
                     f"[Transcribe] Suspect output for {source}. Retrying with {fallback}.",
                     file=sys.stderr,
                 )
-                alt_text, alt_engine, alt_model, _ = _transcribe_audio(
+                alt_text, alt_engine, alt_model, alt_device, alt_compute_type = _transcribe_audio(
                     audio_path,
                     fallback,
                     model,
                     language,
                 )
                 if not _looks_like_garbage_transcript(alt_text):
-                    return alt_text, alt_engine, alt_model
+                    return alt_text, alt_engine, alt_model, alt_device, alt_compute_type
             except Exception as exc:
                 print(
                     f"[Transcribe] Fallback failed for {source}: {exc}",
                     file=sys.stderr,
                 )
         print(f"[Transcribe] Dropped garbled transcript for {source}.", file=sys.stderr)
-        return None, used_engine, used_model
+        return None, used_engine, used_model, used_device, used_compute_type
 
     written = 0
     skipped = 0
@@ -1893,6 +1909,8 @@ def main() -> None:
             language_hint = item.get("language") or args.language
             engine: Optional[str] = None
             model: Optional[str] = None
+            runtime_device: Optional[str] = None
+            runtime_compute_type: Optional[str] = None
             subtitle_path: Optional[Path] = None
             subtitle_lang: Optional[str] = None
             subtitle_metrics: Optional[Dict[str, float]] = None
@@ -1936,7 +1954,13 @@ def main() -> None:
                                     audit_model = route["model"] or args.model
                                     audit_language = route["language"] or language_hint
                                     audit_audio = extract_audio(path, duration=None)
-                                    audit_text, audit_engine, audit_model = _transcribe_with_fallback(
+                                    (
+                                        audit_text,
+                                        audit_engine,
+                                        audit_model,
+                                        audit_device,
+                                        audit_compute_type,
+                                    ) = _transcribe_with_fallback(
                                         audit_audio,
                                         audit_engine,
                                         audit_model,
@@ -1952,6 +1976,10 @@ def main() -> None:
                                         "engine": audit_engine,
                                         "model": audit_model,
                                     }
+                                    if audit_device:
+                                        audit_record["device"] = audit_device
+                                    if audit_compute_type:
+                                        audit_record["compute_type"] = audit_compute_type
                                     if audit_text:
                                         ratio, overlap, sub_len, asr_len = _audit_similarity(
                                             subtitle_text,
@@ -2024,7 +2052,13 @@ def main() -> None:
                         model = route["model"] or args.model
                         language_hint = route["language"] or language_hint
                         tmp_audio = extract_audio(path, duration=None)
-                        text, engine, model = _transcribe_with_fallback(
+                        (
+                            text,
+                            engine,
+                            model,
+                            runtime_device,
+                            runtime_compute_type,
+                        ) = _transcribe_with_fallback(
                             tmp_audio,
                             engine,
                             model,
@@ -2079,7 +2113,13 @@ def main() -> None:
                                     audit_engine = route["engine"] or args.engine
                                     audit_model = route["model"] or args.model
                                     audit_language = route["language"] or language_hint
-                                    audit_text, audit_engine, audit_model = _transcribe_with_fallback(
+                                    (
+                                        audit_text,
+                                        audit_engine,
+                                        audit_model,
+                                        audit_device,
+                                        audit_compute_type,
+                                    ) = _transcribe_with_fallback(
                                         path,
                                         audit_engine,
                                         audit_model,
@@ -2095,6 +2135,10 @@ def main() -> None:
                                         "engine": audit_engine,
                                         "model": audit_model,
                                     }
+                                    if audit_device:
+                                        audit_record["device"] = audit_device
+                                    if audit_compute_type:
+                                        audit_record["compute_type"] = audit_compute_type
                                     if audit_text:
                                         ratio, overlap, sub_len, asr_len = _audit_similarity(
                                             subtitle_text,
@@ -2156,7 +2200,13 @@ def main() -> None:
                     language_hint = route["language"] or language_hint
                     if engine == "vosk":
                         tmp_audio = extract_audio(path, duration=None)
-                        text, engine, model = _transcribe_with_fallback(
+                        (
+                            text,
+                            engine,
+                            model,
+                            runtime_device,
+                            runtime_compute_type,
+                        ) = _transcribe_with_fallback(
                             tmp_audio,
                             engine,
                             model,
@@ -2182,7 +2232,13 @@ def main() -> None:
                                 file=sys.stderr,
                             )
                             continue
-                        text, engine, model = _transcribe_with_fallback(
+                        (
+                            text,
+                            engine,
+                            model,
+                            runtime_device,
+                            runtime_compute_type,
+                        ) = _transcribe_with_fallback(
                             path,
                             engine,
                             model,
@@ -2333,6 +2389,10 @@ def main() -> None:
                 "model": model,
                 "source_id": source_id,
             }
+            if runtime_device:
+                record_base["device"] = runtime_device
+            if runtime_compute_type:
+                record_base["compute_type"] = runtime_compute_type
             if subtitle_path:
                 record_base["subtitle_path"] = str(subtitle_path)
             if subtitle_lang:

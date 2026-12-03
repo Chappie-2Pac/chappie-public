@@ -18,6 +18,24 @@ from typing import List
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_PYTHON = ROOT / ".venv" / "bin" / "python"
+GPU_SMOKE_MEDIA_EXTENSIONS = {
+    ".aac",
+    ".avi",
+    ".flac",
+    ".flv",
+    ".m4a",
+    ".m4v",
+    ".mkv",
+    ".mov",
+    ".mp3",
+    ".mp4",
+    ".ogg",
+    ".opus",
+    ".wav",
+    ".webm",
+    ".wma",
+    ".wmv",
+}
 
 
 def _resolve_python(path_hint: str | None) -> str:
@@ -110,6 +128,11 @@ def _gpu_smoke_command(python: str, media_path: str, engine: str) -> List[List[s
     target = Path(media_path).expanduser()
     if not target.exists():
         raise FileNotFoundError(target)
+    if target.suffix.lower() not in GPU_SMOKE_MEDIA_EXTENSIONS:
+        raise ValueError(
+            "GPU smoke requires an audio/video file; "
+            f"{target.name!r} is not a supported media extension"
+        )
     workspace = ROOT / "storage" / "pipelines" / "gpu_smoke_test"
     workspace.mkdir(parents=True, exist_ok=True)
     input_path = workspace / "gpu_smoke_input.jsonl"
@@ -142,6 +165,11 @@ def _gpu_pipeline_smoke_command(python: str, media_path: str, engine: str) -> Li
     target = Path(media_path).expanduser()
     if not target.exists():
         raise FileNotFoundError(target)
+    if target.suffix.lower() not in GPU_SMOKE_MEDIA_EXTENSIONS:
+        raise ValueError(
+            "GPU smoke requires an audio/video file; "
+            f"{target.name!r} is not a supported media extension"
+        )
     run_id = f"gpu_pipeline_smoke_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}"
     return [
         [
@@ -298,6 +326,10 @@ def main() -> int:
                     )
             except FileNotFoundError:
                 print(f"[Skip] {item['name']}: media file not found")
+                continue
+            except ValueError as exc:
+                failures.append(item["name"])
+                print(f"[Fail] {item['name']}: {exc}")
                 continue
         else:
             required = item.get("requires") or []
