@@ -164,13 +164,10 @@ def build(
             )
     control_ids = {_record_key(record) for record in control_records}
     if control_count:
-        # A gold packet gets the requested controls plus non-accepted strata;
-        # otherwise unused accepted rows would silently displace failure cases.
-        candidates = [
-            record
-            for record in flagged
-            if str(record.get("quality_status") or "").casefold() != "accepted"
-        ]
+        # With --include-accepted, keep the remaining accepted records in the
+        # candidate pool so a stratified gold packet represents both clean and
+        # flagged units. The reserved controls are still excluded explicitly.
+        candidates = [record for record in flagged if _record_key(record) not in control_ids]
     else:
         candidates = [record for record in flagged if _record_key(record) not in control_ids]
     if stratified:

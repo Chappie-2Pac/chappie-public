@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "artifact_type": "broad_gold_220_manifest",
+  "scope": "broad local builder snapshot, not a public source corpus",
+  "source_root": "custom-llm-lab/data_curator/extracted_outputs",
+  "builder": {
+    "command": "python3 scripts/build_teaching_units.py --source custom-llm-lab/data_curator/extracted_outputs --output <teaching_units.jsonl> --min-chars 120",
+    "source_inventory": 2627,
+    "represented_content_sources": 2598,
+    "intentional_non_teaching_sources": 29,
+    "content_coverage": 1.0,
+    "units": 5085,
+    "input_window_chars": 4000,
+    "output_budget_chars": 6000
+  },
+  "quality_gate": {
+    "command": "python3 scripts/quality_gate.py --input <teaching_units.jsonl> --output <quality_filtered.jsonl> --report <quality_report.json> --min-chars 200 --max-chars 6000",
+    "retained": 5085,
+    "accepted": 3793,
+    "review": 1292,
+    "rejected": 0,
+    "review_flag_counts": {
+      "review_encoding": 545,
+      "review_source_encoding": 816,
+      "review_source_noise": 273,
+      "review_duplicate": 223,
+      "review_near_duplicate": 147,
+      "review_course_meta": 19,
+      "review_short": 18,
+      "review_extractive_fidelity": 1
+    },
+    "near_duplicate_pairs": 554,
+    "source_integrity_policy": "NUL/replacement corruption anywhere in a referenced source routes all affected units to review; form-feed page breaks remain allowed."
+  },
+  "structural_validation": {
+    "status": "review",
+    "packet_validation_status": "ok",
+    "records": 5085,
+    "duplicate_ids": 0,
+    "incomplete_chunk_groups": 0,
+    "inconsistent_chunk_groups": 0,
+    "review_unsubstantiated": 1,
+    "source_span_errors": 0,
+    "note": "The one unsubstantiated review signal remains fail-closed and is not promoted."
+  },
+  "gold_packet": {
+    "command": "python3 scripts/build_teaching_review_packet.py --input <quality_filtered.jsonl> --output <teaching_gold_220_final.json> --excerpt-chars 700 --limit 220 --include-accepted --stratified --control-count 20",
+    "packet_sha256": "8e2ec087f5c24890bedd8f7f33ad8b54691faaf1271181067a7876d93722a3c4",
+    "records_sha256": "d7a67b0ff56fac4e3348686ea32ebdce0cecb985b040dc6946cc1f8d04f82f53",
+    "items": 220,
+    "real_non_control_units": 200,
+    "controls": 20,
+    "pending": 220,
+    "preflight_status": "ok",
+    "promotion": "blocked",
+    "real_non_control_accepted": 28,
+    "real_non_control_review": 172,
+    "preflight_risk_items": 172,
+    "preflight_clean_items": 48,
+    "duplicate_output_groups": 8,
+    "duplicate_output_items": 16,
+    "human_gate": "open"
+  },
+  "interpretation": "The packet intentionally contains at least 200 real non-control Teaching Units plus 20 accepted control cases. Stratified selection includes 28 accepted and 172 flagged real non-control units, while the 20 controls remain a separate clean comparison stratum. Hashes and metrics make the current local run reproducible, but all 220 decisions remain pending and the artifact does not constitute the required two independent human reviews or a tiebreaker. Generated JSONL and packet files remain runtime artifacts and are intentionally not committed."
+}

@@ -28,8 +28,9 @@
   selection and `--pipeline-operator-curated` explicitly makes that selection
   the approval basis for full export. Neither flag is an arbitrary-raw-data
   relevance classifier or semantic proof.
-- The independent two-reviewer/200-unit gold-standard evidence is the required
-  semantic gate for the complete 1.0 release. It is still incomplete and must
+- The independent two-reviewer gold-standard evidence for 220 Packet-Items
+  (200 real non-control units plus 20 controls) is the required semantic gate
+  for the complete 1.0 release. It is still incomplete and must
   not be claimed as proof of universal semantic perfection. The operator-
   curated workflow may remain available as a scoped mode with this gate
   explicitly external.

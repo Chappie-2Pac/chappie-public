@@ -31,7 +31,8 @@ Für eine belastbare 1.0-Freigabe wird ein versionierter, kleiner Goldstandard
 außerhalb der Laufzeitdaten benötigt. Der operative Review-Pfad ist inzwischen
 konkret definiert:
 
-- 200 reale Einheiten, stratifiziert nach strukturiertem Schema und
+- 200 reale Nicht-Control-Einheiten plus 20 Controls (220 Packet-Items),
+  stratifiziert nach strukturiertem Schema und
   `instruction/input/output`, Unit-Typ, Quelle/Sprache, Länge, Reparaturstatus
   und Review-Status.
 - 20 deterministische Kontrollfälle aus bereits akzeptierten Units. Diese
@@ -52,11 +53,12 @@ Der derzeit implementierte Rubrikvertrag ist bewusst binär und fail-closed:
   und `duplicate_free`, jeweils `pass` oder `fail`.
 - Die Entscheidung lautet `accept` oder `reject`. `accept` ist nur mit fünfmal
   `pass` gültig; eine offene oder fehlende Dimension bleibt gesperrt.
-- Der Reviewer-Auswerter verlangt mindestens 200 gemeinsame Units, 20 Controls,
-  getrennte Reviewer-Identitäten, identische Packet-ID-Mengen, den passenden
-  Packet-Hash, vollständige Dimensionen und Cohen-Kappa mindestens 0,80 für
-  Entscheidung und Rubriken. Entscheidungs- und Rubrikdifferenzen müssen
-  separat adjudiziert werden.
+- Der Reviewer-Auswerter verlangt mindestens 220 gemeinsame Packet-Items,
+  davon 200 Nicht-Control-Units und 20 Controls, getrennte Reviewer-
+  Identitäten, identische Packet-ID-Mengen, den passenden Packet-Hash,
+  vollständige Dimensionen und Cohen-Kappa mindestens 0,80 für Entscheidung
+  und Rubriken. Entscheidungs- und Rubrikdifferenzen müssen separat
+  adjudiziert werden.
 
 Die früheren 0/1/2-Felder (`source_entailment`, `factual_correctness`,
 `clarity`, `pedagogical_usefulness`) bleiben ein möglicher fachlicher Ausbau,
@@ -75,8 +77,8 @@ Prüfteil getrennt ausgewiesen:
   viel Material bleibt nach dem Gate nutzbar.
 - **Interrater-Übereinstimmung:** beobachtete Übereinstimmung und Cohen-Kappa
   je Entscheidung und Rubrik; der aktuelle technische Gate-Wert ist mindestens
-  0,80 bei mindestens 200 gemeinsamen Units. Ein bestandenes Agreement-Gate
-  beweist keine fachliche Wahrheit.
+  0,80 bei mindestens 220 gemeinsamen Packet-Items (200 davon Nicht-Control-
+  Units). Ein bestandenes Agreement-Gate beweist keine fachliche Wahrheit.
 - **Idempotenz und Textverlust:** zwei identische Durchläufe, Hash-/Segment-
   Vergleich und 0 unbegründete Textverluste.
 
@@ -129,7 +131,8 @@ Die lokalen Artefakte zeigen, warum diese Trennung notwendig ist:
 - Die nachvollziehbare Fidelity-Stichprobe des breiten Builder-Snapshots ist
   als `quality_fixtures/broad_v6_manual_review.example.json` abgelegt. Sie
   umfasst 12 explizite Einzelentscheidungen (4 accept, 8 reject, 0 pending),
-  ist aber ausdrücklich keine Zwei-Reviewer-/200-Unit-Goldstandard-Abnahme.
+  ist aber ausdrücklich keine Zwei-Reviewer-/220-Item-Goldstandard-Abnahme
+  mit 200 realen Nicht-Control-Units plus Controls.
 - Die zugehörige Quellenbilanz ist als
   `quality_fixtures/broad_v6_source_coverage.example.json` versioniert. Sie
   weist 2.598 vertretene Inhaltsquellen und 29 explizit klassifizierte
@@ -167,9 +170,10 @@ Trainingsdatei übernehmen. Das Gate bindet Packet und vollständige JSONL per
 SHA-256, verlangt eine separat erstellte und ebenfalls gebundene
 `control_gold.json`, zwei unabhängige menschliche Reviewer sowie bei Differenzen
 eine Adjudication, akzeptiert nur `quality_status=accepted` ohne deterministische
-Quality-/Provenienzflags und schreibt atomar. Die Untergrenze beträgt fest 200
-Units, 20 Controls und Kappa 0,80. Bei einem Fehler bleibt die Promotion
-gesperrt und eine bestehende Ausgabe unverändert.
+Quality-/Provenienzflags und schreibt atomar. Die Untergrenze beträgt fest 220
+Packet-Items (200 Nicht-Control-Units plus 20 Controls) und Kappa 0,80. Bei
+einem Fehler bleibt die Promotion gesperrt und eine bestehende Ausgabe
+unverändert.
 
 Der separate Quality-Gate-Aufruf kann die deterministische Quellenabdeckung
 zusätzlich erzwingen:

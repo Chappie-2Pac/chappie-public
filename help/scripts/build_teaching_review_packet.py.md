@@ -22,28 +22,31 @@ Kontroll-Units aufgenommen:
 ```bash
 python scripts/build_teaching_review_packet.py \
   --input storage/pipelines/<run_id>/quality_filtered.jsonl \
-  --output storage/pipelines/<run_id>/teaching_gold_200.json \
-  --limit 200 --include-accepted --stratified --control-count 20
+  --output storage/pipelines/<run_id>/teaching_gold_220.json \
+  --limit 220 --include-accepted --stratified --control-count 20
 ```
 
-Die Controls sind bereits akzeptierte Vergleichsfälle, keine unabhängigen
+Das Packet enthält 200 reale Nicht-Control-Units plus 20 Controls. Die
+stratifizierte Auswahl enthält dabei sowohl akzeptierte als auch markierte
+Nicht-Control-Units. Die Controls sind bereits akzeptierte Vergleichsfälle,
+keine unabhängigen
 semantischen Goldlabels. Für die echte Gold-Prüfung muss dieselbe, bytegleiche
 JSONL-Datei mit `--records` verwendet werden; der Packet-Builder schreibt ihre
 `input_sha256`-Bindung in das Packet:
 
 ```bash
 python3 scripts/review_teaching_packet.py \
-  --input storage/pipelines/<run_id>/teaching_gold_200.json \
+  --input storage/pipelines/<run_id>/teaching_gold_220.json \
   --records storage/pipelines/<run_id>/quality_filtered.jsonl \
   --output storage/pipelines/<run_id>/review_a.json \
   --reviewer reviewer-a
 python3 scripts/review_teaching_packet.py \
-  --input storage/pipelines/<run_id>/teaching_gold_200.json \
+  --input storage/pipelines/<run_id>/teaching_gold_220.json \
   --records storage/pipelines/<run_id>/quality_filtered.jsonl \
   --output storage/pipelines/<run_id>/review_b.json \
   --reviewer reviewer-b
 python3 scripts/evaluate_review_agreement.py \
-  --packet storage/pipelines/<run_id>/teaching_gold_200.json \
+  --packet storage/pipelines/<run_id>/teaching_gold_220.json \
   --records storage/pipelines/<run_id>/quality_filtered.jsonl \
   --review-a storage/pipelines/<run_id>/review_a.json \
   --review-b storage/pipelines/<run_id>/review_b.json \

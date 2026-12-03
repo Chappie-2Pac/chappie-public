@@ -18,8 +18,9 @@ python3 scripts/evaluate_review_agreement.py \
   --mode human-gate
 ```
 
-Der Standard-Gate verlangt 200 gemeinsame Units, 20 Controls und mindestens
-0.80 Cohen-Kappa fuer Entscheidungen und jede Rubrikdimension. `diagnostics`
+Der Standard-Gate verlangt 220 gemeinsame Packet-Items, davon 200 reale
+Nicht-Control-Units und 20 Controls, sowie mindestens 0.80 Cohen-Kappa fuer
+Entscheidungen und jede Rubrikdimension. `diagnostics`
 ist nur fuer technische/automatisierte Gegenproben; `human-gate` verlangt
 `--records`, die `input_sha256`-Bindung des Packets, identische
 `records_sha256`-Werte, `evidence_mode=full_jsonl_record` und

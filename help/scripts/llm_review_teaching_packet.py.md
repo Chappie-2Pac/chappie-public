@@ -10,7 +10,7 @@ human_review_required=true and promotion=blocked.
 Recommended invocation:
 
     python3 scripts/llm_review_teaching_packet.py \
-      --input teaching_gold_200_final.json \
+      --input teaching_gold_220_final.json \
       --output reviewer-a-automated.json \
       --reviewer automated-qwen-a \
       --profile faithful \

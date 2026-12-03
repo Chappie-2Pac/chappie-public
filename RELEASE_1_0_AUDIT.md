@@ -14,8 +14,9 @@ Betriebsmodus erforderliche Punkt entweder mit einem reproduzierbaren Test
 belegt oder als externe Grenze dokumentiert ist. Fuer den bewusst begrenzten
 operator-kuratierten Betriebsmodus ist die semantische Zwei-Reviewer-Pruefung
 eine externe Grenze. Fuer die hier angestrebte vollstaendige 1.0-Abnahme und
-jede Behauptung semantischer Perfektion bleibt der 200-Unit-/Zwei-Reviewer-
-Goldstandard mit Tiebreaker jedoch ein offener Gate-Punkt.
+jede Behauptung semantischer Perfektion bleibt der Goldstandard mit 200 realen
+Units plus 20 Controls, zwei Reviewern und Tiebreaker jedoch ein offener
+Gate-Punkt.
 
 ### A. Reale CLI und Menues
 
@@ -147,7 +148,8 @@ Goldstandard mit Tiebreaker jedoch ein offener Gate-Punkt.
       Zwei-Reviewer-Gate ausdrücklich `quality_status=accepted`-Units mit
       vollständiger Provenienz und Volltext-Evidenz sowie separat gebundenen
       Solllabels für alle Kontrollfälle. Die feste Release-Untergrenze von
-      200 Units, 20 Controls und Kappa 0,80 ist nicht absenkbar. Sie schreibt atomar,
+      220 Packet-Items (200 Nicht-Control-Units plus 20 Controls) und Kappa
+      0,80 ist nicht absenkbar. Sie schreibt atomar,
       bewahrt bestehende Ausgaben bei Blockierung und kennzeichnet echte
       Zwei-Reviewer-Übereinstimmung getrennt von einer Adjudication.
 - [x] Der ausdrueckliche Operator-Modus `--pipeline-operator-curated` kann
@@ -156,8 +158,9 @@ Goldstandard mit Tiebreaker jedoch ein offener Gate-Punkt.
       Duplikat-Gates bestehen. Ausgaben tragen die Freigabebasis
       `operator_curated_source_set`; semantische Human-Review wird nicht
       behauptet.
-- [ ] Vollständiger semantischer Goldstandard mit 200 realen Units, 20
-      Kontrollfällen, zwei unabhängigen Reviewern, Tiebreaker und gemessenen
+- [ ] Vollständiger semantischer Goldstandard mit mindestens 200 realen
+      Nicht-Control-Units plus 20 Kontrollfällen, zwei unabhängigen Reviewern,
+      Tiebreaker und gemessenen
       Release-Metriken. Dieser Gate-Punkt ist für die hier angestrebte
       vollständige 1.0-Abnahme und jede Behauptung semantischer Perfektion
       erforderlich. Der operator-kuratierte Betriebsmodus bleibt als bewusst
@@ -224,10 +227,10 @@ Goldstandard mit Tiebreaker jedoch ein offener Gate-Punkt.
   Der reproduzierbare Lauf ist deshalb keine universelle semantische Abnahme
   beliebiger Rohdaten; fuer den kuratierten 1.0-Betriebsmodus sind seine
   Kennzahlen, Warnungen und Packet-Hashes als Betreiber-Reviewmaterial in
-  `quality_fixtures/broad_v11_gold_200_manifest.example.json` festgehalten.
+  `quality_fixtures/broad_v12_gold_220_manifest.example.json` festgehalten.
   Eine ausdrueckliche semantische Perfektionsbehauptung bleibt an das noch
-  offene 200-Unit-Human-Review-Gate gebunden; fuer die vollstaendige 1.0 ist
-  dieses Gate erforderlich.
+  offene 220-Item-Human-Review-Gate (200 reale Units plus 20 Controls)
+  gebunden; fuer die vollstaendige 1.0 ist dieses Gate erforderlich.
 - Der historische Belastungstest mit etwa 500 GB Rohdaten und rund zwei Tagen
   Laufzeit zeigt, dass Chappie fuer grosse, vom Betreiber vorbereitete
   Quellenbestände ausgelegt ist. Er ist kein Versprechen, dass beliebige rohe
@@ -250,8 +253,10 @@ Goldstandard mit Tiebreaker jedoch ein offener Gate-Punkt.
   folgt keine fachliche, didaktische oder aktualitätsbezogene Perfektion. Das
   Bewertungsartefakt liegt unter
   `quality_fixtures/broad_v6_manual_review.example.json`; es ist ausdrücklich
-  keine Zwei-Reviewer-/200-Unit-Goldstandard-Abnahme.
-- Die erste lokale Qwen-3B-Triage des 200er-Packets ist als
+  keine Zwei-Reviewer-/220-Item-Goldstandard-Abnahme mit 200 realen
+  Nicht-Control-Units plus Controls.
+- Die erste lokale Qwen-3B-Triage des historisch archivierten und inzwischen
+  durch v12 supersedierten 200er-Packets ist als
   `automated-qwen-a-v2` vollständig durchgelaufen: 53 formal gespeicherte
   automatisierte Reviews (21 `accept`, 32 `reject`) und 147 `pending`; sie
   bindet Packet-/JSONL-Hashes und bleibt bei unbekannten Dimensionen,
@@ -261,7 +266,8 @@ Goldstandard mit Tiebreaker jedoch ein offener Gate-Punkt.
   beendet. Eine separate 12-Unit-Stichprobe (`automated-qwen-b-ai-sample`)
   blieb ebenfalls vollständig `pending`. Beide Spuren sind Diagnose- und
   Belastbarkeitstests, keine menschlichen Reviewer und kein Ersatz fuer den
-  offenen 200er-Goldstandard.
+  alten 200er-Goldstandard; sie ist ausdrücklich kein Nachweis für das
+  aktuelle 220-Item-Gate.
 - Der interaktive Reviewer wurde nachgeschärft: Für die echte Gold-Abnahme
   müssen Reviewer die vollständige `quality_filtered.jsonl` mit `--records`
   laden; die Auswertung kann denselben Hash mit `--records` erzwingen. Damit
@@ -276,14 +282,17 @@ Goldstandard mit Tiebreaker jedoch ein offener Gate-Punkt.
 - Ein historischer Quality-Gate-Lauf erzeugte ein reproduzierbares Review-
   Paket mit 1.788 markierten Units und ausstehender Rubrik. Die damalige
   Paketvalidierung meldete 1.788 `pending` und `promotion: blocked`; dieser
-  Lauf ist nicht der aktuelle v11-Gold-Packet-Nachweis. Der Review-Pfad hat
+  Lauf ist nicht der aktuelle v12-Gold-Packet-Nachweis. Der Review-Pfad hat
   keine Promotion-Semantik. Der separate Trainingsvertrag blockiert
   zusätzlich Quality-/Provenienz-Reviews vor jedem lokalen Trainer.
-- Die nicht-promotende Vorprüfung des aktuellen v11-200er-Gold-Packets
-  erfasste 20 Controls und 200 `pending`-Entscheidungen gegen die
-  vollständige, hashgebundene JSONL-Evidenz. 180 Units tragen mindestens ein
-  vorhandenes Quality-Flag; 20 Units liegen in 10 identischen Ausgabegruppen.
-  20 Units waren in dieser Volltext-Vorprüfung risikofrei. Packet-
+- Die nicht-promotende Vorprüfung des aktuellen v12-220er-Gold-Packets
+  erfasste 20 Controls und 220 `pending`-Entscheidungen gegen die
+  vollständige, hashgebundene JSONL-Evidenz. Die 200 Nicht-Control-Units sind
+  stratifiziert: 28 sind akzeptiert und 172 tragen mindestens ein vorhandenes
+  Quality-Flag. Insgesamt blieben 48 Units risikofrei; 16 Units liegen in 8
+  identischen Ausgabegruppen. 20 Controls waren in dieser Volltext-Vorprüfung
+  risikofrei.
+  Packet-
   Auszugkürzungen werden dabei nicht fälschlich als Volltext-Risiko gezählt;
   auch der Volltextbericht bleibt `promotion: blocked`, weil die Vorprüfung
   keine semantische oder menschliche Freigabe ersetzt.
@@ -332,7 +341,8 @@ Fuer den kuratierten 1.0-Betriebsmodus bleiben technische Fehler,
 Provenienzfehler, unaufgelöste Pflicht-Reviews und nicht nachvollziehbare
 Teaching Units offen. `review`, `warn` oder `optional missing` duerfen nur dann
 als externe Grenze gelten, wenn sie im Standardpfad, im Runbook und in den
-Diagnostics eindeutig beschrieben sind. Die 200-Unit-/Zwei-Reviewer-Pruefung
+Diagnostics eindeutig beschrieben sind. Die 220-Item-/200-Real-Unit-/
+Zwei-Reviewer-Pruefung
 bleibt fuer den scoped 1.0-Betriebsmodus eine explizit dokumentierte externe
 Grenze; sie blockiert jedoch die vollstaendige 1.0-Abnahme und jede Behauptung,
 Chappies semantische Qualitaet sei fuer beliebige Rohdaten oder bereits

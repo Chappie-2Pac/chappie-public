@@ -53,6 +53,24 @@ def test_two_complete_reviewers_pass_with_perfect_agreement() -> None:
     assert report["metrics"]["unresolved_disagreements"] == 0
 
 
+def test_release_sized_gate_keeps_real_unit_floor_when_control_floor_changes() -> None:
+    left = _varied_reviews()
+    right = _varied_reviews()
+
+    report = evaluate(
+        left,
+        right,
+        expected_ids=set(left),
+        expected_control_ids={"u0"},
+        min_items=220,
+        min_controls=40,
+        min_kappa=0.0,
+    )
+
+    assert report["metrics"]["minimum_non_controls"] == 200
+    assert report["criteria"]["minimum_non_controls"] is False
+
+
 def test_disagreement_requires_adjudication_and_does_not_fake_a_pass() -> None:
     left = {f"u{i}": _review() for i in range(4)}
     right = {f"u{i}": _review() for i in range(4)}
@@ -113,6 +131,20 @@ def test_packet_identity_and_control_count_are_part_of_the_gate() -> None:
     )
     assert wrong_packet["status"] == "review_pending"
     assert wrong_packet["criteria"]["packet_item_set"] is False
+
+    too_few_real_units = evaluate(
+        left,
+        right,
+        expected_ids=set(left),
+        expected_control_ids={"u0"},
+        min_items=10,
+        min_controls=1,
+        min_non_controls=10,
+        min_kappa=0.8,
+    )
+    assert too_few_real_units["status"] == "review_pending"
+    assert too_few_real_units["metrics"]["non_control_items"] == 9
+    assert too_few_real_units["criteria"]["minimum_non_controls"] is False
 
 
 def test_dimension_disagreement_requires_dimension_adjudication() -> None:
@@ -275,6 +307,7 @@ def test_automated_agreement_never_unlocks_human_gate(tmp_path: Path) -> None:
         "--report", str(report),
         "--min-items", "1",
         "--min-controls", "1",
+        "--min-non-controls", "9",
         "--min-kappa", "0",
     ]
     diagnostics = subprocess.run(command, check=False, capture_output=True, text=True)
@@ -345,6 +378,7 @@ def test_cli_requires_independent_reviewers_and_packet_binding(tmp_path: Path) -
         "--report", str(report),
         "--min-items", "1",
         "--min-controls", "1",
+        "--min-non-controls", "9",
         "--min-kappa", "0",
     ]
     result = subprocess.run(command, check=False, capture_output=True, text=True)
@@ -416,6 +450,7 @@ def test_cli_binds_full_evidence_to_both_reviewers(tmp_path: Path) -> None:
         "--mode", "human-gate",
         "--min-items", "4",
         "--min-controls", "1",
+        "--min-non-controls", "1",
         "--min-kappa", "0",
     ]
     result = subprocess.run(command, check=False, capture_output=True, text=True)
@@ -518,19 +553,32 @@ def test_human_gate_requires_full_records_argument(tmp_path: Path) -> None:
             encoding="utf-8",
         )
 
+    command = [
+        sys.executable,
+        "scripts/evaluate_review_agreement.py",
+        "--packet", str(packet),
+        "--review-a", str(review_a),
+        "--review-b", str(review_b),
+        "--report", str(report),
+        "--min-items", "4",
+        "--min-controls", "1",
+        "--min-non-controls", "9",
+        "--min-kappa", "0",
+    ]
+    diagnostics = subprocess.run(
+        command,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert diagnostics.returncode == 0
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert data["status"] == "pass"
+    assert data["human_gate"] == "blocked"
+    assert data["promotion"] == "blocked"
+
     result = subprocess.run(
-        [
-            sys.executable,
-            "scripts/evaluate_review_agreement.py",
-            "--packet", str(packet),
-            "--review-a", str(review_a),
-            "--review-b", str(review_b),
-            "--report", str(report),
-            "--mode", "human-gate",
-            "--min-items", "4",
-            "--min-controls", "1",
-            "--min-kappa", "0",
-        ],
+        [*command, "--mode", "human-gate"],
         check=False,
         capture_output=True,
         text=True,

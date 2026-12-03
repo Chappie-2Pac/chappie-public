@@ -32,6 +32,9 @@ REVIEW_DIMENSIONS = (
     "no_invented_claims",
     "duplicate_free",
 )
+DEFAULT_MIN_REVIEW_ITEMS = 220
+DEFAULT_MIN_REVIEW_CONTROLS = 20
+DEFAULT_MIN_REVIEW_NON_CONTROLS = 200
 _PASS_VALUES = {"pass", "passed", "ok"}
 _FAIL_VALUES = {"fail", "failed", "reject", "rejected"}
 _DECISION_ALIASES = {
@@ -260,9 +263,10 @@ def evaluate(
     adjudication: dict[str, dict[str, Any]] | None = None,
     expected_ids: set[str] | None = None,
     expected_control_ids: set[str] | None = None,
-    min_items: int = 200,
+    min_items: int = DEFAULT_MIN_REVIEW_ITEMS,
     min_kappa: float = 0.8,
-    min_controls: int = 20,
+    min_controls: int = DEFAULT_MIN_REVIEW_CONTROLS,
+    min_non_controls: int | None = None,
     require_full_evidence: bool = False,
 ) -> dict[str, Any]:
     errors = [
@@ -377,7 +381,19 @@ def evaluate(
         )
     )
     comparable_set = set(comparable)
-    control_items = len((expected_control_ids or set()) & comparable_set)
+    control_ids = expected_control_ids or set()
+    control_items = len(control_ids & comparable_set)
+    non_control_items = len(comparable_set - control_ids)
+    if min_non_controls is not None:
+        effective_min_non_controls = max(0, min_non_controls)
+    elif min_items >= DEFAULT_MIN_REVIEW_ITEMS:
+        # Raising the control floor must not silently reduce the required
+        # number of real Teaching Units in a release-sized evaluation.
+        effective_min_non_controls = DEFAULT_MIN_REVIEW_NON_CONTROLS
+    else:
+        # Small explicit thresholds remain useful for diagnostics and unit
+        # tests; the promotion bridge applies the immutable release floor.
+        effective_min_non_controls = max(0, min_items - min_controls)
 
     criteria = {
         "minimum_items": len(comparable) >= max(0, min_items),
@@ -390,6 +406,7 @@ def evaluate(
             expected_control_ids is None
             or control_items >= max(0, min_controls)
         ),
+        "minimum_non_controls": non_control_items >= effective_min_non_controls,
         "complete_dimensions": not incomplete_dimensions,
         "decision_kappa": decision_kappa is not None and decision_kappa >= min_kappa,
         "dimension_kappa": all(
@@ -420,6 +437,8 @@ def evaluate(
         "metrics": {
             "comparable_items": len(comparable),
             "control_items": control_items,
+            "non_control_items": non_control_items,
+            "minimum_non_controls": effective_min_non_controls,
             "decision_observed_agreement": (
                 round(decision_agreement, 6) if decision_agreement is not None else None
             ),
@@ -465,9 +484,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--adjudication", type=Path)
     parser.add_argument("--report", type=Path, required=True)
-    parser.add_argument("--min-items", type=int, default=200)
+    parser.add_argument("--min-items", type=int, default=DEFAULT_MIN_REVIEW_ITEMS)
     parser.add_argument("--min-kappa", type=float, default=0.8)
-    parser.add_argument("--min-controls", type=int, default=20)
+    parser.add_argument("--min-controls", type=int, default=DEFAULT_MIN_REVIEW_CONTROLS)
+    parser.add_argument(
+        "--min-non-controls",
+        type=int,
+        default=None,
+        help=(
+            "Minimum reviewed non-control Teaching Units (default: 200 for the "
+            "release-sized gate; otherwise min-items minus min-controls)"
+        ),
+    )
     parser.add_argument(
         "--mode",
         choices=("diagnostics", "human-gate"),
@@ -479,8 +507,16 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     args = parser.parse_args(argv)
-    if args.min_items < 0 or args.min_controls < 0 or not 0.0 <= args.min_kappa <= 1.0:
-        parser.error("--min-items and --min-controls must be non-negative; --min-kappa must be between 0 and 1")
+    if (
+        args.min_items < 0
+        or args.min_controls < 0
+        or (args.min_non_controls is not None and args.min_non_controls < 0)
+        or not 0.0 <= args.min_kappa <= 1.0
+    ):
+        parser.error(
+            "--min-items, --min-controls, and --min-non-controls must be non-negative; "
+            "--min-kappa must be between 0 and 1"
+        )
     reviews_a, errors_a, metadata_a = load_reviews(args.review_a)
     reviews_b, errors_b, metadata_b = load_reviews(args.review_b)
     adjudication: dict[str, dict[str, Any]] | None = None
@@ -710,6 +746,7 @@ def main(argv: list[str] | None = None) -> int:
         min_items=args.min_items,
         min_kappa=args.min_kappa,
         min_controls=args.min_controls,
+        min_non_controls=args.min_non_controls,
         require_full_evidence=bool(args.records),
     )
     report["packet_sha256"] = packet_sha256 or None
@@ -760,7 +797,9 @@ def main(argv: list[str] | None = None) -> int:
         reviewer_kinds["adjudication"] = adjudication_metadata.get("reviewer_kind")
     report["human_gate"] = (
         "pass"
-        if report["status"] == "pass"
+        if args.mode == "human-gate"
+        and args.records
+        and report["status"] == "pass"
         and all(kind == "human_independent" for kind in reviewer_kinds.values())
         else "blocked"
     )

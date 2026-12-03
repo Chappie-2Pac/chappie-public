@@ -86,7 +86,7 @@ def test_stratified_packet_reserves_explicit_controls(tmp_path):
             "scripts/build_teaching_review_packet.py",
             "--input", str(source),
             "--output", str(packet),
-            "--limit", "4",
+            "--limit", "5",
             "--include-accepted",
             "--stratified",
             "--control-count", "1",
@@ -95,11 +95,17 @@ def test_stratified_packet_reserves_explicit_controls(tmp_path):
     )
 
     report = json.loads(packet.read_text(encoding="utf-8"))
-    assert report["packet_items"] == 4
+    assert report["packet_items"] == 5
     assert report["control_items"] == 1
     assert sum(item["control"] for item in report["items"]) == 1
     assert report["items"][0]["sample_role"] == "control"
-    assert {item["quality_flags"][0] for item in report["items"][1:]} == {
+    non_controls = report["items"][1:]
+    assert any(item["quality_status"] == "accepted" for item in non_controls)
+    assert {
+        item["quality_flags"][0]
+        for item in non_controls
+        if item["quality_flags"]
+    } == {
         "review_encoding",
         "review_short",
         "review_source_noise",

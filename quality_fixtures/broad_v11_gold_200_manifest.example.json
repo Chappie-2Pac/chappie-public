@@ -2,6 +2,12 @@
   "schema": 1,
   "artifact_type": "broad_gold_200_manifest",
   "scope": "broad local builder snapshot, not a public source corpus",
+  "lifecycle": {
+    "status": "historical_superseded",
+    "superseded_by": "quality_fixtures/broad_v12_gold_220_manifest.example.json",
+    "release_gate_eligible": false,
+    "note": "Historical 200-item packet: 180 real non-control units plus 20 controls. It is retained for audit history and is not the current 1.0 gate."
+  },
   "source_root": "custom-llm-lab/data_curator/extracted_outputs",
   "builder": {
     "command": "python3 scripts/build_teaching_units.py --source custom-llm-lab/data_curator/extracted_outputs --output <teaching_units.jsonl> --min-chars 120",

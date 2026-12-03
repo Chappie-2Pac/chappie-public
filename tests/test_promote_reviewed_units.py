@@ -4,7 +4,12 @@ import hashlib
 import json
 from pathlib import Path
 
-from scripts.promote_reviewed_units import promote
+from scripts.promote_reviewed_units import (
+    MIN_PROMOTION_CONTROLS,
+    MIN_PROMOTION_ITEMS,
+    MIN_PROMOTION_NON_CONTROLS,
+    promote,
+)
 
 
 DIMENSIONS = (
@@ -14,6 +19,12 @@ DIMENSIONS = (
     "no_invented_claims",
     "duplicate_free",
 )
+
+
+def test_release_gate_defaults_are_220_items_200_real_units_and_20_controls() -> None:
+    assert MIN_PROMOTION_ITEMS == 220
+    assert MIN_PROMOTION_NON_CONTROLS == 200
+    assert MIN_PROMOTION_CONTROLS == 20
 
 
 def _review(*, decision: str = "accept", failed: str | None = None) -> dict:
@@ -41,7 +52,7 @@ def _fixture(tmp_path: Path) -> dict[str, Path]:
     source_root.mkdir(parents=True)
     records: list[dict] = []
     items: list[dict] = []
-    for index in range(200):
+    for index in range(220):
         record_id = f"unit-{index}"
         source_path = source_root / f"lesson-{index}.txt"
         source_path.write_text(
@@ -89,7 +100,7 @@ def _fixture(tmp_path: Path) -> dict[str, Path]:
 
     # Twenty independently labelled positive controls plus a balanced set of
     # rejected dimensions make every kappa calculation defined.
-    failed_dimensions = [None] * 20 + [DIMENSIONS[index % len(DIMENSIONS)] for index in range(180)]
+    failed_dimensions = [None] * 20 + [DIMENSIONS[index % len(DIMENSIONS)] for index in range(200)]
     for path, reviewer in ((review_a_path, "human-a"), (review_b_path, "human-b")):
         reviews = {
             f"unit-{index}": _review(
@@ -159,7 +170,7 @@ def test_promotion_requires_two_bound_human_reviews(tmp_path: Path) -> None:
 
     assert report["status"] == "pass"
     assert report["promotion"] == "eligible_for_training"
-    assert report["counts"] == {"packet": 200, "records": 200, "accepted": 20, "rejected": 180}
+    assert report["counts"] == {"packet": 220, "records": 220, "accepted": 20, "rejected": 200}
     promoted = [json.loads(line) for line in paths["output"].read_text(encoding="utf-8").splitlines()]
     assert [row["unit_id"] for row in promoted] == sorted(
         f"unit-{index}" for index in range(20)
@@ -256,12 +267,14 @@ def test_promotion_requires_independent_controls_and_release_thresholds(tmp_path
         control_gold_path=paths["control_gold"],
         min_items=6,
         min_controls=1,
+        min_non_controls=1,
         min_kappa=0.0,
     )
     assert lowered["status"] == "blocked"
     assert {error["kind"] for error in lowered["errors"]} >= {
         "release_minimum_items_override",
         "release_minimum_controls_override",
+        "release_minimum_non_controls_override",
         "release_minimum_kappa_override",
     }
 

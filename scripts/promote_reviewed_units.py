@@ -46,8 +46,9 @@ REVIEW_DIMENSIONS = (
 )
 SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 CONTROL_SCHEMA = "teaching-unit-control-gold-v1"
-MIN_PROMOTION_ITEMS = 200
+MIN_PROMOTION_ITEMS = 220
 MIN_PROMOTION_CONTROLS = 20
+MIN_PROMOTION_NON_CONTROLS = 200
 MIN_PROMOTION_KAPPA = 0.8
 
 
@@ -375,6 +376,7 @@ def promote(
     control_gold_path: Path | None = None,
     min_items: int = MIN_PROMOTION_ITEMS,
     min_controls: int = MIN_PROMOTION_CONTROLS,
+    min_non_controls: int = MIN_PROMOTION_NON_CONTROLS,
     min_kappa: float = MIN_PROMOTION_KAPPA,
 ) -> dict[str, Any]:
     report: dict[str, Any] = {
@@ -424,6 +426,12 @@ def promote(
                 "kind": "release_minimum_controls_override",
                 "minimum": MIN_PROMOTION_CONTROLS,
                 "requested": min_controls,
+            })
+        if min_non_controls < MIN_PROMOTION_NON_CONTROLS:
+            report["errors"].append({
+                "kind": "release_minimum_non_controls_override",
+                "minimum": MIN_PROMOTION_NON_CONTROLS,
+                "requested": min_non_controls,
             })
         if min_kappa < MIN_PROMOTION_KAPPA:
             report["errors"].append({
@@ -511,6 +519,7 @@ def promote(
             expected_control_ids=expected_controls,
             min_items=min_items,
             min_controls=min_controls,
+            min_non_controls=min_non_controls,
             min_kappa=min_kappa,
             require_full_evidence=True,
         )
@@ -612,19 +621,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
-    parser.add_argument("--min-items", type=int, default=200)
-    parser.add_argument("--min-controls", type=int, default=20)
+    parser.add_argument("--min-items", type=int, default=MIN_PROMOTION_ITEMS)
+    parser.add_argument("--min-controls", type=int, default=MIN_PROMOTION_CONTROLS)
+    parser.add_argument("--min-non-controls", type=int, default=MIN_PROMOTION_NON_CONTROLS)
     parser.add_argument("--min-kappa", type=float, default=0.8)
     args = parser.parse_args(argv)
     if (
         args.min_items < MIN_PROMOTION_ITEMS
         or args.min_controls < MIN_PROMOTION_CONTROLS
+        or args.min_non_controls < MIN_PROMOTION_NON_CONTROLS
         or args.min_kappa < MIN_PROMOTION_KAPPA
         or args.min_kappa > 1.0
     ):
         parser.error(
             "release gate thresholds cannot be lowered below "
-            f"{MIN_PROMOTION_ITEMS} items, {MIN_PROMOTION_CONTROLS} controls, "
+            f"{MIN_PROMOTION_ITEMS} items ({MIN_PROMOTION_NON_CONTROLS} non-controls), "
+            f"{MIN_PROMOTION_CONTROLS} controls, "
             f"and kappa {MIN_PROMOTION_KAPPA:.2f}"
         )
     report = promote(
@@ -638,6 +650,7 @@ def main(argv: list[str] | None = None) -> int:
         report_path=args.report,
         min_items=args.min_items,
         min_controls=args.min_controls,
+        min_non_controls=args.min_non_controls,
         min_kappa=args.min_kappa,
     )
     print(json.dumps({"status": report["status"], "promotion": report["promotion"], "counts": report["counts"]}, ensure_ascii=False))

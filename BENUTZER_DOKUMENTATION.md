@@ -437,8 +437,9 @@ Training-Argumente gibst du mit `--pipeline-train-arg` ein (wiederholbar). Chapp
 Semantische Gold-Reviews werden getrennt und fail-closed promotet:
 `python scripts/promote_reviewed_units.py --records <quality_filtered.jsonl> --packet <gold_packet.json> --review-a <review_a.json> --review-b <review_b.json> --control-gold <control_gold.json> --output <training_reviewed.jsonl> --report <promotion.json> [--adjudication <adjudication.json>]`.
 `control_gold.json` enthält unabhängig festgelegte Solllabels für jede Packet-
-Kontrolle und ist an Packet und JSONL gebunden. Die Release-Untergrenze von 200
-Units, 20 Controls und Kappa 0,80 kann nicht abgesenkt werden.
+Kontrolle und ist an Packet und JSONL gebunden. Die Release-Untergrenze von 220
+Packet-Items (200 reale Nicht-Control-Units plus 20 Controls) und Kappa 0,80
+kann nicht abgesenkt werden.
 Der Befehl akzeptiert nur explizit `quality_status=accepted` mit vollständiger
 Provenienz und hashgebundener Volltext-Evidenz. Bei jedem Fehler bleibt die
 Promotion gesperrt; eine vorhandene Ausgabedatei wird nicht überschrieben.

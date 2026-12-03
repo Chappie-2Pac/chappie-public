@@ -45,5 +45,5 @@
     {"relative_path": "8. Source Code.txt", "bytes": 26, "sha256": "406036187c9ec1f8790e162085f930029a1e928881045bb1b0bcfc432c8ce06e", "classification": "resource_pointer"},
     {"relative_path": "9 - Resources.txt", "bytes": 40, "sha256": "edb84497ad8ae168e70706feaf807d0f665bf7971883110f34315b0a281ac084", "classification": "resource_pointer"}
   ],
-  "interpretation": "Every source in this snapshot is represented by a teaching unit or explicitly listed as a non-teaching course/platform stub. This deterministic accounting does not prove semantic correctness; the independent 200-unit human review remains a separate release gate."
+  "interpretation": "Every source in this snapshot is represented by a teaching unit or explicitly listed as a non-teaching course/platform stub. This deterministic accounting does not prove semantic correctness; the independent review of at least 200 real units plus control cases remains a separate release gate."
 }

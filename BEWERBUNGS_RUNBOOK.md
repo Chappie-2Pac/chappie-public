@@ -8,8 +8,9 @@ Training wird zusätzlich die ausdrückliche Option
 Einzelentscheidung durch die Betreiberfreigabe des Quellenordners und nicht
 die deterministischen Sicherheitsgates. Das ist keine Garantie, dass beliebige
 rohe Massendaten automatisch relevant oder semantisch perfekt sind. Die
-200-Unit-/Zwei-Reviewer-Prüfung bleibt für die vollständige 1.0-Abnahme als
-offenes Pflicht-Gate sichtbar. Der operator-kuratierte Betriebsmodus darf sie
+Prüfung von 220 Packet-Items (200 reale Units plus 20 Controls) durch zwei
+Reviewer bleibt für die vollständige 1.0-Abnahme als offenes Pflicht-Gate
+sichtbar. Der operator-kuratierte Betriebsmodus darf sie
 als ausdrücklich externe Grenze behandeln, aber nicht als vollständige
 semantische Zertifizierung ausgeben.
 
@@ -159,14 +160,15 @@ das exakt bewertete Packet und bei der echten Gold-Abnahme an die vollständige
 `quality_filtered.jsonl` tragen; der interaktive Pfad setzt
 `reviewer_kind=human_independent`. Pro Unit stehen `decision`
 (`accept`/`reject`) und alle fünf Rubrikdimensionen. Der Auswerter bleibt
-standardmäßig bei weniger als 200 gemeinsamen Units, weniger als 20 Controls,
+standardmäßig bei weniger als 220 gemeinsamen Packet-Items, weniger als 200
+Nicht-Control-Units oder weniger als 20 Controls,
 fehlenden Dimensionen, falschem Packet-Hash, Cohen-Kappa unter 0,8 oder
 ungeklärten Entscheidungs- bzw. Rubrikdifferenzen blockiert:
 
 ```bash
 python3 scripts/build_teaching_review_packet.py \
   --input <quality_filtered.jsonl> --output <gold_packet.json> \
-  --limit 200 --include-accepted --stratified --control-count 20
+  --limit 220 --include-accepted --stratified --control-count 20
 
 python3 scripts/preflight_teaching_review_packet.py \
   --input <gold_packet.json> --records <quality_filtered.jsonl> \
@@ -201,9 +203,9 @@ den Auswerter übergeben. Die Datei
 `<quality_filtered.jsonl>` muss dabei bytegleich die JSONL-Datei sein, aus der das
 Packet gebaut wurde; Packet und JSONL sollten gemeinsam archiviert werden.
 
-Der Packet-Befehl erzeugt nur eine nachvollziehbare Stichprobe: alle 200
-Entscheidungen bleiben zunächst `pending`. Die 20 Controls sind akzeptierte
-Vergleichsfälle, keine unabhängigen semantischen Goldlabels. Erst zwei echte,
+Der Packet-Befehl erzeugt nur eine nachvollziehbare Stichprobe: alle 220
+Entscheidungen bleiben zunächst `pending`; davon sind 200 reale Nicht-Control-
+Units und 20 Controls. Die Controls sind akzeptierte Vergleichsfälle, keine unabhängigen semantischen Goldlabels. Erst zwei echte,
 unabhängige Review-Mappings und gegebenenfalls ein separat gebundener Tiebreaker
 können dieses Human-Gate lösen. Für den scoped operator-kuratierten Modus darf
 der Nachweis als externe Grenze offenbleiben; für die vollständige 1.0 und jede
@@ -239,7 +241,8 @@ automated_llm markiert und bleiben promotion: blocked; auch perfekte
 > Full-Training-Export gibt es zusätzlich die ausdrückliche Option
 > `--pipeline-operator-curated`. Chappie
 > behauptet nicht, beliebige Rohdaten automatisch semantisch perfekt zu
-> klassifizieren. Die unabhängige 200-Unit-/Zwei-Reviewer-Zertifizierung ist
+> klassifizieren. Die unabhängige 220-Item-/200-Real-Unit-/Zwei-Reviewer-
+> Zertifizierung ist
 > für die vollständige 1.0-Abnahme noch offen.
 
 Damit wird die Stärke des Projekts gezeigt, ohne die offenen Grenzen als gelöst
