@@ -187,10 +187,10 @@ Gate-Punkt.
 - Die QA-Härtungen sind in den lokalen QA-Commits enthalten; der Public-
   Exporter liest genau den Git-Tree und schreibt den exakten Commit in sein
   Manifest.
-- Aktueller QA-Lauf: Root-Suite `553 passed, 1 skipped`, `testsuite.py`
-  `482 passed` und Curator-Suite `54 passed`; der exakte Public-Tree-Test
-  (Commit `66e6b45`) ergab `544 passed, 8 skipped`, `481 passed, 2 skipped`
-  und `47 passed`.
+- Aktueller QA-Lauf auf `bb5d38a`: Root-Suite `555 passed, 1 skipped`,
+  `testsuite.py` `484 passed` und `python3 scripts/test_data_curator.py`
+  `47/47`; der historische exakte Public-Tree-Test von Commit `66e6b45`
+  ergab `544 passed, 8 skipped`, `481 passed, 2 skipped` und `47 passed`.
 - Ein PDF-End-to-End-Lauf meldete `diagnostics=4`, `recoveries=4`,
   `failures=0`; echte unreparierte Extraktionsfehler führen jetzt zu Exit 1.
 - Das Gold-Set `quality_fixtures/example_run_intro.*` läuft mit vollständiger
@@ -304,7 +304,8 @@ Gate-Punkt.
 - Der Public-Exporter normalisiert `source_ref` jetzt auf eine Commit-SHA,
   auch wenn versehentlich eine `^{tree}`-Referenz angegeben wird; das Manifest
   bleibt dadurch mit dem tatsächlich archivierten Git-Tree gebunden.
-- Der aktuelle Source-only-Public-Kandidat aus dem geprüften `HEAD` enthielt 598
+- Der aktuelle Source-only-Public-Kandidat aus dem geprüften `HEAD` (`bb5d38a`)
+  enthielt 599
   Quelldateien und schloss 33 bewusst interne/private Pfade aus, davon 7
   historische Legacy-Ollama-Dateien. Manifest, SHA-256-Inventar, Dateimodi,
   `1.0.0`-Metadaten und der darin eingetragene Quellcommit wurden gegen den
@@ -315,14 +316,18 @@ Gate-Punkt.
   Der Voll-Installer lief im frischen Public-Tree des letzten vollständigen
   Installationslaufs mit System-Rust/Cargo und baute beide Rust-Release-
   Binaries. Der geprüfte Release-Kandidat wurde danach exakt als Source-only-
-  Tree exportiert und lief dort mit `pytest` `544 passed, 8 skipped`,
-  `testsuite.py` `481 passed, 2 skipped` und Curator-Suite `47 passed`.
-  Die frische Installationsumgebung wurde für diesen Funktionsstand aus dem
-  vorherigen Installerlauf wiederverwendet; ein zweiter 5-GB-Downloadlauf
-  wäre kein zusätzlicher Codebeleg. Diagnostics meldeten keine erforderlichen
-  fehlenden Abhängigkeiten nach dem Rust-Build; `whisper` und `llama-cli`
-  blieben als optionale Grenzen sichtbar, die Python-Llama-Bindung war
-  importierbar.
+  Tree exportiert und lief dort mit `pytest` `546 passed, 8 skipped`,
+  `testsuite.py` `483 passed, 2 skipped` und Curator-Suite `47 passed`.
+  Ein erneuter Installationsversuch exakt aus diesem Export baute beide
+  Rust-Release-Binaries und installierte die Basisanforderungen; die optionale
+  `[llm,llama]`-Auflösung wurde bei nur noch rund 265 MB freiem Speicher vor
+  Abschluss kontrolliert abgebrochen. Das ist eine Ressourcen-Grenze der
+  Testumgebung, kein Chappie-Fehler. Der zuvor vollständig durchgelaufene
+  `[llm,llama]`-Installationslauf bleibt als separater Nachweis bestehen;
+  dieser aktuelle Lauf darf nicht als vollständiger Installationspass
+  ausgegeben werden. Diagnostics meldeten nach dem Rust-Build keine
+  erforderlichen fehlenden Abhängigkeiten; `whisper` und `llama-cli` blieben
+  als optionale Grenzen sichtbar, die Python-Llama-Bindung war importierbar.
   Die CUDA-Initialisierungswarnung der vorhandenen Laufzeitumgebung blieb
   reproduzierbar und wird nicht als GPU-Erfolg verschwiegen.
 - Im selben frischen Baum lief der Non-TTY-CLI-Aufruf kontrolliert mit Exit 2
