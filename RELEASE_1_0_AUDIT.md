@@ -24,7 +24,7 @@ eine menschliche Semantikfreigabe.
   `quality_fixtures/broad_v13_gold_220_manifest.example.json` und
   `quality_fixtures/broad_v13_review_handoff_manifest.example.json`.
   Packet und vollständige Records sind an den Source-Commit
-  `2cad3ec849ac30ccc648f4d22687a05b85b3e07b` gebunden. Die deterministische
+  `2ecde9d812469858f5ec0f02254e35ab48d91b2d` gebunden. Die deterministische
   Vorprüfung ist `ok`, aber alle 220 Entscheidungen sind `pending`; Reviewer A,
   Reviewer B, Control-Gold, Agreement und ein möglicher Tiebreaker fehlen.
   `human_gate` und `promotion` bleiben daher `blocked`.

@@ -74,8 +74,8 @@
     "promotion": "blocked"
   },
   "handoff": {
-    "source_commit": "2cad3ec849ac30ccc648f4d22687a05b85b3e07b",
-    "manifest_sha256": "c43c1cc1b65101052187e5887c8b43f2a64e09052b681b8ef7790d8f9938ce1e",
+    "source_commit": "2ecde9d812469858f5ec0f02254e35ab48d91b2d",
+    "manifest_sha256": "6dab11112db535c3660b674ad765f74cc569219d0ce7da21b26bc460a3a615d6",
     "validation_status": "ok",
     "human_gate": "blocked",
     "promotion": "blocked",
