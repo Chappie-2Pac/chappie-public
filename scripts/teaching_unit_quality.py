@@ -112,6 +112,31 @@ COURSE_META_PATTERNS = (
         "course_link_boilerplate",
         re.compile(r"\bclick the link below for a detailed description\b", re.I),
     ),
+    (
+        "course_resource_directory",
+        re.compile(
+            r"\b(?:shared\s+)?google\s+drive\s+(?:directory|folder)\b"
+            r"|\baccess\s+the\s+resources\s+for\s+this\s+course\b",
+            re.I,
+        ),
+    ),
+    (
+        "course_community_promotion",
+        re.compile(
+            r"\b(?:click\s+here\s+to\s+)?join\s+(?:the\s+)?"
+            r"(?:private\s+and\s+exclusive\s+)?(?:online\s+)?"
+            r"(?:discord\s+)?community\b",
+            re.I,
+        ),
+    ),
+    (
+        "course_channel_promotion",
+        re.compile(r"\bsubscribe\s+to\s+my\s+(?:[\w-]+\s+)?channel\b", re.I),
+    ),
+    (
+        "course_future_update",
+        re.compile(r"\b(?:updates?|new\s+features?)\s+will\s+be\s+ready\s+by\b", re.I),
+    ),
 )
 
 

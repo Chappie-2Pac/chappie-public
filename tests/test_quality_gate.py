@@ -491,3 +491,64 @@ def test_quality_gate_routes_course_marketing_units_to_review(tmp_path):
     assert row["quality_status"] == "review"
     assert "review_course_meta_course_completion_boilerplate" in row["quality_flags"]
     assert "review_course_meta_course_review_request" in row["quality_flags"]
+
+
+def test_quality_gate_routes_course_resource_and_promotion_units_to_review(tmp_path):
+    source = tmp_path / "input.jsonl"
+    output = tmp_path / "output.jsonl"
+    report = tmp_path / "report.json"
+    rows = [
+        {
+            "id": "resources",
+            "instruction": "Extract facts.",
+            "input": "Access the resources for this course here: https://drive.google.com/drive/folders/demo",
+            "output": "- Access the resources for this course here: https://drive.google.com/drive/folders/demo",
+            "source_path": "lesson.txt",
+            "input_boundary_safe": True,
+        },
+        {
+            "id": "community",
+            "instruction": "Extract facts.",
+            "input": "Click here to join the private and exclusive Online Discord Community.",
+            "output": "- Click here to join the private and exclusive Online Discord Community.",
+            "source_path": "lesson.txt",
+            "input_boundary_safe": True,
+        },
+        {
+            "id": "channel",
+            "instruction": "Extract facts.",
+            "input": "And do not forget to subscribe to my Channel for tutorials.",
+            "output": "- And do not forget to subscribe to my Channel for tutorials.",
+            "source_path": "lesson.txt",
+            "input_boundary_safe": True,
+        },
+        {
+            "id": "future",
+            "instruction": "Extract facts.",
+            "input": "These updates will be ready by July 7th.",
+            "output": "- These updates will be ready by July 7th.",
+            "source_path": "lesson.txt",
+            "input_boundary_safe": True,
+        },
+    ]
+    source.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+
+    subprocess.run(
+        [
+            sys.executable,
+            "scripts/quality_gate.py",
+            "--input", str(source),
+            "--output", str(output),
+            "--report", str(report),
+            "--min-chars", "1",
+        ],
+        check=True,
+    )
+
+    output_rows = {
+        row["id"]: row
+        for row in map(json.loads, output.read_text(encoding="utf-8").splitlines())
+    }
+    for row in output_rows.values():
+        assert row["quality_status"] == "review"
+        assert "review_course_meta" in row["quality_flags"]
