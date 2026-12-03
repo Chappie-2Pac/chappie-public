@@ -178,6 +178,18 @@ def test_builder_fails_closed_for_duplicate_ids_and_control_shortfall(tmp_path: 
         build(source, output, limit=1, include_accepted=True, control_count=1)
 
 
+def test_builder_rejects_invalid_utf8_in_jsonl(tmp_path: Path) -> None:
+    source = tmp_path / "quality.jsonl"
+    output = tmp_path / "review.json"
+    source.write_bytes(
+        b'{"unit_id":"valid","quality_status":"review","input":"ok","output":"ok"}\n'
+        b'{"unit_id":"bad","quality_status":"review","input":"bad\xff","output":"bad"}\n'
+    )
+
+    with pytest.raises(ValueError, match="Invalid UTF-8"):
+        build(source, output)
+
+
 def test_builder_rejects_selected_records_without_stable_ids(tmp_path: Path) -> None:
     source = tmp_path / "quality.jsonl"
     output = tmp_path / "packet.json"

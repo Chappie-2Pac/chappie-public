@@ -24,8 +24,15 @@ REVIEW_DIMENSIONS = (
 
 
 def _records(path: Path) -> Iterable[dict[str, Any]]:
-    with path.open("r", encoding="utf-8", errors="replace") as handle:
-        for line_number, raw in enumerate(handle, start=1):
+    # Read bytes first so malformed UTF-8 is reported at the exact JSONL
+    # boundary.  Replacing invalid bytes would change the evidence while
+    # retaining the original file hash, which is unsafe for a review packet.
+    with path.open("rb") as handle:
+        for line_number, raw_bytes in enumerate(handle, start=1):
+            try:
+                raw = raw_bytes.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise ValueError(f"Invalid UTF-8 at {path}:{line_number}: {exc}") from exc
             if not raw.strip():
                 continue
             try:
