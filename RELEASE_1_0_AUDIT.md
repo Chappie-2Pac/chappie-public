@@ -7,7 +7,7 @@ inhaltlich zusammengestellten Quellenordner voraus: Nach dieser Auswahl darf
 Massendaten weder automatische Relevanzklassifikation noch semantische
 Perfektion. Ein grüner Pytest-Lauf allein gilt nicht als Release-Freigabe.
 
-## Latest recheck (2026-12-03; code baseline `adedecc`)
+## Latest recheck (2026-12-03; release baseline `b23f53c`, functional code includes `adedecc`)
 
 Diese aktuelle Bilanz dokumentiert den technischen Kandidaten, nicht eine
 menschliche Semantikfreigabe:
@@ -16,7 +16,7 @@ menschliche Semantikfreigabe:
   kuratierten Quellenbestand; 3.165 sind `accepted`, 1.661 `review`, 0
   `rejected`. Die strukturelle Prüfung fand keine doppelten IDs und keine
   unvollständigen oder inkonsistenten Chunk-Gruppen.
-- Der explizit source-gebundene release-ready Gold-Handoff v23 enthält 220 Items: 200 reale,
+- Der explizit source-gebundene release-ready Gold-Handoff v24 enthält 220 Items: 200 reale,
   deterministisch akzeptierte Nicht-Control-Units, 10 positive Controls und
   10 absichtlich negative Review-Controls. Alle 220 Entscheidungen sind
   `pending`; Preflight und Packet-Validierung sind `ok`, aber
@@ -27,8 +27,8 @@ menschliche Semantikfreigabe:
   vollständige JSONL-Evidenz, Control-Gold-Urheberschaft und die feste
   Untergrenze von 200 akzeptierten realen Nicht-Controls. Attestations sind
   eine operative Auditspur, kein kryptographischer Identitätsbeweis.
-- Root-Pytest besteht mit `617 passed, 1 skipped`, `testsuite.py` mit
-  `539 passed`; die Rust-Unit-Suiten bestehen mit 8 bzw. 5 Tests. Der
+- Root-Pytest besteht mit `621 passed, 1 skipped`, `testsuite.py` mit
+  `543 passed`; die Rust-Unit-Suiten bestehen mit 8 bzw. 5 Tests. Der
   source-only Download-Kandidat `0.9.0-rc8` enthält 612 Dateien, davon 33
   bewusst ausgeschlossene interne/Legacy-Dateien, und besteht mit der
   Entwicklungs-Venv `602 passed, 8 skipped` sowie `535 passed, 2 skipped`.
@@ -59,17 +59,29 @@ menschliche Semantikfreigabe:
   außerdem die direkte Rust-Standardauflösung bei leerem `CARGO_TARGET_DIR`;
   beide Wrapper melden im Smoke `Done (rust engine)`. Die zugehörigen
   Extraktions-/Auflösungstests bestehen mit 11 bzw. 7 Tests.
-- Ein kleiner realer Full-Pipeline-Lauf mit `example_input/Beispiel.pdf`
-  durchlief alle 11 Schritte bis `pipeline_complete`: Transcribe, Extract,
-  Chunk und Dedup ohne Fehler. Der Lauf protokolliert `faster-whisper`/Medium
-  mit `gpu_memory_gb=5.6126708984375`; die direkten Rust-Wrapper liefen
-  ebenfalls erfolgreich. Die 1.850-seitige extensionlose Voll-PDF wurde in
-  einem separaten Regressionstest korrekt erkannt und bis zur OCR-Verarbeitung
-  gebracht; die extrem teure abschließende PDF/A-Konvertierung wurde danach
-  kontrolliert beendet und nicht als vollständiger End-to-End-Erfolg gezählt.
-- Der neue source-gebundene Handoff v23 validiert sich mit Manifest-SHA256
-  `ad4e6fe55f8cd8e8a28b8afda5bd48c08bf76849ac17f29e7e8c57d4372a3832`,
-  `source_commit=adedecc`, `status=ok`, aber weiterhin
+- Der eingebaute GPU-Smoke-Runner wurde mit der echten Audiodatei
+  `storage/tmp_audio_clip.wav` ausgeführt: sowohl der direkte Transcribe-Test
+  als auch der Pipeline-Smoke endeten mit Exit 0 und schreiben
+  `engine=faster-whisper`, `model=tiny`, `device=cuda` und
+  `compute_type=float32` in ihre JSONL-Artefakte. Ein versehentlich als
+  GPU-Test übergebenes PDF wird seit dem Fix-Commit `b23f53c` fail-closed mit
+  Exit 1 abgewiesen; dadurch kann PDF-Textverarbeitung kein CUDA-Ergebnis
+  mehr vortäuschen.
+- Ein erneuter kleiner realer Full-Pipeline-Lauf mit `example_input/Beispiel.pdf`
+  (`run_id=cuda-acceptance-final`) durchlief alle 11 Schritte bis
+  `pipeline_complete`: die CUDA-Transkription mit `faster-whisper`/Medium
+  lief erfolgreich, danach liefen Chunk und Dedup explizit mit den Rust-Engines;
+  `extract.failures=0`, `errors=0`, und es gab keinen Engine-Fallback. Der
+  Lauf protokolliert `gpu_memory_gb=5.6126708984375` sowie den GPU-Lock.
+  Der Lauf ist ein echter CUDA-/Pipeline-Nachweis, aber kein semantischer
+  Qualitätsnachweis für Teaching Units. Die 1.850-seitige extensionlose Voll-PDF
+  wurde in einem separaten Regressionstest korrekt erkannt und bis zur
+  OCR-Verarbeitung gebracht; die extrem teure abschließende PDF/A-Konvertierung
+  wurde danach kontrolliert beendet und nicht als vollständiger End-to-End-Erfolg
+  gezählt.
+- Der neue source-gebundene Handoff v25 validiert sich mit Manifest-SHA256
+  `a37b6741082b73a77e002686d6fb1079be483f7b856dcd920efc97b64d61b779`,
+  `source_commit=b23f53c833114f627c1807514a81cff7a91bd92a`, `status=ok`, aber weiterhin
   `human_gate=blocked` und `promotion=blocked`. Der absichtliche
   `1.0.0`-Dry-Run endet deshalb weiterhin fail-closed mit Exit 2.
 - Der absichtliche `1.0.0`-Export bleibt mit Exit 2 blockiert, solange kein
