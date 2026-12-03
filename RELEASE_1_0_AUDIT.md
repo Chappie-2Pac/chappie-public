@@ -7,7 +7,7 @@ inhaltlich zusammengestellten Quellenordner voraus: Nach dieser Auswahl darf
 Massendaten weder automatische Relevanzklassifikation noch semantische
 Perfektion. Ein grüner Pytest-Lauf allein gilt nicht als Release-Freigabe.
 
-## Latest recheck (2026-12-03; release baseline `148c5a8`)
+## Latest recheck (2026-12-04; release baseline `1e1b549`)
 
 Diese aktuelle Bilanz dokumentiert den technischen Kandidaten, nicht eine
 menschliche Semantikfreigabe:
@@ -36,21 +36,27 @@ menschliche Semantikfreigabe:
   vollständige JSONL-Evidenz, Control-Gold-Urheberschaft und die feste
   Untergrenze von 200 akzeptierten realen Nicht-Controls. Attestations sind
   eine operative Auditspur, kein kryptographischer Identitätsbeweis.
-- Root-Pytest besteht mit `625 passed, 1 skipped`, `testsuite.py` mit
-  `547 passed`; die Data-Curator-Tests bestehen mit `78 passed`, die
-  Rust-Unit-Suiten mit 8 bzw. 5 Tests. Der
-  source-only Download-Kandidat `0.9.0-rc8` enthält 612 Dateien, davon 33
-  bewusst ausgeschlossene interne/Legacy-Dateien, und besteht mit der
-  Entwicklungs-Venv `602 passed, 8 skipped` sowie `535 passed, 2 skipped`.
-- Der vollständige nicht-sudo Download-Installer (`--skip-system`) wurde auf
-  einem frischen Ziel-Environment mit Basisrequirements plus `llm`- und
-  `llama`-Extras ausgeführt: Venv,
-  Rust-Builds, Torch/Transformers/BitsAndBytes, `llama-cpp-python 0.3.38`
-  und Chappie wurden installiert; `pip check` ist sauber. Der separate,
-  SHA256-geprüfte llama.cpp-CPU-Bundle-Installer installierte anschließend
-  Build `12400` von `llama-cli`. In dieser frisch installierten Venv bestehen
-  Pytest und `testsuite.py` erneut mit denselben Zahlen; der exakte TTY/tmux-
-  Start ohne `--allow-cpu` endet nach Menü und Shutdown mit Exit 0.
+- Root-Pytest besteht mit `626 passed, 1 skipped`, `testsuite.py` mit
+  `548 passed`; die Data-Curator-Tests bestehen mit `78 passed`, die
+  Rust-Unit-Suiten mit 8 bzw. 5 Tests. Der aktuelle source-only
+  Download-Kandidat `0.9.0-rc10` enthält 613 Dateien, davon 33 bewusst
+  ausgeschlossene interne/Legacy-Dateien.
+- Der erste Frischinstallationsversuch dieses Kandidaten deckte einen echten
+  CUDA-Dependency-Bug auf: die unbeschränkte `llm`-Abhängigkeit installierte
+  Torch `2.14.1+cu130`, während CTranslate2/faster-whisper
+  `libcublas.so.12` benötigt; der Chappie-GPU-Smoke scheiterte daher trotz
+  sichtbarer GPU. Commit `1e1b549` pinnt Linux/x86_64 in `llm` und `training`
+  auf Torch `2.9.1`/CUDA 12.8 und enthält einen Packaging-Regressionstest.
+- Der korrigierte Download-Kandidat wurde danach mit
+  `bootstrap_chappie.py --skip-system --pip-extra llm --pip-extra llama` in
+  einer frischen Venv installiert: Rust-Builds, Torch `2.9.1+cu128`,
+  Transformers, BitsAndBytes, `llama-cpp-python 0.3.38` und Chappie wurden
+  installiert; `pip check` ist sauber. Der CUDA-Tensor-Test, CTranslate2 und
+  beide eingebauten Chappie-GPU-Smokes endeten erfolgreich und schreiben
+  `device=cuda`/`compute_type=float32` in die JSONL-Artefakte. Der separate,
+  SHA256-geprüfte llama.cpp-CPU-Bundle-Installer installierte Build `12400`
+  in `.venv/bin`; der echte TTY/tmux-Start ohne `--allow-cpu` endete nach
+  Menü und Shutdown mit Exit 0.
 - Der Installer verweigert korrekt einen `llm`/`llama`-Lauf auf einem zu kleinen
   `/dev/shm` (4,7 GiB frei gegenüber 10 GiB Reserve) und läuft nach Wechsel auf
   das freie Home-Dateisystem erfolgreich durch. Der reine Venv-/Rust-Smoke
@@ -96,10 +102,11 @@ menschliche Semantikfreigabe:
   OCR-Verarbeitung gebracht; die extrem teure abschließende PDF/A-Konvertierung
   wurde danach kontrolliert beendet und nicht als vollständiger End-to-End-Erfolg
   gezählt.
-- Die source-gebundene Handoff-Kette für dieses Packet wird an den vollständigen
-  Quellcommit dieses Abnahmestands gebunden. Ihre technische Validierung muss
-  `status=ok` melden; ohne Reviewer A/B, separat verfasstes Control-Gold,
-  Agreement und gegebenenfalls Tiebreaker bleiben `human_gate=blocked` und
+- Die source-gebundene Handoff-Kette für dieses Packet wird nach dem
+  Dokumentations-Commit an den vollständigen Quellcommit dieses
+  Abnahmestands gebunden. Ihre technische Validierung muss `status=ok` melden;
+  ohne Reviewer A/B, separat verfasstes Control-Gold, Agreement und
+  gegebenenfalls Tiebreaker bleiben `human_gate=blocked` und
   `promotion=blocked`. Der absichtliche `1.0.0`-Dry-Run endet deshalb weiterhin
   fail-closed mit Exit 2.
 - Der absichtliche `1.0.0`-Export bleibt mit Exit 2 blockiert, solange kein

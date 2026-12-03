@@ -105,6 +105,12 @@ extra because it installs GPU-heavy packages:
 python scripts/bootstrap_chappie.py --pip-extra llm
 ```
 
+On Linux x86_64 the `llm` and `training` extras pin PyTorch to `2.9.1`, the
+tested CUDA 12.8 line. This is intentional: the CTranslate2 wheel used by
+the default faster-whisper path currently requires the CUDA 12 ABI. Leaving
+Torch unbounded can select a CUDA 13 wheel and make a fresh GPU installation
+fail at the first transcription.
+
 Bootstrap disables pip's cache by default so a large CUDA/LLM installation
 does not silently consume the filesystem twice. Before creating or modifying a
 venv it checks free space on the venv and temporary filesystems: 3 GiB for the

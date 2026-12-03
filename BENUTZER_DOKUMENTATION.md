@@ -14,6 +14,12 @@ Für den lokalen Transformers-/Qwen-Pfad zusätzlich:
 python scripts/bootstrap_chappie.py --pip-extra llm
 ```
 
+Auf Linux/x86_64 pinnt das `llm`- und `training`-Extra PyTorch bewusst auf
+`2.9.1` aus der getesteten CUDA-12.8-Linie. Der Standardpfad
+`faster-whisper`/CTranslate2 benötigt die CUDA-12-ABI; eine unbeschränkte
+Torch-Version kann sonst bei einer frischen Installation eine CUDA-13-Venv
+erzeugen, in der die GPU-Transkription nicht startet.
+
 Der Bootstrap deaktiviert den Pip-Cache standardmäßig, damit eine große
 CUDA-/LLM-Installation den freien Speicher nicht unbemerkt doppelt belegt.
 Vor dem Anlegen oder Ändern der Venv werden 3 GiB für die Basis, 10 GiB für
