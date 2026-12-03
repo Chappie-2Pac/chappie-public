@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "artifact_type": "broad_gold_220_manifest",
-  "snapshot": "v13",
+  "snapshot": "v15",
   "scope": "repaired local builder snapshot, not a public source corpus",
   "source_root": "custom-llm-lab/data_curator/extracted_outputs",
   "source_report": {
@@ -54,6 +54,7 @@
     "status": "review",
     "missing_input_boundary_metadata": 39,
     "duplicate_ids": 0,
+    "duplicate_chunk_groups": 0,
     "incomplete_chunk_groups": 0,
     "inconsistent_chunk_groups": 0,
     "interpretation": "The 39 boundary records are expected hard-boundary chunks marked review_boundary and input_boundary_safe=false; they are not silently promoted."
@@ -64,10 +65,10 @@
     "real_non_control_units": 200,
     "controls": 20,
     "pending": 220,
-    "packet_sha256": "81a98acdd58d2f943fd2980e7fe447bf88f4278be7cce3ff43a3e2ef1a4f96bd",
+    "packet_sha256": "f8052cdff5eb4e3d692021039db822fb3e7812b8da60ca898e87a17c2f45b386",
     "records_sha256": "ffffe616a96de640dedefc493e3a994f64b384adc07c855106f0c3aa18d2f81b",
-    "preflight_sha256": "a1e322d93fe31623ac92a9d9f1cff6f551f9db1d75841b9fdc007984569d207b",
-    "validation_sha256": "c9b6265f5243956591dcfa401f06bfa1523946aa571cb9a495a44a6563e755ce",
+    "preflight_sha256": "19c9af8e2a25db69ddfb239638d7def4db058e2bca14779a87e7bb9dec6c175d",
+    "validation_sha256": "c61171fe4162df4025b7ab866fa39c4b91e96131138af8486f22ebf2838821d4",
     "preflight_status": "ok",
     "preflight_risk_items": 159,
     "preflight_clean_items": 61,
@@ -75,8 +76,8 @@
     "promotion": "blocked"
   },
   "handoff": {
-    "source_commit": "0d98ff900b286f5c6dedcb3accb826bf154afeaf",
-    "manifest_sha256": "4c2bf17f2e39b26d2cbccc29cd83cd1c4089c1a8711fd4168d0d686b685b338f",
+    "source_commit": "1ff7e193cb80e4882a146be74c0c0f1e486f5f87",
+    "manifest_sha256": "2549df6696a4b60a331adc73669602a6c6457e53d8afd79fe737986584cd60c6",
     "validation_status": "ok",
     "human_gate": "blocked",
     "promotion": "blocked",

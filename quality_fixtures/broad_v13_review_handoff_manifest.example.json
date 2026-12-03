@@ -1,12 +1,12 @@
 {
   "schema": "teaching-unit-review-handoff-v1",
-  "snapshot": "v13",
-  "source_commit": "0d98ff900b286f5c6dedcb3accb826bf154afeaf",
+  "snapshot": "v15",
+  "source_commit": "1ff7e193cb80e4882a146be74c0c0f1e486f5f87",
   "status": "human_reviews_pending",
   "promotion": "blocked",
   "packet": {
     "path": "<runtime>/teaching_gold_220.json",
-    "sha256": "81a98acdd58d2f943fd2980e7fe447bf88f4278be7cce3ff43a3e2ef1a4f96bd",
+    "sha256": "f8052cdff5eb4e3d692021039db822fb3e7812b8da60ca898e87a17c2f45b386",
     "schema": "teaching-unit-review-v1",
     "items": 220,
     "real_non_control_units": 200,
@@ -21,7 +21,7 @@
   },
   "preflight": {
     "path": "<runtime>/teaching_gold_220.preflight.json",
-    "sha256": "a1e322d93fe31623ac92a9d9f1cff6f551f9db1d75841b9fdc007984569d207b",
+    "sha256": "19c9af8e2a25db69ddfb239638d7def4db058e2bca14779a87e7bb9dec6c175d",
     "schema": "teaching-unit-review-preflight-v1",
     "status": "ok",
     "promotion": "blocked",
@@ -36,7 +36,7 @@
   },
   "validation": {
     "path": "<runtime>/teaching_gold_220.validation.json",
-    "sha256": "c9b6265f5243956591dcfa401f06bfa1523946aa571cb9a495a44a6563e755ce",
+    "sha256": "c61171fe4162df4025b7ab866fa39c4b91e96131138af8486f22ebf2838821d4",
     "status": "ok",
     "promotion": "blocked",
     "counts": {
@@ -96,5 +96,5 @@
     "human_gate": "blocked",
     "reason": "Two independent human reviews, separately authored control gold, and any required tiebreaker are pending."
   },
-  "interpretation": "The v13 handoff binds the repaired builder output to the exact source commit. It is a handoff, not a review result; missing human evidence keeps promotion blocked."
+  "interpretation": "The v15 handoff binds the repaired builder output to the exact source commit used for this artifact run. It is a handoff, not a review result; missing human evidence keeps promotion blocked."
 }

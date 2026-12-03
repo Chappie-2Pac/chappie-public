@@ -7,7 +7,7 @@ inhaltlich zusammengestellten Quellenordner voraus: Nach dieser Auswahl darf
 Massendaten weder automatische Relevanzklassifikation noch semantische
 Perfektion. Ein grüner Pytest-Lauf allein gilt nicht als Release-Freigabe.
 
-## Latest recheck (2026-12-03, commit `97538bb`)
+## Latest recheck (2026-12-03, commit `1ff7e19`)
 
 Diese Bilanz ersetzt für den aktuellen Stand die älteren v12- und Installer-
 Snapshots weiter unten. Sie dokumentiert den reparierten Codezustand, nicht
@@ -23,18 +23,30 @@ eine menschliche Semantikfreigabe.
   `review_boundary` explizit in Review.
 - Der aktuelle Code liest JSONL- und Textquellen bei ungültigem UTF-8
   fail-closed, quarantänisiert ersetzte Zeichen vor dem Chunking, bewahrt
-  Eltern-Spans ausdrücklich als `source_chunk_*`-Metadaten und dedupliziert
-  Teaching Units quellbewusst. Die gezielten Regressionen und beide
-  vollständigen Suiten blieben grün.
+  verschachtelte Parent-Spans ausdrücklich als `source_chunk_*`-Metadaten und
+  dedupliziert stabile JSONL-Input-Records. Parent-spezifische Identitäten
+  verhindern kollidierende Unit-IDs und Chunk-Gruppen; Python- und Rust-
+  Fallbacks bewahren dieselbe Citation-/Excerpt-Hash-Provenienz. Der
+  Validator meldet zusätzlich ungültiges UTF-8, doppelte Child-Indizes und
+  fehlerhafte Parent-Koordinaten als Review statt sie zu ersetzen oder zu
+  verschlucken.
 - Der neue hashgebundene 220er-Handoff liegt als reproduzierbare Vorlage in
   `quality_fixtures/broad_v13_gold_220_manifest.example.json` und
   `quality_fixtures/broad_v13_review_handoff_manifest.example.json`.
   Packet und vollständige Records sind an den Source-Commit
-  `0d98ff900b286f5c6dedcb3accb826bf154afeaf` gebunden. Die deterministische
-  Vorprüfung ist `ok` (159 Risiko-, 61 saubere Einträge), aber alle 220
-  Entscheidungen sind `pending`; Reviewer A, Reviewer B, Control-Gold,
-  Agreement und ein möglicher Tiebreaker fehlen. `human_gate` und `promotion`
-  bleiben daher `blocked`.
+  `1ff7e193cb80e4882a146be74c0c0f1e486f5f87` gebunden. Packet-SHA256 ist
+  `f8052cdff5eb4e3d692021039db822fb3e7812b8da60ca898e87a17c2f45b386`,
+  Records-SHA256
+  `ffffe616a96de640dedefc493e3a994f64b384adc07c855106f0c3aa18d2f81b`.
+  Die deterministische Vorprüfung ist `ok` (159 Risiko-, 61 saubere
+  Einträge), aber alle 220 Entscheidungen sind `pending`; Reviewer A,
+  Reviewer B, Control-Gold, Agreement und ein möglicher Tiebreaker fehlen.
+  `human_gate` und `promotion` bleiben daher `blocked`.
+- Die aktuellen Regressionen bestehen mit Root-Pytest `595 passed, 1 skipped`
+  und `testsuite.py` `520 passed`; die Rust-Unit-Suiten bestehen mit 8 bzw. 5
+  Tests. Ein frischer Public-Candidate-Export und dessen Installationslauf
+  werden nach diesem Audit-Commit noch einmal ausgeführt; die älteren
+  Candidate-Zahlen weiter unten sind historische Vergleichswerte.
 - Der isolierte Source-only-Kandidat `0.9.0-rc4` wurde aus Commit
   `97538bb7d59c387de43b487bd0e6752efa617334` exportiert (608 enthaltene,
   33 bewusst ausgeschlossene Dateien). In einer frischen Venv baute der
