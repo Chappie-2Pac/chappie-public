@@ -194,8 +194,9 @@ Gate-Punkt.
 - Die QA-Härtungen sind in den lokalen QA-Commits enthalten; der Public-
   Exporter liest genau den Git-Tree und schreibt den exakten Commit in sein
   Manifest.
-- Der aktuelle QA-Lauf auf Commit `9b1a6a2` besteht mit Root-Suite
-  `564 passed, 1 skipped`, `testsuite.py` `493 passed` und
+- Der aktuelle QA-Lauf des Runtime-/Installer-Stands `9b1a6a2` (im
+  nachfolgenden Audit-Commit `6041f38` unverändert enthalten) besteht mit
+  Root-Suite `564 passed, 1 skipped`, `testsuite.py` `493 passed` und
   `python3 scripts/test_data_curator.py` `47/47`; die separaten Curator-
   Pytest-Tests bestehen mit `71 passed`. Frühere Zahlen auf `e2b66a6` und
   `66e6b45` bleiben historische Vergleichswerte und sind kein aktueller
