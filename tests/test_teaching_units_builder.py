@@ -238,3 +238,74 @@ def test_mixed_prose_and_lists_preserve_source_context(tmp_path):
     assert flags == []
     assert evidence["source_coverage_ratio"] == 1.0
     assert evidence["output_line_match_ratio"] == 1.0
+
+
+def test_builder_strips_only_a_leading_bom_and_records_normalization(tmp_path):
+    sample = tmp_path / "bom.txt"
+    sample.write_text("\ufeff" + ("A useful source fact is retained. " * 20), encoding="utf-8")
+    output = tmp_path / "teaching_units.jsonl"
+
+    subprocess.run(
+        [
+            sys.executable,
+            str(Path("scripts") / "build_teaching_units.py"),
+            "--source", str(sample),
+            "--output", str(output),
+            "--min-chars", "10",
+        ],
+        check=True,
+    )
+
+    records = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+    assert records
+    assert all(not record["input"].startswith("\ufeff") for record in records)
+    assert all(record["source_normalization_flags"] == ["leading_bom_removed"] for record in records)
+
+
+def test_builder_quarantines_nul_contaminated_source_with_report(tmp_path):
+    sample = tmp_path / "corrupt.txt"
+    sample.write_bytes(("A useful source fact is retained. " * 20).encode("utf-8") + b"\x00" * 32)
+    output = tmp_path / "teaching_units.jsonl"
+
+    subprocess.run(
+        [
+            sys.executable,
+            str(Path("scripts") / "build_teaching_units.py"),
+            "--source", str(sample),
+            "--output", str(output),
+            "--min-chars", "10",
+        ],
+        check=True,
+    )
+
+    assert output.read_text(encoding="utf-8") == ""
+    report = json.loads((tmp_path / "teaching_units.source-report.json").read_text(encoding="utf-8"))
+    assert report["quarantined"] == 1
+    assert report["events"][0]["flags"] == ["source_nul"]
+
+
+def test_builder_deduplicates_identical_source_bytes_by_default(tmp_path):
+    first = tmp_path / "first.txt"
+    second = tmp_path / "second.txt"
+    content = "A useful source fact is retained. " * 20
+    first.write_text(content, encoding="utf-8")
+    second.write_text(content, encoding="utf-8")
+    output = tmp_path / "teaching_units.jsonl"
+
+    subprocess.run(
+        [
+            sys.executable,
+            str(Path("scripts") / "build_teaching_units.py"),
+            "--source", str(first),
+            "--source", str(second),
+            "--output", str(output),
+            "--min-chars", "10",
+        ],
+        check=True,
+    )
+
+    records = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+    assert records
+    assert {record["source_file"] for record in records} == {first.name}
+    report = json.loads((tmp_path / "teaching_units.source-report.json").read_text(encoding="utf-8"))
+    assert any("duplicate_source" in event["flags"] for event in report["events"])

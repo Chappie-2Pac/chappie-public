@@ -135,7 +135,9 @@ def _resolve_language(item: dict, source_key: str) -> str:
 
 
 def clean_text(text: str) -> str:
-    text = text.replace("\x00", "")
+    if "\x00" in text or "\ufffd" in text:
+        return ""
+    text = text.lstrip("\ufeff")
     text = re.sub(r"\r\n?", "\n", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     text = re.sub(r"[ \t]{2,}", " ", text)
@@ -143,7 +145,9 @@ def clean_text(text: str) -> str:
 
 
 def clean_code(text: str) -> str:
-    text = text.replace("\x00", "")
+    if "\x00" in text or "\ufffd" in text:
+        return ""
+    text = text.lstrip("\ufeff")
     text = re.sub(r"\r\n?", "\n", text)
     return text.rstrip()
 
@@ -458,6 +462,7 @@ def main():
     code_max_lines = int(args.code_max_lines or CODE_MAX_LINES)
     code_overlap_lines = int(args.code_overlap_lines or CODE_OVERLAP_LINES)
     doc_index = 0
+    quarantined_integrity = 0
     for input_file in input_files:
         for item in load_jsonl(input_file):
             raw_text = extract_text(item)
@@ -466,6 +471,9 @@ def main():
 
             raw_text = raw_text.strip()
             if not raw_text:
+                continue
+            if "\x00" in raw_text or "\ufffd" in raw_text:
+                quarantined_integrity += 1
                 continue
 
             source_key = extract_source(item, str(input_file))
@@ -552,6 +560,7 @@ def main():
     print("-" * 80)
     print(f"Documents processed: {total_docs}")
     print(f"Chunks written:      {written_chunks}")
+    print(f"Sources quarantined:  {quarantined_integrity}")
     if output_mode == "per-file" and output_dir:
         print(f"Output dir:          {output_dir}")
     else:

@@ -271,6 +271,10 @@ Quality-Gate:
 - `scripts/quality_gate.py` fuer Filter + Statistik
 - Bei Builder-Units prueft es zusätzlich Quellenabdeckung und exakte
   Extractive-Fidelity; `--min-source-coverage` steuert die Review-Schwelle.
+- `scripts/build_teaching_units.py` entfernt nur führende UTF-8-BOMs. NUL- oder
+  Replacement-Zeichen führen zur Quarantäne vor dem Chunking und werden im
+  automatisch erzeugten `*.source-report.json` dokumentiert; identische
+  Quellenbytes werden standardmäßig nur einmal verarbeitet.
 - Optional: Dataset-Keywords fuer Quality-Filter (z.B. `--pipeline-quality-keywords-from-dataset`,
   Field via `--pipeline-quality-keyword-field`, Min-Hits via `--pipeline-quality-keyword-min-hits`).
 - Helper: `scripts/add_dataset_keywords.py` erzeugt Keyword-Listen fuer JSONL-Datasets.

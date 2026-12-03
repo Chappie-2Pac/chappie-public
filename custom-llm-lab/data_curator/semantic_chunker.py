@@ -101,7 +101,14 @@ def semantic_chunks(
             ]
             if safe_preferred:
                 preferred = safe_preferred
-            end = max(preferred or boundaries or [hard_end])
+            # A boundary near the beginning of a window must not win merely
+            # because no later boundary exists.  This happens with damaged
+            # extraction output (for example a long NUL run): choosing the
+            # last early newline creates a tiny first chunk, and overlap then
+            # turns it into a sequence of near-identical sliding fragments.
+            # Use the bounded hard end in that case and expose the unsafe
+            # boundary through the existing ``boundary_safe`` marker.
+            end = max(preferred or [hard_end])
 
             # Do not leave a tiny tail when an earlier semantic boundary can
             # produce a healthier final chunk without exceeding max_chars.

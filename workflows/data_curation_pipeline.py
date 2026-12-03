@@ -2988,6 +2988,7 @@ class DataCurationPipeline:
                 diagnostics = 0
                 recovered = 0
                 failures = 0
+                quarantined = 0
                 with error_path.open("r", encoding="utf-8", errors="ignore") as handle:
                     for raw_line in handle:
                         if not raw_line.strip():
@@ -2997,6 +2998,9 @@ class DataCurationPipeline:
                             report = json.loads(raw_line)
                         except json.JSONDecodeError:
                             failures += 1
+                            continue
+                        if isinstance(report, dict) and report.get("quarantined") is True:
+                            quarantined += 1
                             continue
                         if isinstance(report, dict) and report.get("recovered") is True:
                             recovered += 1
@@ -3009,6 +3013,8 @@ class DataCurationPipeline:
                 stats["recoveries"] = recovered
                 stats["failures"] = failures
                 stats["errors"] = failures
+                if quarantined:
+                    stats["quarantined"] = quarantined
 
     def _build_marker_path(self) -> Path:
         return self.workspace / "build.done"

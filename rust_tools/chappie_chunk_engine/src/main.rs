@@ -53,8 +53,11 @@ fn safe_output_name(value: &str) -> String {
     format!("{}_{}.jsonl", safe, digest)
 }
 
-fn clean_text(text: &str) -> String {
-    let mut out = text.replace('\0', "");
+fn clean_text(text: &str) -> Option<String> {
+    if text.contains('\0') || text.contains('\u{FFFD}') {
+        return None;
+    }
+    let mut out = text.trim_start_matches('\u{FEFF}').to_string();
     out = out.replace("\r\n", "\n");
     out = out.replace('\r', "\n");
     while out.contains("\n\n\n") {
@@ -64,7 +67,7 @@ fn clean_text(text: &str) -> String {
         out = out.replace("  ", " ");
         out = out.replace("\t\t", "\t");
     }
-    out.trim().to_string()
+    Some(out.trim().to_string())
 }
 
 fn chunk_tokens(
@@ -222,6 +225,7 @@ fn main() -> anyhow::Result<()> {
     let mut invalid_json = 0usize;
     let mut missing_text = 0usize;
     let mut short_text = 0usize;
+    let mut quarantined_integrity = 0usize;
 
     for input_file in iter_inputs(&input_path) {
         let reader = BufReader::new(File::open(&input_file)?);
@@ -244,7 +248,13 @@ fn main() -> anyhow::Result<()> {
                     continue;
                 }
             };
-            let text = clean_text(&raw_text);
+            let text = match clean_text(&raw_text) {
+                Some(text) => text,
+                None => {
+                    quarantined_integrity += 1;
+                    continue;
+                }
+            };
             if text.is_empty() {
                 missing_text += 1;
                 continue;
@@ -348,8 +358,8 @@ fn main() -> anyhow::Result<()> {
         );
     }
     eprintln!(
-        "Chunk input summary: missing_text={}, below_min_tokens={}",
-        missing_text, short_text
+        "Chunk input summary: missing_text={}, below_min_tokens={}, quarantined_integrity={}",
+        missing_text, short_text, quarantined_integrity
     );
 
     Ok(())
@@ -360,9 +370,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn clean_text_removes_nulls_normalizes_line_endings_and_excess_spacing() {
-        let value = clean_text("\0  alpha\r\n\r\n\r\nbeta\t\t gamma  ");
-        assert_eq!(value, "alpha\n\nbeta\t gamma");
+    fn clean_text_quarantines_unsafe_markers() {
+        assert_eq!(clean_text("alpha\0 beta"), None);
+        assert_eq!(clean_text("alpha � beta"), None);
+    }
+
+    #[test]
+    fn clean_text_strips_bom_and_normalizes_line_endings_and_spacing() {
+        let value = clean_text("\u{FEFF}  alpha\r\n\r\n\r\nbeta\t\t gamma  ");
+        assert_eq!(value, Some("alpha\n\nbeta\t gamma".to_string()));
     }
 
     #[test]

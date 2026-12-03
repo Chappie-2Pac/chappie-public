@@ -13,7 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
@@ -45,6 +45,7 @@ class Section:
     source_file: str = ""
     source_sha256: str = ""
     extraction_method: str = ""
+    source_normalization_flags: List[str] = field(default_factory=list)
 
 
 def _source_sha256(source: str) -> str:
@@ -52,6 +53,24 @@ def _source_sha256(source: str) -> str:
         return hashlib.sha256(Path(source).read_bytes()).hexdigest()
     except OSError:
         return ""
+
+
+def _normalize_source_text(text: str) -> tuple[str, List[str]]:
+    """Normalize harmless file markers and report unsafe text markers."""
+
+    flags: List[str] = []
+    while text.startswith("\ufeff"):
+        text = text[1:]
+        flags.append("leading_bom_removed")
+    if "\x00" in text:
+        flags.append("source_nul")
+    if "\ufffd" in text:
+        flags.append("source_replacement_char")
+    return text, list(dict.fromkeys(flags))
+
+
+def _is_quarantined_source(flags: Iterable[str]) -> bool:
+    return any(flag in {"source_nul", "source_replacement_char"} for flag in flags)
 
 
 def parse_args() -> argparse.Namespace:
@@ -67,6 +86,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-output-chars", type=int, default=DEFAULT_MAX_OUTPUT_CHARS)
     parser.add_argument("--overlap-chars", type=int, default=DEFAULT_OVERLAP_CHARS)
     parser.add_argument("--max-units", type=int, default=0)
+    parser.add_argument(
+        "--source-report",
+        help="Optional JSON report for quarantined, skipped, or normalized sources",
+    )
+    parser.add_argument(
+        "--allow-duplicate-sources",
+        action="store_true",
+        help="Keep distinct files with identical source bytes (review duplicates later)",
+    )
     return parser.parse_args()
 
 
@@ -104,7 +132,11 @@ def _iter_paths_from_scan_index(path: Path) -> Iterable[Path]:
             yield Path(raw)
 
 
-def _iter_texts_from_jsonl(path: Path) -> Iterable[Section]:
+def _iter_texts_from_jsonl(
+    path: Path,
+    *,
+    source_reports: Optional[List[dict]] = None,
+) -> Iterable[Section]:
     with path.open("r", encoding="utf-8", errors="ignore") as handle:
         for line in handle:
             line = line.strip()
@@ -122,6 +154,22 @@ def _iter_texts_from_jsonl(path: Path) -> Iterable[Section]:
             )
             if not isinstance(text, str) or not text.strip():
                 continue
+            text, normalization_flags = _normalize_source_text(text)
+            if _is_quarantined_source(normalization_flags):
+                if source_reports is not None:
+                    source_reports.append(
+                        {
+                            "source": str(
+                                payload.get("source_path")
+                                or payload.get("path")
+                                or "jsonl"
+                            ),
+                            "action": "quarantined",
+                            "flags": normalization_flags,
+                            "reason": "unsafe_text_markers",
+                        }
+                    )
+                continue
             source = payload.get("source") or payload.get("path") or payload.get("source_path") or "jsonl"
             source_path = str(payload.get("source_path") or payload.get("path") or source)
             source_sha256 = str(payload.get("source_sha256") or "")
@@ -135,21 +183,38 @@ def _iter_texts_from_jsonl(path: Path) -> Iterable[Section]:
                 source_file=str(payload.get("source_file") or Path(source_path).name),
                 source_sha256=source_sha256,
                 extraction_method=str(payload.get("extraction_method") or "jsonl_input"),
+                source_normalization_flags=normalization_flags,
             )
 
 
-def _read_text_file(path: Path, max_bytes: int) -> Optional[str]:
+def _read_text_file_with_diagnostics(
+    path: Path,
+    max_bytes: int,
+) -> tuple[Optional[str], List[str]]:
     try:
         if path.stat().st_size > max_bytes:
-            return None
+            return None, ["file_too_large"]
     except OSError:
-        return None
+        return None, ["source_stat_failed"]
     if path.suffix.lower() == ".pdf":
-        return _extract_pdf_text(path)
+        text = _extract_pdf_text(path)
+        if text is None:
+            return None, ["pdf_extraction_failed"]
+        return _normalize_source_text(text)
     try:
-        return path.read_text(encoding="utf-8", errors="ignore")
+        raw = path.read_bytes()
     except OSError:
+        return None, ["source_read_failed"]
+    return _normalize_source_text(raw.decode("utf-8", errors="replace"))
+
+
+def _read_text_file(path: Path, max_bytes: int) -> Optional[str]:
+    """Compatibility wrapper for callers that only need decoded text."""
+
+    text, flags = _read_text_file_with_diagnostics(path, max_bytes)
+    if text is None or _is_quarantined_source(flags):
         return None
+    return text
 
 
 def _extract_pdf_text(path: Path) -> Optional[str]:
@@ -366,9 +431,11 @@ def _iter_sections(
     sources: List[str],
     allowed_ext: set[str],
     max_file_bytes: int,
+    source_reports: Optional[List[dict]] = None,
+    deduplicate_sources: bool = True,
 ) -> Iterable[Section]:
     if input_jsonl and input_jsonl.exists():
-        yield from _iter_texts_from_jsonl(input_jsonl)
+        yield from _iter_texts_from_jsonl(input_jsonl, source_reports=source_reports)
         return
 
     paths: Iterable[Path] = []
@@ -377,19 +444,67 @@ def _iter_sections(
     elif sources:
         paths = _iter_paths_from_sources(sources)
 
+    seen_paths: set[str] = set()
+    seen_hashes: set[str] = set()
     for path in paths:
         if not path.exists():
             continue
+        path_key = str(path.resolve())
+        if path_key in seen_paths:
+            if source_reports is not None:
+                source_reports.append(
+                    {"source": str(path), "action": "skipped", "flags": ["duplicate_path"]}
+                )
+            continue
+        seen_paths.add(path_key)
         if allowed_ext and path.suffix.lower() not in allowed_ext:
             continue
-        content = _read_text_file(path, max_file_bytes)
+        content, normalization_flags = _read_text_file_with_diagnostics(path, max_file_bytes)
         if not content:
+            if source_reports is not None:
+                source_reports.append(
+                    {
+                        "source": str(path),
+                        "action": "skipped",
+                        "flags": normalization_flags or ["empty_source"],
+                    }
+                )
             continue
+        source_hash = _source_sha256(str(path))
+        if _is_quarantined_source(normalization_flags):
+            if source_reports is not None:
+                source_reports.append(
+                    {
+                        "source": str(path),
+                        "source_sha256": source_hash,
+                        "action": "quarantined",
+                        "flags": normalization_flags,
+                        "reason": "unsafe_text_markers",
+                    }
+                )
+            continue
+        if deduplicate_sources and source_hash and source_hash in seen_hashes:
+            if source_reports is not None:
+                source_reports.append(
+                    {
+                        "source": str(path),
+                        "source_sha256": source_hash,
+                        "action": "skipped",
+                        "flags": ["duplicate_source"],
+                        "reason": "same_source_sha256_seen_before",
+                    }
+                )
+            continue
+        if source_hash:
+            seen_hashes.add(source_hash)
         source = str(path)
         if path.suffix.lower() == ".md":
-            yield from _split_markdown_sections(content, source)
+            sections = _split_markdown_sections(content, source)
         else:
-            yield from _split_plain_sections(content, source)
+            sections = _split_plain_sections(content, source)
+        for section in sections:
+            section.source_normalization_flags = list(normalization_flags)
+            yield section
 
 
 def build_units(
@@ -461,6 +576,11 @@ def build_units(
                     window_text=window_text,
                 )
             )
+            if section.source_normalization_flags:
+                record["source_normalization_flags"] = list(section.source_normalization_flags)
+                locator = record.get("source_locator")
+                if isinstance(locator, dict):
+                    locator["normalization_flags"] = list(section.source_normalization_flags)
             units.append(record)
             if max_units and len(units) >= max_units:
                 break
@@ -478,12 +598,15 @@ def main() -> None:
     if not args.source and not args.scan_index and not args.input_jsonl:
         raise SystemExit("Provide --source, --scan-index, or --input-jsonl.")
 
+    source_reports: List[dict] = []
     sections = _iter_sections(
         input_jsonl=Path(args.input_jsonl) if args.input_jsonl else None,
         scan_index=Path(args.scan_index) if args.scan_index else None,
         sources=args.source or [],
         allowed_ext=allow_ext,
         max_file_bytes=args.max_file_bytes,
+        source_reports=source_reports,
+        deduplicate_sources=not args.allow_duplicate_sources,
     )
 
     units = build_units(
@@ -502,6 +625,22 @@ def main() -> None:
             handle.write(json.dumps(unit, ensure_ascii=False) + "\n")
 
     print(f"[Teach] Wrote {len(units)} teaching units -> {output_path}")
+    if source_reports:
+        report_path = (
+            Path(args.source_report)
+            if args.source_report
+            else output_path.with_name(f"{output_path.stem}.source-report.json")
+        )
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report = {
+            "schema": "teaching-source-report-v1",
+            "source_count": len(source_reports),
+            "quarantined": sum(item.get("action") == "quarantined" for item in source_reports),
+            "skipped": sum(item.get("action") == "skipped" for item in source_reports),
+            "events": source_reports,
+        }
+        report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"[Teach] Source report -> {report_path}")
 
 
 if __name__ == "__main__":

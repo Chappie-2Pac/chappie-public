@@ -450,6 +450,12 @@ Teaching-unit audit:
   6,000-character extractive output budget. This keeps ordinary long sources
   complete while still routing encoding, noise, duplicate, and semantic-review
   cases to the fail-closed review path; both limits can be overridden explicitly.
+- A leading UTF-8 BOM is removed and recorded as normalization metadata. Sources
+  containing NUL or replacement characters are quarantined before chunking; the
+  builder writes a `*.source-report.json` (or the path passed with
+  `--source-report`) instead of silently deleting damaged text. Identical source
+  bytes are deduplicated by default; use `--allow-duplicate-sources` only when
+  that duplication is intentional and will be reviewed separately.
 
 Automated Teaching-Unit triage:
 - The `human-gate` agreement invocation also requires `--control-gold <control_gold.json>`; the final public exporter requires passing handoff-validation and promotion reports before it will stage version `1.0.0`. It then revalidates the manifest and recomputes promotion from the bound files; the reviewed source commit must exactly match the exported commit.

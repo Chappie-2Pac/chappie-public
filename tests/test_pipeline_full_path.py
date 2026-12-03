@@ -368,6 +368,42 @@ def test_extract_stats_separate_recovered_fallbacks(tmp_path: Path) -> None:
     }
 
 
+def test_extract_step_continues_after_explicit_source_quarantine(tmp_path: Path) -> None:
+    pipeline = _pipeline(tmp_path)
+    extract_script = pipeline.spec.curator_root / "extract_content.py"
+    extract_script.write_text("# extraction fixture\n", encoding="utf-8")
+    pipeline.workspace.mkdir(parents=True, exist_ok=True)
+    candidates = pipeline.workspace / "train_candidates.jsonl"
+    candidates.write_text(
+        json.dumps({"path": str(tmp_path / "corrupt.txt"), "name": "corrupt.txt"}) + "\n",
+        encoding="utf-8",
+    )
+    report = pipeline.workspace / "extract_errors.jsonl"
+
+    def fake_run_script(_script: Path, *, extra_args=None, **_kwargs) -> None:
+        assert extra_args is not None
+        report.write_text(
+            json.dumps(
+                {
+                    "path": str(tmp_path / "corrupt.txt"),
+                    "stage": "integrity",
+                    "error": "source_contains_nul",
+                    "quarantined": True,
+                    "recovered": False,
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+    pipeline._run_script = fake_run_script  # type: ignore[method-assign]
+
+    pipeline.step_extract()
+
+    assert pipeline.stats["extract"]["failures"] == 0
+    assert pipeline.stats["extract"]["quarantined"] == 1
+
+
 def test_full_teaching_consumes_deduplicated_chunk_output(tmp_path: Path) -> None:
     curator_root = tmp_path / "curator"
     curator_root.mkdir()

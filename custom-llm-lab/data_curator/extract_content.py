@@ -190,8 +190,12 @@ def normalize_extracted_text(text: str) -> tuple[str, dict]:
         "soft_linebreaks_joined": 0,
         "table_fragment_lines": 0,
         "list_fragment_lines": 0,
+        "leading_bom_removed": 0,
     }
     normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    while normalized.startswith("\ufeff"):
+        normalized = normalized[1:]
+        diagnostics["leading_bom_removed"] += 1
     pages = normalized.split("\f")
     boundary_counts: dict[str, int] = {}
     for page in pages:
@@ -374,10 +378,15 @@ def extract_vtt(path: Path) -> Optional[str]:
 def _is_binary_file(path: Path) -> bool:
     try:
         with path.open("rb") as handle:
-            chunk = handle.read(2048)
+            while True:
+                chunk = handle.read(1024 * 1024)
+                if not chunk:
+                    break
+                if b"\x00" in chunk:
+                    return True
     except Exception:
         return True
-    return b"\x00" in chunk
+    return False
 
 
 def extract_text_file(path: Path) -> Optional[str]:
@@ -460,6 +469,27 @@ def extract_one(item: dict, max_chars: int, *, ocr_language: str) -> tuple[Optio
     method = ""
 
     try:
+        textual_extensions = TEXT_EXTENSIONS | set(CODE_EXTENSIONS) | {
+            ".md",
+            ".html",
+            ".htm",
+            ".ipynb",
+            ".srt",
+            ".vtt",
+        }
+        if ext in textual_extensions and _is_binary_file(path):
+            reports.append(
+                {
+                    "path": str(path),
+                    "type": "extract",
+                    "stage": "integrity",
+                    "error": "source_contains_nul",
+                    "reason": "binary_or_corrupted_text_source",
+                    "quarantined": True,
+                    "recovered": False,
+                }
+            )
+            return None, reports
         if ext == ".pdf":
             text, method, pdf_reports = extract_pdf(path, ocr_language=ocr_language)
             reports.extend(pdf_reports)

@@ -57,6 +57,21 @@ def test_hard_cut_before_punctuation_is_not_claimed_safe():
     assert chunks[-1]["boundary_safe"] is True
 
 
+def test_long_corruption_gap_does_not_create_sliding_mini_chunks():
+    text = "Introductory facts.\n\n" + "\x00" * 5000 + "\n\nThe final fact is retained."
+
+    chunks = semantic_chunks(text, max_chars=900, overlap_chars=120, min_chunk_chars=120)
+
+    assert chunks
+    assert all(len(item["text"]) <= 900 for item in chunks)
+    assert all(len(item["text"]) >= 120 for item in chunks[:-1])
+    assert all(
+        current["char_start"] > previous["char_start"]
+        for previous, current in zip(chunks, chunks[1:])
+    )
+    assert max(item["char_end"] - item["char_start"] for item in chunks[:-1]) >= 800
+
+
 def test_extraction_records_complete_provenance(tmp_path):
     source = tmp_path / "lesson.txt"
     source.write_text("A source sentence. " * 40, encoding="utf-8")

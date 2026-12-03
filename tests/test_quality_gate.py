@@ -297,6 +297,42 @@ def test_quality_gate_detects_source_corruption_outside_excerpt(tmp_path):
     assert "review_source_encoding" in row["quality_flags"]
 
 
+def test_quality_gate_accepts_a_leading_source_bom_after_normalization(tmp_path):
+    source_file = tmp_path / "bom-source.txt"
+    source_file.write_bytes(b"\xef\xbb\xbfA clean source excerpt.\n")
+    source = tmp_path / "input.jsonl"
+    output = tmp_path / "output.jsonl"
+    report = tmp_path / "report.json"
+    source.write_text(
+        json.dumps(
+            {
+                "id": "source-bom",
+                "instruction": "Extract facts.",
+                "input": "A clean source excerpt.",
+                "output": "- A clean source excerpt.",
+                "source_path": str(source_file),
+                "input_boundary_safe": True,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    subprocess.run(
+        [
+            sys.executable,
+            "scripts/quality_gate.py",
+            "--input", str(source),
+            "--output", str(output),
+            "--report", str(report),
+            "--min-chars", "1",
+        ],
+        check=True,
+    )
+    row = json.loads(output.read_text(encoding="utf-8"))
+    assert "review_source_encoding" not in row["quality_flags"]
+
+
 def test_quality_gate_does_not_confuse_language_exercise_with_course_boilerplate(tmp_path):
     source = tmp_path / "input.jsonl"
     output = tmp_path / "output.jsonl"

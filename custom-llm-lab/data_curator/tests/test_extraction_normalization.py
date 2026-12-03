@@ -26,6 +26,25 @@ def test_normalization_reports_safe_pdf_and_ocr_artifacts():
     assert report["table_fragment_lines"] >= 1
 
 
+def test_normalization_removes_only_leading_bom():
+    normalized, report = normalize_extracted_text("\ufeff\ufeffUseful fact.\nEmbedded\ufeffmarker")
+
+    assert normalized.startswith("Useful fact.")
+    assert normalized.endswith("Embedded\ufeffmarker")
+    assert report["leading_bom_removed"] == 2
+
+
+def test_text_source_with_nul_is_quarantined_even_after_first_block(tmp_path):
+    source = tmp_path / "corrupt.txt"
+    source.write_bytes(b"A" * 4096 + b"\x00" + b"B" * 64)
+
+    payload, reports = extract_one({"path": str(source)}, 100, ocr_language="")
+
+    assert payload is None
+    assert reports[0]["error"] == "source_contains_nul"
+    assert reports[0]["quarantined"] is True
+
+
 def test_single_watermark_is_preserved_to_avoid_false_removal():
     normalized, report = normalize_extracted_text("Enrichmentors\nA useful fact.")
     assert "Enrichmentors" in normalized

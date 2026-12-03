@@ -94,9 +94,11 @@ def _source_integrity_flags(item: dict) -> list[str]:
     try:
         with path.open("rb") as handle:
             first = handle.read(3)
-            if first == b"\xef\xbb\xbf":
-                flags.append("review_source_encoding")
-            carry = first[3:] if first.startswith(b"\xef\xbb\xbf") else first
+            # A UTF-8 BOM at byte zero is a valid file marker and is removed
+            # by the source reader.  Only NULs or replacement bytes are source
+            # corruption; treating every BOM as a review defect made clean
+            # files look unsafe and inflated the human queue.
+            carry = b"" if first == b"\xef\xbb\xbf" else first
             if b"\x00" in carry or b"\xef\xbf\xbd" in carry:
                 flags.append("review_source_encoding")
             while True:
