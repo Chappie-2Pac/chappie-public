@@ -447,7 +447,7 @@ Teaching-unit audit:
   cases to the fail-closed review path; both limits can be overridden explicitly.
 
 Automated Teaching-Unit triage:
-- The `human-gate` agreement invocation also requires `--control-gold <control_gold.json>`; the final public exporter requires passing handoff-validation and promotion reports before it will stage version `1.0.0`.
+- The `human-gate` agreement invocation also requires `--control-gold <control_gold.json>`; the final public exporter requires passing handoff-validation and promotion reports before it will stage version `1.0.0`. It then revalidates the manifest and recomputes promotion from the bound files; the reviewed source commit must exactly match the exported commit.
 - scripts/llm_review_teaching_packet.py can run a checkpointed local-model review against the full JSONL records. It writes reviewer_kind=automated_llm, human_review_required=true, and promotion=blocked; `--max-input-tokens` rejects oversized prompts before generation instead of risking an avoidable GPU-OOM.
 - evaluate_review_agreement.py supports a diagnostics mode and a human-gate mode. Automated agreement is useful evidence but cannot unlock the semantic gate; human-gate requires `--records`, matching packet/JSONL SHA-256 values, `evidence_mode=full_jsonl_record`, and `reviewer_kind=human_independent` for the submitted reviewer files.
 

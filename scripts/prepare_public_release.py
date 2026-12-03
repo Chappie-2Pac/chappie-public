@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import tempfile
 from pathlib import Path, PurePosixPath
 from typing import Dict, Iterable, List, Tuple
 
@@ -68,6 +69,7 @@ FINAL_RELEASE_VERSION = "1.0.0"
 HANDOFF_VALIDATION_SCHEMA = "teaching-unit-review-handoff-validation-v1"
 PROMOTION_SCHEMA = "teaching-unit-promotion-v1"
 SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+SOURCE_COMMIT_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 
 
 def _parse_args() -> argparse.Namespace:
@@ -294,9 +296,21 @@ def _write_manifests(
     (output / "PUBLIC_RELEASE_MANIFEST.md").chmod(0o644)
 
 
+def _reject_duplicate_json_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key in release evidence: {key}")
+        result[key] = value
+    return result
+
+
 def _load_json_object(path: Path, label: str) -> dict[str, object]:
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(
+            path.read_text(encoding="utf-8"),
+            object_pairs_hook=_reject_duplicate_json_keys,
+        )
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError(f"could not read {label}: {exc}") from exc
     if not isinstance(payload, dict):
@@ -304,16 +318,83 @@ def _load_json_object(path: Path, label: str) -> dict[str, object]:
     return payload
 
 
+def _resolve_evidence_path(raw: object, *, base_dir: Path, label: str) -> Path:
+    value = str(raw or "").strip()
+    if not value:
+        raise ValueError(f"release evidence has no path for {label}")
+    path = Path(value).expanduser()
+    if not path.is_absolute():
+        path = base_dir / path
+    path = path.resolve()
+    if not path.is_file():
+        raise ValueError(f"release evidence file is missing for {label}: {path}")
+    return path
+
+
+def _manifest_artifact_path(
+    manifest: dict[str, object],
+    label: str,
+    *,
+    base_dir: Path,
+    required: bool = True,
+) -> Path | None:
+    descriptor = manifest.get(label)
+    if not isinstance(descriptor, dict):
+        if required:
+            raise ValueError(f"handoff manifest has no {label} descriptor")
+        return None
+    raw_path = descriptor.get("path")
+    if not raw_path:
+        if required:
+            raise ValueError(f"handoff manifest has no {label} path")
+        return None
+    path = _resolve_evidence_path(raw_path, base_dir=base_dir, label=label)
+    expected_hash = str(descriptor.get("sha256") or "").strip().casefold()
+    actual_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+    if expected_hash != actual_hash:
+        raise ValueError(f"handoff manifest {label} hash does not match the file")
+    return path
+
+
+def _review_artifact_path(
+    review_outputs: dict[str, object],
+    label: str,
+    *,
+    base_dir: Path,
+    required: bool = True,
+) -> Path | None:
+    descriptor = review_outputs.get(label)
+    if not isinstance(descriptor, dict):
+        if required:
+            raise ValueError(f"handoff manifest has no {label} review descriptor")
+        return None
+    raw_path = descriptor.get("path")
+    if not raw_path:
+        if required:
+            raise ValueError(f"handoff manifest has no {label} review path")
+        return None
+    path = _resolve_evidence_path(raw_path, base_dir=base_dir, label=label)
+    expected_hash = str(descriptor.get("sha256") or "").strip().casefold()
+    actual_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+    if expected_hash != actual_hash:
+        raise ValueError(f"handoff manifest {label} hash does not match the file")
+    return path
+
+
 def _require_final_release_gate(
     *,
     handoff_validation: Path | None,
     promotion_report: Path | None,
+    source_commit: str,
 ) -> None:
     if handoff_validation is None or promotion_report is None:
         raise ValueError(
             "final 1.0.0 export requires --handoff-validation and --promotion-report "
             "from the completed human review gate"
         )
+    if not SOURCE_COMMIT_RE.fullmatch(str(source_commit or "")):
+        raise ValueError("final release source commit is not a full commit SHA")
+    source_commit = source_commit.casefold()
     handoff = _load_json_object(handoff_validation, "handoff validation")
     promotion = _load_json_object(promotion_report, "promotion report")
     if handoff.get("schema") != HANDOFF_VALIDATION_SCHEMA:
@@ -324,6 +405,72 @@ def _require_final_release_gate(
         raise ValueError("handoff validation has an unexpected promotion state")
     if handoff.get("errors") not in ([], None):
         raise ValueError("handoff validation contains errors")
+    if handoff.get("source_commit") != source_commit:
+        raise ValueError("handoff validation is bound to a different source commit")
+    manifest_path = _resolve_evidence_path(
+        handoff.get("input"),
+        base_dir=handoff_validation.parent.resolve(),
+        label="handoff manifest",
+    )
+    from scripts.validate_review_handoff import validate_manifest
+
+    fresh_handoff = validate_manifest(manifest_path)
+    if fresh_handoff.get("status") != "ok" or fresh_handoff.get("human_gate") != "pass":
+        raise ValueError("handoff artifacts do not currently prove a passing human gate")
+    if fresh_handoff.get("source_commit") != source_commit:
+        raise ValueError("reviewed handoff artifacts are bound to a different source commit")
+    if handoff.get("manifest_sha256") != fresh_handoff.get("manifest_sha256"):
+        raise ValueError("handoff validation is stale or not bound to its manifest")
+    for field in ("artifact_hashes", "review_outputs", "source_commit"):
+        if handoff.get(field) != fresh_handoff.get(field):
+            raise ValueError(f"handoff validation is stale for {field}")
+
+    handoff_manifest = _load_json_object(manifest_path, "handoff manifest")
+    if handoff_manifest.get("source_commit") != source_commit:
+        raise ValueError("handoff manifest is bound to a different source commit")
+    packet_path = _manifest_artifact_path(handoff_manifest, "packet", base_dir=manifest_path.parent)
+    records_path = _manifest_artifact_path(handoff_manifest, "records", base_dir=manifest_path.parent)
+    review_outputs = handoff_manifest.get("review_outputs")
+    if not isinstance(review_outputs, dict):
+        raise ValueError("handoff manifest has no review outputs")
+    review_a_path = _review_artifact_path(review_outputs, "reviewer_a", base_dir=manifest_path.parent)
+    review_b_path = _review_artifact_path(review_outputs, "reviewer_b", base_dir=manifest_path.parent)
+    agreement_path = _review_artifact_path(review_outputs, "agreement", base_dir=manifest_path.parent)
+    control_gold_path = _review_artifact_path(review_outputs, "control_gold", base_dir=manifest_path.parent)
+    adjudication_path = _review_artifact_path(
+        review_outputs,
+        "adjudication",
+        base_dir=manifest_path.parent,
+        required=False,
+    )
+    if not all((packet_path, records_path, review_a_path, review_b_path, agreement_path, control_gold_path)):
+        raise ValueError("handoff manifest is missing required release evidence")
+
+    # Recompute the promotion from the exact artifacts currently on disk. A
+    # caller-supplied JSON report is evidence, not authority; it must agree
+    # with this fresh, side-effect-contained computation.
+    from scripts.promote_reviewed_units import promote
+
+    with tempfile.TemporaryDirectory(prefix="chappie-release-gate-") as temp_dir:
+        temp_root = Path(temp_dir)
+        recomputed = promote(
+            records_path=records_path,
+            packet_path=packet_path,
+            review_a_path=review_a_path,
+            review_b_path=review_b_path,
+            adjudication_path=adjudication_path,
+            control_gold_path=control_gold_path,
+            output_path=temp_root / "promoted.jsonl",
+            report_path=temp_root / "promotion.json",
+        )
+    if recomputed.get("status") != "pass" or recomputed.get("promotion") != "eligible_for_training":
+        raise ValueError("fresh promotion recomputation does not pass")
+    comparable_promotion = dict(promotion)
+    recomputed_promotion = dict(recomputed)
+    comparable_promotion.pop("output", None)
+    recomputed_promotion.pop("output", None)
+    if comparable_promotion != recomputed_promotion:
+        raise ValueError("promotion report does not match a fresh promotion recomputation")
     review_outputs = handoff.get("review_outputs")
     if not isinstance(review_outputs, dict):
         raise ValueError("handoff validation has no review output status")
@@ -372,12 +519,13 @@ def build_release(
 ) -> Dict[str, object]:
     if output.exists():
         raise FileExistsError(f"output already exists: {output}")
+    source_commit = _resolve_commit(source_ref)
     if version == FINAL_RELEASE_VERSION:
         _require_final_release_gate(
             handoff_validation=handoff_validation,
             promotion_report=promotion_report,
+            source_commit=source_commit,
         )
-    source_commit = _resolve_commit(source_ref)
     included: Dict[str, str] = {}
     excluded: List[str] = []
     output.mkdir(parents=True)
@@ -410,13 +558,14 @@ def build_release(
 def main() -> int:
     args = _parse_args()
     try:
+        source_commit = _resolve_commit(args.source_ref)
         if args.version == FINAL_RELEASE_VERSION:
             _require_final_release_gate(
                 handoff_validation=args.handoff_validation,
                 promotion_report=args.promotion_report,
+                source_commit=source_commit,
             )
         if args.dry_run:
-            source_commit = _resolve_commit(args.source_ref)
             paths = [path for path, _payload, _mode in _archive_members(source_commit)]
             excluded = sorted(path for path in paths if _is_excluded(path))
             included = [path for path in paths if path not in excluded]

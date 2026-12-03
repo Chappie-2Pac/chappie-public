@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,7 @@ MIN_ITEMS = 220
 MIN_NON_CONTROLS = 200
 MIN_CONTROLS = 20
 MIN_KAPPA = 0.8
+SOURCE_COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 _DECISION_ALIASES = {
     "accept": "accept",
     "accepted": "accept",
@@ -421,12 +423,16 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
     base = (base_dir or path.parent).resolve()
     errors: list[dict[str, Any]] = []
     pending: list[str] = []
+    manifest_hash: str | None = None
     try:
         manifest = _load(path)
+        manifest_hash = sha256_file(path)
     except (OSError, json.JSONDecodeError) as exc:
         return {
             "schema": "teaching-unit-review-handoff-validation-v1",
             "input": str(path),
+            "manifest_sha256": manifest_hash,
+            "source_commit": None,
             "status": "invalid",
             "human_gate": "blocked",
             "promotion": "blocked",
@@ -438,6 +444,12 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
         manifest = {}
     if manifest.get("schema") != SCHEMA:
         errors.append({"kind": "invalid_schema", "schema": manifest.get("schema")})
+    source_commit = str(manifest.get("source_commit") or "").strip().casefold()
+    if not SOURCE_COMMIT_RE.fullmatch(source_commit):
+        errors.append({
+            "kind": "invalid_source_commit",
+            "source_commit": manifest.get("source_commit"),
+        })
 
     packet_descriptor = manifest.get("packet")
     records_descriptor = manifest.get("records")
@@ -786,6 +798,8 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
     report = {
         "schema": "teaching-unit-review-handoff-validation-v1",
         "input": str(path),
+        "manifest_sha256": manifest_hash,
+        "source_commit": source_commit if SOURCE_COMMIT_RE.fullmatch(source_commit) else None,
         "status": "ok" if not errors else "invalid",
         "human_gate": human_gate,
         "promotion": "blocked",

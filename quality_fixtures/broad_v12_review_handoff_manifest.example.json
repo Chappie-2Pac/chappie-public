@@ -1,5 +1,6 @@
 {
   "schema": "teaching-unit-review-handoff-v1",
+  "source_commit": "22bfdfcc9adb017a1c861271ed42ce14bb4a6728",
   "status": "human_reviews_pending",
   "promotion": "blocked",
   "packet": {

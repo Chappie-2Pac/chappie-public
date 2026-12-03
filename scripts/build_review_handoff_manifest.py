@@ -12,6 +12,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -30,6 +32,29 @@ MIN_ITEMS = 220
 MIN_NON_CONTROLS = 200
 MIN_CONTROLS = 20
 MIN_KAPPA = 0.8
+SOURCE_COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
+
+
+def resolve_source_commit(value: str | None = None) -> str:
+    """Resolve the code revision that produced the handoff artifacts."""
+
+    requested = str(value or "HEAD").strip()
+    if SOURCE_COMMIT_RE.fullmatch(requested.casefold()):
+        return requested.casefold()
+    try:
+        resolved = subprocess.run(
+            ["git", "rev-parse", f"{requested}^{{commit}}"],
+            cwd=Path(__file__).resolve().parents[1],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        ).stdout.strip().casefold()
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise ValueError(f"could not resolve source commit {requested!r}") from exc
+    if not SOURCE_COMMIT_RE.fullmatch(resolved):
+        raise ValueError(f"resolved source commit is invalid: {resolved!r}")
+    return resolved
 
 
 def sha256_file(path: Path) -> str:
@@ -105,6 +130,7 @@ def build_manifest(
     adjudication: Path,
     agreement: Path,
     control_gold: Path,
+    source_commit: str | None = None,
 ) -> dict[str, Any]:
     output_resolved = output_path.expanduser().resolve()
     input_paths = (
@@ -131,6 +157,7 @@ def build_manifest(
     packet = load_json(packet_path)
     preflight = load_json(preflight_path)
     validation = load_json(validation_path)
+    resolved_source_commit = resolve_source_commit(source_commit)
     errors: list[str] = []
 
     packet_sha256 = sha256_file(packet_path)
@@ -201,6 +228,7 @@ def build_manifest(
 
     manifest: dict[str, Any] = {
         "schema": SCHEMA,
+        "source_commit": resolved_source_commit,
         "status": "human_reviews_pending",
         "promotion": "blocked",
         "packet": {
@@ -320,6 +348,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--adjudication", type=Path, required=True)
     parser.add_argument("--agreement", type=Path, required=True)
     parser.add_argument("--control-gold", type=Path, required=True)
+    parser.add_argument(
+        "--source-commit",
+        default="HEAD",
+        help="Git commit that produced the reviewed artifacts (default: HEAD)",
+    )
     args = parser.parse_args(argv)
     try:
         manifest = build_manifest(
@@ -333,6 +366,7 @@ def main(argv: list[str] | None = None) -> int:
             adjudication=args.adjudication,
             agreement=args.agreement,
             control_gold=args.control_gold,
+            source_commit=args.source_commit,
         )
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         parser.error(str(exc))

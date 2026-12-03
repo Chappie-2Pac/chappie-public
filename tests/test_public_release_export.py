@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -13,6 +14,10 @@ from scripts.prepare_public_release import _git
 from scripts.prepare_public_release import _require_final_release_gate
 from scripts.prepare_public_release import _is_excluded
 from scripts.prepare_public_release import _resolve_commit
+
+
+def _sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def test_release_rewrite_synchronizes_version_metadata() -> None:
@@ -69,14 +74,16 @@ def test_final_1_0_release_requires_completed_gate(tmp_path: Path) -> None:
         build_release(tmp_path / "public-release", source_ref="HEAD", version="1.0.0")
 
 
-def test_final_1_0_release_accepts_bound_gate_reports(tmp_path: Path) -> None:
+def test_final_1_0_release_rejects_unverifiable_gate_reports(tmp_path: Path) -> None:
     handoff = tmp_path / "handoff-validation.json"
     promotion = tmp_path / "promotion.json"
     packet_hash = "a" * 64
     records_hash = "b" * 64
+    source_commit = _git("rev-parse", "HEAD")
     handoff.write_text(
         json.dumps({
             "schema": "teaching-unit-review-handoff-validation-v1",
+            "source_commit": source_commit,
             "status": "ok",
             "human_gate": "pass",
             "promotion": "blocked",
@@ -106,10 +113,86 @@ def test_final_1_0_release_accepts_bound_gate_reports(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    _require_final_release_gate(
-        handoff_validation=handoff,
-        promotion_report=promotion,
+    with pytest.raises(ValueError, match="handoff manifest"):
+        _require_final_release_gate(
+            handoff_validation=handoff,
+            promotion_report=promotion,
+            source_commit=source_commit,
+        )
+
+
+def test_final_1_0_release_rejects_source_commit_mismatch(tmp_path: Path) -> None:
+    handoff = tmp_path / "handoff-validation.json"
+    promotion = tmp_path / "promotion.json"
+    handoff.write_text(
+        json.dumps({
+            "schema": "teaching-unit-review-handoff-validation-v1",
+            "source_commit": "a" * 40,
+            "status": "ok",
+            "human_gate": "pass",
+            "promotion": "blocked",
+            "errors": [],
+            "review_outputs": {
+                "reviewer_a": "present",
+                "reviewer_b": "present",
+                "agreement": "present",
+                "control_gold": "present",
+            },
+            "artifact_hashes": {},
+        }) + "\n",
+        encoding="utf-8",
     )
+    promotion.write_text("{}\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="different source commit"):
+        _require_final_release_gate(
+            handoff_validation=handoff,
+            promotion_report=promotion,
+            source_commit=_git("rev-parse", "HEAD"),
+        )
+
+
+def test_final_1_0_release_revalidates_current_handoff(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source_commit = _git("rev-parse", "HEAD")
+    manifest = tmp_path / "handoff-manifest.json"
+    manifest.write_text("{}\n", encoding="utf-8")
+    handoff = tmp_path / "handoff-validation.json"
+    handoff.write_text(
+        json.dumps({
+            "schema": "teaching-unit-review-handoff-validation-v1",
+            "source_commit": source_commit,
+            "input": str(manifest),
+            "manifest_sha256": _sha(manifest),
+            "status": "ok",
+            "human_gate": "pass",
+            "promotion": "blocked",
+            "errors": [],
+            "review_outputs": {},
+            "artifact_hashes": {},
+        }) + "\n",
+        encoding="utf-8",
+    )
+    promotion = tmp_path / "promotion.json"
+    promotion.write_text("{}\n", encoding="utf-8")
+
+    monkeypatch.setattr(
+        "scripts.validate_review_handoff.validate_manifest",
+        lambda _path: {
+            "status": "invalid",
+            "human_gate": "blocked",
+            "manifest_sha256": _sha(manifest),
+            "source_commit": source_commit,
+        },
+    )
+
+    with pytest.raises(ValueError, match="do not currently prove"):
+        _require_final_release_gate(
+            handoff_validation=handoff,
+            promotion_report=promotion,
+            source_commit=source_commit,
+        )
 
 
 def test_public_release_resolves_tree_reference_to_commit() -> None:

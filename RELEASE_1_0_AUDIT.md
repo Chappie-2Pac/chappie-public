@@ -68,8 +68,10 @@ Gate-Punkt.
 - [x] `scripts/prepare_public_release.py` verweigert die finale Version
       `1.0.0`, solange keine bestandene Handoff-Validierung und kein
       erfolgreicher Promotion-Report mit Packet-/Records-/Control-Gold-Bindung
-      vorliegen; ein Kandidatenexport kann separat mit einer RC-Version geprüft
-      werden.
+      vorliegen. Vor dem Staging validiert der Exporter das Handoff-Manifest
+      und die gebundenen Dateien erneut, rechnet die Promotion frisch nach und
+      verlangt den exakten Source-Commit; ein Kandidatenexport kann separat mit
+      einer RC-Version geprüft werden.
 - [x] Rust `chunk` und `dedup`: Build, Format, Unit-Smoke und reale Pipeline
       (Chunk: 6, Dedup: 5 Unit-Tests);
       beide `Cargo.lock`-Dateien sind Teil des Quellbaums. Der Chunker nutzt
