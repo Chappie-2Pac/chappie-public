@@ -140,6 +140,13 @@ eine ausdrueckliche Behauptung universeller semantischer Qualitaet erforderlich.
       Unsicherheit pending und kennzeichnet ihre Ergebnisse als
       `automated_llm`; ein eigener `human-gate` verhindert die
       Verwechslung mit unabhängiger menschlicher Abnahme.
+- [x] Eine fail-closed Promotion-Brücke übernimmt nur nach bestandenem
+      Zwei-Reviewer-Gate ausdrücklich `quality_status=accepted`-Units mit
+      vollständiger Provenienz und Volltext-Evidenz sowie separat gebundenen
+      Solllabels für alle Kontrollfälle. Die feste Release-Untergrenze von
+      200 Units, 20 Controls und Kappa 0,80 ist nicht absenkbar. Sie schreibt atomar,
+      bewahrt bestehende Ausgaben bei Blockierung und kennzeichnet echte
+      Zwei-Reviewer-Übereinstimmung getrennt von einer Adjudication.
 - [x] Der ausdrueckliche Operator-Modus `--pipeline-operator-curated` kann
       fehlende Einzelentscheidungen beim Full-Export ersetzen, wenn die
       deterministischen Provenienz-, Quellen-, Encoding-, Kursmeta- und

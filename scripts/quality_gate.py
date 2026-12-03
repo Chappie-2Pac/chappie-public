@@ -45,7 +45,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--keywords-from-dataset",
         action="store_true",
-        help="Use dataset-provided keywords field for filtering",
+        help=(
+            "Use dataset-provided keywords field for filtering; records with "
+            "too few hits are excluded and records without keywords go to review"
+        ),
     )
     parser.add_argument(
         "--keyword-field",
@@ -435,14 +438,26 @@ def main() -> None:
                 stats["dropped_long"] += 1
 
             if args.keywords_from_dataset and args.keyword_min_hits > 0:
+                keyword_metadata_missing = False
                 keywords = normalize_keywords(item.get(args.keyword_field))
                 if keywords:
                     stats["keyword_records"] += 1
                     hits = count_keyword_hits(text, keywords)
                     if hits < args.keyword_min_hits:
                         stats["dropped_keyword"] += 1
+                        # A dataset keyword filter is an explicit inclusion
+                        # contract.  Counting a mismatch while still writing
+                        # the record made the option silently ineffective and
+                        # could promote unrelated material.
+                        continue
                 else:
                     stats["keyword_missing"] += 1
+                    # Missing metadata is not evidence that the unit matches;
+                    # keep it visible, but fail closed until an operator adds
+                    # or reviews the keywords.
+                    keyword_metadata_missing = True
+            else:
+                keyword_metadata_missing = False
 
             if detect_lang:
                 try:
@@ -477,6 +492,8 @@ def main() -> None:
                 flags = list(dict.fromkeys(flags))
             flags.extend(flag for flag in classification_flags if flag not in flags)
             flags.extend(flag for flag in extractive_flags if flag not in flags)
+            if keyword_metadata_missing and "review_keyword_missing" not in flags:
+                flags.append("review_keyword_missing")
             provenance_flags = _provenance_flags(item)
             item = dict(item)
             if grounding_evidence["applicable"]:

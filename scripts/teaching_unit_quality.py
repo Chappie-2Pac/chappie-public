@@ -14,6 +14,13 @@ from typing import Any
 
 
 TOKEN_RE = re.compile(r"[\w][\w'-]{2,}", re.UNICODE)
+NUMBER_RE = re.compile(r"(?<!\w)\d+(?:[.,]\d+)?%?(?!\w)", re.UNICODE)
+NEGATION_RE = re.compile(
+    r"\b(?:no|not|never|neither|without|cannot|can't|don't|doesn't|didn't|"
+    r"isn't|aren't|wasn't|weren't|kein(?:e|en|em|er)?|nicht|nie|niemals|ohne|"
+    r"non|aucun(?:e)?|jamais)\b",
+    re.IGNORECASE | re.UNICODE,
+)
 
 # Keep this conservative.  Removing only common function words makes the
 # metric useful across the existing English/German source material without
@@ -185,6 +192,10 @@ def lexical_support(
         "output_token_count": len(output_tokens),
         "supported_output_token_count": 0,
         "unsupported_output_tokens": sorted(output_tokens),
+        "source_negation_markers": [],
+        "output_negation_markers": [],
+        "source_numeric_values": [],
+        "output_numeric_values": [],
     }
     if not output_tokens:
         result["reason"] = "missing_output_content_tokens"
@@ -202,6 +213,14 @@ def lexical_support(
             "supported_output_token_count": len(supported),
             "unsupported_output_tokens": sorted(unsupported),
             "source_token_count": len(source_tokens),
+            "source_negation_markers": sorted(
+                {match.casefold() for match in NEGATION_RE.findall(source)}
+            ),
+            "output_negation_markers": sorted(
+                {match.casefold() for match in NEGATION_RE.findall(output)}
+            ),
+            "source_numeric_values": sorted(set(NUMBER_RE.findall(source))),
+            "output_numeric_values": sorted(set(NUMBER_RE.findall(output))),
         }
     )
     return result
@@ -224,6 +243,17 @@ def output_grounding_flags(
         flags.append("review_output_grounding")
     if evidence["supported_output_token_count"] == 0:
         flags.append("review_unsubstantiated")
+    if (
+        ratio >= min_support
+        and bool(evidence["source_negation_markers"])
+        != bool(evidence["output_negation_markers"])
+    ):
+        flags.append("review_negation_mismatch")
+    unexpected_numbers = set(evidence["output_numeric_values"]) - set(
+        evidence["source_numeric_values"]
+    )
+    if ratio >= min_support and unexpected_numbers:
+        flags.append("review_numeric_mismatch")
     return flags, evidence
 
 

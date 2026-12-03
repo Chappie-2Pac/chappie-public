@@ -9,7 +9,9 @@ Korrektheit. Chappie unterscheidet deshalb drei Ebenen:
    Reparaturmarker.
 2. **Nachvollziehbare Evidence:** Provenienz, Quell-Hash, eine konservative
    lexikalische Überlappung und bei deterministischen Builder-Units zusätzlich
-   exakte Bulletzeilen-Fidelity sowie Quellenabdeckung.
+   exakte Bulletzeilen-Fidelity sowie Quellenabdeckung. Naheliegende
+   Negationswechsel und neue numerische Werte werden bei ausreichender
+   Überlappung konservativ als Review-Signale markiert.
 3. **Semantik:** Entailment, fachliche Richtigkeit, Vollständigkeit und
    pädagogischer Nutzen. Diese Ebene braucht einen Goldstandard und unabhängige
    menschliche Prüfung; sie wird durch die lokalen Regeln ausdrücklich nicht
@@ -19,8 +21,9 @@ Der aktuelle lokale Evidence-Check misst `lexical_unique_token_support` und
 `deterministic_extractive_source_coverage`. Eine schwach belegte, zu kurze oder
 nicht quellgleiche Ausgabe wird zu `review` geroutet. Synonyme, Negationen,
 Widersprüche und neu erfundene, aber plausibel klingende Fakten können damit
-nicht zuverlässig erkannt werden; eine fachliche/humane Semantikprüfung bleibt
-erforderlich.
+komplexe Widersprüche und neu erfundene, aber plausibel klingende Fakten können
+damit weiterhin nicht zuverlässig erkannt werden; eine fachliche/humane
+Semantikprüfung bleibt erforderlich.
 
 ## Realistischer Goldstandard- und Metrikplan
 
@@ -157,6 +160,16 @@ enthalten dann:
 - `output_boundary_safe: true`
 
 Diese Markierungen sind für spätere menschliche oder lokale kuratorische Prüfung gedacht.
+
+Nach einem bestandenen Agreement-Gate kann
+`scripts/promote_reviewed_units.py` die geprüften Einheiten in eine separate
+Trainingsdatei übernehmen. Das Gate bindet Packet und vollständige JSONL per
+SHA-256, verlangt eine separat erstellte und ebenfalls gebundene
+`control_gold.json`, zwei unabhängige menschliche Reviewer sowie bei Differenzen
+eine Adjudication, akzeptiert nur `quality_status=accepted` ohne deterministische
+Quality-/Provenienzflags und schreibt atomar. Die Untergrenze beträgt fest 200
+Units, 20 Controls und Kappa 0,80. Bei einem Fehler bleibt die Promotion
+gesperrt und eine bestehende Ausgabe unverändert.
 
 Der separate Quality-Gate-Aufruf kann die deterministische Quellenabdeckung
 zusätzlich erzwingen:

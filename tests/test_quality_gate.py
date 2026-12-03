@@ -43,6 +43,103 @@ def test_quality_gate_marks_review_cases_and_rejects_only_empty(tmp_path):
     assert summary["dropped_duplicate"] == 0
 
 
+def test_quality_gate_keyword_filter_excludes_misses_and_reviews_missing_metadata(tmp_path):
+    source = tmp_path / "input.jsonl"
+    output = tmp_path / "quality.jsonl"
+    report = tmp_path / "report.json"
+    rows = [
+        {
+            "id": "match",
+            "text": "Rust engines provide deterministic chunking.",
+            "keywords": ["rust", "chunking"],
+        },
+        {
+            "id": "miss",
+            "text": "Python documentation explains a separate topic.",
+            "keywords": ["rust"],
+        },
+        {
+            "id": "missing",
+            "text": "This unit has no dataset keyword metadata.",
+        },
+    ]
+    source.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+
+    subprocess.run(
+        [
+            sys.executable,
+            "scripts/quality_gate.py",
+            "--input", str(source),
+            "--output", str(output),
+            "--report", str(report),
+            "--min-chars", "1",
+            "--keywords-from-dataset",
+            "--keyword-min-hits", "1",
+        ],
+        check=True,
+    )
+
+    kept = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+    summary = json.loads(report.read_text(encoding="utf-8"))
+    assert {row["id"] for row in kept} == {"match", "missing"}
+    missing = next(row for row in kept if row["id"] == "missing")
+    assert missing["quality_status"] == "review"
+    assert missing["quality_flags"] == ["review_keyword_missing"]
+    assert summary["dropped_keyword"] == 1
+    assert summary["keyword_records"] == 2
+    assert summary["keyword_missing"] == 1
+    assert summary["review"] == 1
+
+
+def test_quality_gate_routes_negation_and_numeric_conflicts_to_review(tmp_path):
+    source = tmp_path / "input.jsonl"
+    output = tmp_path / "quality.jsonl"
+    report = tmp_path / "report.json"
+    rows = [
+        {
+            "id": "negation",
+            "input": "The Rust engine preserves source provenance.",
+            "output": "The Rust engine does not preserve source provenance.",
+            "input_boundary_safe": True,
+        },
+        {
+            "id": "number",
+            "input": "The engine uses 8 worker threads for the run.",
+            "output": "The engine uses 9 worker threads for the run.",
+            "input_boundary_safe": True,
+        },
+        {
+            "id": "faithful",
+            "input": "The engine uses 8 worker threads for the run.",
+            "output": "The engine uses 8 worker threads for the run.",
+            "input_boundary_safe": True,
+        },
+    ]
+    source.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+
+    subprocess.run(
+        [
+            sys.executable,
+            "scripts/quality_gate.py",
+            "--input", str(source),
+            "--output", str(output),
+            "--report", str(report),
+            "--min-chars", "1",
+        ],
+        check=True,
+    )
+
+    kept = {
+        row["id"]: row
+        for row in map(json.loads, output.read_text(encoding="utf-8").splitlines())
+    }
+    assert kept["negation"]["quality_status"] == "review"
+    assert "review_negation_mismatch" in kept["negation"]["quality_flags"]
+    assert kept["number"]["quality_status"] == "review"
+    assert "review_numeric_mismatch" in kept["number"]["quality_flags"]
+    assert kept["faithful"]["quality_status"] == "accepted"
+
+
 def test_quality_gate_separates_curated_provenance_from_chunk_boundaries(tmp_path):
     source = tmp_path / "input.jsonl"
     output = tmp_path / "quality.jsonl"

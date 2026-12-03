@@ -434,6 +434,15 @@ Eine vorhandene `storage/settings.json` kann bewusst ein anderes Preset wie
 Benutzereinstellungen werden nicht überschrieben.
 Training-Argumente gibst du mit `--pipeline-train-arg` ein (wiederholbar). Chappie fasst Paare wie `--pipeline-train-arg --seed=42` intern zu `--pipeline-train-arg=--seed=42` zusammen, damit `argparse` nicht über das `--` stolpert. `--pipeline-train-allow-download` gibt dem Training die Erlaubnis, Modelle zu laden.
 
+Semantische Gold-Reviews werden getrennt und fail-closed promotet:
+`python scripts/promote_reviewed_units.py --records <quality_filtered.jsonl> --packet <gold_packet.json> --review-a <review_a.json> --review-b <review_b.json> --control-gold <control_gold.json> --output <training_reviewed.jsonl> --report <promotion.json> [--adjudication <adjudication.json>]`.
+`control_gold.json` enthält unabhängig festgelegte Solllabels für jede Packet-
+Kontrolle und ist an Packet und JSONL gebunden. Die Release-Untergrenze von 200
+Units, 20 Controls und Kappa 0,80 kann nicht abgesenkt werden.
+Der Befehl akzeptiert nur explizit `quality_status=accepted` mit vollständiger
+Provenienz und hashgebundener Volltext-Evidenz. Bei jedem Fehler bleibt die
+Promotion gesperrt; eine vorhandene Ausgabedatei wird nicht überschrieben.
+
 Pipeline schreibt pro Quelle eigene Teaching-Units-Dateien nach `storage/pipelines/<run_id>/teaching_units_by_source/`
 und einen Vollstaendigkeits-Report (`teaching_units_completeness.json`).
 Zusaetzlich wird jede Run-Zusammenfassung in `storage/dataset_versions.jsonl` eingetragen, damit man schnell `run_id`, `lineage_id`, SHA256 und Dateigroessen vergleichen kann, ohne jede Pipeline einzeln zu oeffnen; `python scripts/dataset_index.py --latest 5` zeigt die letzten Eintraege sofort.  
@@ -683,6 +692,9 @@ python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-quality \
   --pipeline-quality-keyword-field keywords \
   --pipeline-quality-keyword-min-hits 1
 ```
+Units mit zu wenigen Keyword-Treffern werden aus dem gefilterten Datensatz
+ausgeschlossen. Units ohne Keyword-Metadaten bleiben sichtbar, aber in
+`review`, bis die Metadaten ergänzt oder die Unit ausdrücklich geprüft wurde.
 Evaluation (Report):
 ```
 python scripts/run_chappie_tmux.py -- --mode llm-pipeline --pipeline-evaluate
