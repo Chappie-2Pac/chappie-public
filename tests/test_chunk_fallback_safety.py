@@ -92,6 +92,25 @@ def test_explicit_rust_engine_does_not_silently_switch_to_python(
         module.main()
 
 
+def test_default_rust_chunk_binary_uses_project_target(monkeypatch, tmp_path: Path) -> None:
+    module = _load_chunk_module()
+    fake_root = tmp_path / "repo"
+    fake_script = fake_root / "custom-llm-lab" / "data_curator" / "clean_and_chunk.py"
+    fake_script.parent.mkdir(parents=True)
+    fake_script.write_text("", encoding="utf-8")
+    binary = fake_root / "rust_tools" / "chappie_chunk_engine" / "target" / "release" / "chappie_chunk_engine"
+    binary.parent.mkdir(parents=True)
+    binary.touch()
+    binary.chmod(0o755)
+    monkeypatch.setattr(module, "__file__", str(fake_script))
+    monkeypatch.delenv("CARGO_TARGET_DIR", raising=False)
+    monkeypatch.delenv("CHAPPIE_CHUNK_ENGINE_BIN", raising=False)
+
+    resolved = module._resolve_rust_chunk_bin("")
+
+    assert resolved == binary
+
+
 def test_chunk_payload_keeps_provenance_and_nested_chunk_indices() -> None:
     module = _load_chunk_module()
     payload = module._chunk_payload(
@@ -164,3 +183,22 @@ def test_explicit_rust_dedup_does_not_silently_switch_to_python(
 
     with pytest.raises(RuntimeError, match="pass --engine python explicitly"):
         module.main()
+
+
+def test_default_rust_dedup_binary_uses_project_target(monkeypatch, tmp_path: Path) -> None:
+    module = _load_dedup_module()
+    fake_root = tmp_path / "repo"
+    fake_script = fake_root / "custom-llm-lab" / "data_curator" / "deduplicate_chunks.py"
+    fake_script.parent.mkdir(parents=True)
+    fake_script.write_text("", encoding="utf-8")
+    binary = fake_root / "rust_tools" / "chappie_dedup_engine" / "target" / "release" / "chappie_dedup_engine"
+    binary.parent.mkdir(parents=True)
+    binary.touch()
+    binary.chmod(0o755)
+    monkeypatch.setattr(module, "__file__", str(fake_script))
+    monkeypatch.delenv("CARGO_TARGET_DIR", raising=False)
+    monkeypatch.delenv("CHAPPIE_DEDUP_ENGINE_BIN", raising=False)
+
+    resolved = module._resolve_rust_dedup_bin("")
+
+    assert resolved == binary

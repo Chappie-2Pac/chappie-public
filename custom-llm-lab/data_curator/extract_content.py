@@ -398,6 +398,16 @@ def extract_text_file(path: Path) -> Optional[str]:
         return None
 
 
+def _looks_like_pdf(path: Path) -> bool:
+    """Detect extensionless PDFs without treating arbitrary binaries as text."""
+
+    try:
+        with path.open("rb") as handle:
+            return handle.read(5) == b"%PDF-"
+    except OSError:
+        return False
+
+
 TEXT_EXTENSIONS = {
     ".txt",
     ".text",
@@ -465,6 +475,7 @@ def extract_one(item: dict, max_chars: int, *, ocr_language: str) -> tuple[Optio
         ]
 
     ext = path.suffix.lower()
+    extensionless_pdf = not ext and _looks_like_pdf(path)
     reports: list[dict] = []
     method = ""
 
@@ -490,7 +501,20 @@ def extract_one(item: dict, max_chars: int, *, ocr_language: str) -> tuple[Optio
                 }
             )
             return None, reports
-        if ext == ".pdf":
+        if not ext and not extensionless_pdf and _is_binary_file(path):
+            reports.append(
+                {
+                    "path": str(path),
+                    "type": "extract",
+                    "stage": "integrity",
+                    "error": "source_contains_nul",
+                    "reason": "binary_or_corrupted_extensionless_source",
+                    "quarantined": True,
+                    "recovered": False,
+                }
+            )
+            return None, reports
+        if ext == ".pdf" or extensionless_pdf:
             text, method, pdf_reports = extract_pdf(path, ocr_language=ocr_language)
             reports.extend(pdf_reports)
             ftype = "pdf"
@@ -521,6 +545,13 @@ def extract_one(item: dict, max_chars: int, *, ocr_language: str) -> tuple[Optio
         elif ext in CODE_EXTENSIONS:
             text = extract_code(path)
             ftype = "code"
+        elif not ext:
+            # User-curated source collections often contain a deliberately
+            # extensionless plain-text export.  Accept it only after the
+            # binary/NUL check above; files with an actual unknown suffix
+            # remain explicit extraction failures.
+            text = extract_text_file(path)
+            ftype = "text"
         else:
             reports.append(
                 {

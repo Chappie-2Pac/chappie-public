@@ -116,3 +116,42 @@ def test_unsupported_source_is_reported_instead_of_silently_dropped(tmp_path):
     assert payload is None
     assert reports[0]["error"].startswith("unsupported_extension:")
     assert reports[0]["recovered"] is False
+
+
+def test_extensionless_utf8_source_is_extracted_as_text(tmp_path):
+    source = tmp_path / "curated-source"
+    source.write_text("A useful extensionless source fact.\n", encoding="utf-8")
+
+    payload, reports = extract_one({"path": str(source), "name": source.name}, 100, ocr_language="")
+
+    assert reports == []
+    assert payload is not None
+    assert payload["type"] == "text"
+    assert payload["text"] == "A useful extensionless source fact."
+
+
+def test_extensionless_pdf_is_extracted_by_magic_header(monkeypatch, tmp_path):
+    source = tmp_path / "curated-pdf"
+    source.write_bytes(b"%PDF-1.7\nnot a complete fixture")
+    monkeypatch.setattr(
+        "extract_content.extract_pdf",
+        lambda _path, ocr_language: ("A useful PDF fact.", "pdfminer", []),
+    )
+
+    payload, reports = extract_one({"path": str(source), "name": source.name}, 100, ocr_language="eng")
+
+    assert reports == []
+    assert payload is not None
+    assert payload["type"] == "pdf"
+    assert payload["text"] == "A useful PDF fact."
+
+
+def test_extensionless_binary_source_is_quarantined(tmp_path):
+    source = tmp_path / "binary-source"
+    source.write_bytes(b"binary prefix\x00binary payload")
+
+    payload, reports = extract_one({"path": str(source), "name": source.name}, 100, ocr_language="")
+
+    assert payload is None
+    assert reports[0]["error"] == "source_contains_nul"
+    assert reports[0]["quarantined"] is True

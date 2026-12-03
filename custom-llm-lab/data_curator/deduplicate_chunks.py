@@ -99,11 +99,13 @@ def _resolve_rust_dedup_bin(explicit: str) -> Optional[Path]:
     if env_path:
         return Path(env_path).expanduser()
     root = Path(__file__).resolve().parents[2]
-    target_root = Path(os.environ.get("CARGO_TARGET_DIR", "").strip()).expanduser()
-    if not target_root:
+    configured_target = os.environ.get("CARGO_TARGET_DIR", "").strip()
+    if not configured_target:
         target_root = root / "rust_tools" / "chappie_dedup_engine" / "target"
-    elif not target_root.is_absolute():
-        target_root = (root / "rust_tools" / "chappie_dedup_engine" / target_root).resolve()
+    else:
+        target_root = Path(configured_target).expanduser()
+        if not target_root.is_absolute():
+            target_root = (root / "rust_tools" / "chappie_dedup_engine" / target_root).resolve()
     candidate = target_root / "release" / "chappie_dedup_engine"
     if candidate.is_file() and os.access(candidate, os.X_OK):
         return candidate
