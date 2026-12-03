@@ -13,6 +13,38 @@ from typing import Any
 
 
 _SENTENCE_END = re.compile(r"[.!?。！？](?:[\"'»”’)]*)?(?=\s|$)")
+_LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S")
+
+
+def _is_semantic_boundary(text: str, end: int) -> bool:
+    """Return whether ``end`` closes a complete semantic unit.
+
+    The boundary search also has a whitespace fallback so it can always make
+    progress.  That fallback is useful for bounded chunking, but it is not a
+    safe teaching-unit boundary: it may cut immediately before punctuation or
+    in the middle of a sentence.  Callers use this bit to route such chunks to
+    review instead of asserting that every window is complete.
+    """
+
+    if end >= len(text):
+        return True
+    if end <= 0:
+        return False
+    prefix = text[:end]
+    if re.search(r"\n\s*\n$", prefix):
+        return True
+    trimmed = prefix.rstrip()
+    if not trimmed:
+        return False
+    if re.search(r"[.!?。！？](?:[\"'»”’)]*)$", trimmed):
+        return True
+    # A complete list item without punctuation is still a usable boundary.
+    # The chunker places the end immediately before the item's newline.
+    if text[end : end + 1] == "\n":
+        line_start = prefix.rfind("\n") + 1
+        if _LIST_ITEM.match(prefix[line_start:end]):
+            return True
+    return False
 
 
 def _boundary_positions(text: str, start: int, end: int) -> list[int]:
@@ -62,6 +94,13 @@ def semantic_chunks(
         else:
             boundaries = _boundary_positions(text, start, hard_end)
             preferred = [p for p in boundaries if p - start >= max(1, int(max_chars * 0.55))]
+            safe_preferred = [
+                p
+                for p in preferred
+                if p - start >= minimum and _is_semantic_boundary(text, p)
+            ]
+            if safe_preferred:
+                preferred = safe_preferred
             end = max(preferred or boundaries or [hard_end])
 
             # Do not leave a tiny tail when an earlier semantic boundary can
@@ -84,6 +123,7 @@ def semantic_chunks(
                 "text": chunk,
                 "char_start": start,
                 "char_end": end,
+                "boundary_safe": _is_semantic_boundary(text, end),
                 "overlap_chars": 0 if not chunks else max(0, chunks[-1]["char_end"] - start),
             }
         )

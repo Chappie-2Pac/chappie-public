@@ -407,7 +407,12 @@ def build_units(
         if len(body) < min_chars:
             continue
         candidates: List[tuple[dict, str, bool]] = []
-        for window in semantic_chunks(body, max_input_chars, overlap_chars):
+        for window in semantic_chunks(
+            body,
+            max_input_chars,
+            overlap_chars,
+            min_chunk_chars=min_chars,
+        ):
             window_text = window["text"].strip()
             if len(window_text) < min_chars:
                 continue
@@ -440,7 +445,7 @@ def build_units(
             record["source_sha256"] = section.source_sha256
             record["extraction_method"] = section.extraction_method or "local_text"
             record["repair_status"] = "unchanged"
-            record["input_boundary_safe"] = True
+            record["input_boundary_safe"] = bool(window.get("boundary_safe", False))
             record["output_boundary_safe"] = True
             record["output_truncated"] = notes_truncated
             if notes_truncated:

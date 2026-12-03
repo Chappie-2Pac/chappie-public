@@ -48,6 +48,15 @@ def test_semantic_chunks_are_idempotent_and_reject_invalid_configuration():
         semantic_chunks(text, 100, -1)
 
 
+def test_hard_cut_before_punctuation_is_not_claimed_safe():
+    text = "x" * 20 + ". The next sentence continues with source facts."
+    chunks = semantic_chunks(text, max_chars=20, overlap_chars=0)
+    assert chunks[0]["char_end"] == 20
+    assert chunks[0]["text"] == "x" * 20
+    assert chunks[0]["boundary_safe"] is False
+    assert chunks[-1]["boundary_safe"] is True
+
+
 def test_extraction_records_complete_provenance(tmp_path):
     source = tmp_path / "lesson.txt"
     source.write_text("A source sentence. " * 40, encoding="utf-8")

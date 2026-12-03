@@ -20,6 +20,9 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SKIP_DIRS = {
     ".git",
     ".venv",
+    "venv",
+    "env",
+    ".tox",
     "__pycache__",
     ".pytest_cache",
     "node_modules",

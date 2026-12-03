@@ -261,6 +261,78 @@ def test_quality_gate_reviews_weak_teaching_output_grounding(tmp_path):
     assert summary["semantic_validation"]["performed"] is False
 
 
+def test_quality_gate_detects_source_corruption_outside_excerpt(tmp_path):
+    source_file = tmp_path / "corrupt-source.txt"
+    source_file.write_bytes("A clean excerpt.\n".encode("utf-8") + b"\x00" * 32)
+    source = tmp_path / "input.jsonl"
+    output = tmp_path / "output.jsonl"
+    report = tmp_path / "report.json"
+    source.write_text(
+        json.dumps(
+            {
+                "id": "source-corrupt",
+                "instruction": "Extract facts.",
+                "input": "A clean excerpt.",
+                "output": "- A clean excerpt.",
+                "source_path": str(source_file),
+                "input_boundary_safe": True,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    subprocess.run(
+        [
+            sys.executable,
+            "scripts/quality_gate.py",
+            "--input", str(source),
+            "--output", str(output),
+            "--report", str(report),
+            "--min-chars", "1",
+        ],
+        check=True,
+    )
+    row = json.loads(output.read_text(encoding="utf-8"))
+    assert row["quality_status"] == "review"
+    assert "review_source_encoding" in row["quality_flags"]
+
+
+def test_quality_gate_does_not_confuse_language_exercise_with_course_boilerplate(tmp_path):
+    source = tmp_path / "input.jsonl"
+    output = tmp_path / "output.jsonl"
+    report = tmp_path / "report.json"
+    rows = [
+        {
+            "id": "exercise",
+            "text": "Write a review in German of a concert you attended.",
+            "source_path": "lesson.txt",
+        },
+        {
+            "id": "boilerplate",
+            "text": "Please leave a review of this course before you finish.",
+            "source_path": "lesson.txt",
+        },
+    ]
+    source.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+    subprocess.run(
+        [
+            sys.executable,
+            "scripts/quality_gate.py",
+            "--input", str(source),
+            "--output", str(output),
+            "--report", str(report),
+            "--min-chars", "1",
+        ],
+        check=True,
+    )
+    rows_by_id = {
+        row["id"]: row
+        for row in map(json.loads, output.read_text(encoding="utf-8").splitlines())
+    }
+    assert "review_course_meta" not in rows_by_id["exercise"]["quality_flags"]
+    assert "review_course_meta" in rows_by_id["boilerplate"]["quality_flags"]
+
+
 def test_quality_gate_checks_deterministic_extractive_fidelity(tmp_path):
     source = tmp_path / "input.jsonl"
     output = tmp_path / "output.jsonl"

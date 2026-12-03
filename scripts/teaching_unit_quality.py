@@ -75,7 +75,12 @@ COURSE_META_PATTERNS = (
     ),
     (
         "course_review_request",
-        re.compile(r"\b(?:please )?(?:leave|write) (?:a )?review\b", re.I),
+        re.compile(
+            r"\b(?:please\s+)?leave\s+(?:a\s+)?(?:course\s+)?review\b"
+            r"|\b(?:please\s+)?write\s+(?:a\s+)?review\s+(?:of|for)\s+"
+            r"(?:this|the)\s+(?:course|class|lesson)\b",
+            re.I,
+        ),
     ),
     (
         "course_cross_sell",

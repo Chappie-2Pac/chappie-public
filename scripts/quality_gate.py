@@ -34,6 +34,87 @@ except ImportError:  # package import from the repository root
     )
 
 
+_SOURCE_INTEGRITY_CACHE: dict[str, list[str]] = {}
+_ALLOWED_FORMAT_CONTROLS = frozenset("\n\r\t\f\v")
+
+
+def _looks_like_technical_latin_token(token: str) -> bool:
+    """Recognize common code/product tokens in otherwise non-Latin text."""
+
+    return bool(
+        any(char.isupper() for char in token)
+        or any(char.isdigit() for char in token)
+        or "_" in token
+        or "-" in token
+    )
+
+
+def _mixed_script_is_natural_text(text: str, scripts: Counter[str]) -> bool:
+    """Return whether mixed scripts likely represent prose, not tech terms.
+
+    A few Latin identifiers such as ``PyTorch`` or ``xavier_uniform_`` are
+    expected inside Arabic, Persian, Korean, and similar technical material.
+    Keep the conservative mixed-script flag for ordinary prose (including the
+    existing ``English текст`` control case), while allowing a small minority
+    of visibly technical Latin tokens.
+    """
+
+    latin = scripts.get("latin", 0)
+    non_latin = sum(count for name, count in scripts.items() if name not in {"latin", "other"})
+    if latin <= 0 or non_latin <= 0:
+        return False
+    latin_tokens = re.findall(r"[A-Za-z][A-Za-z0-9_+-]*", text)
+    technical_tokens = [token for token in latin_tokens if _looks_like_technical_latin_token(token)]
+    return bool(
+        latin < non_latin
+        and technical_tokens
+        and len(technical_tokens) >= max(1, len(latin_tokens) // 3)
+    )
+
+
+def _source_integrity_flags(item: dict) -> list[str]:
+    """Detect corruption anywhere in a referenced source file.
+
+    Checking only the current excerpt lets NUL/OCR damage outside the selected
+    window pass unnoticed.  The scan is cached per path because a source can
+    produce many teaching units.  Expected PDF form-feed/page-break characters
+    are not treated as corruption.
+    """
+
+    source = item.get("source_path") or item.get("source_file") or item.get("source")
+    if isinstance(source, dict):
+        source = source.get("path") or source.get("file")
+    if not isinstance(source, str) or not source.strip():
+        return []
+    path = Path(source).expanduser()
+    key = str(path)
+    if key in _SOURCE_INTEGRITY_CACHE:
+        return list(_SOURCE_INTEGRITY_CACHE[key])
+    flags: list[str] = []
+    try:
+        with path.open("rb") as handle:
+            first = handle.read(3)
+            if first == b"\xef\xbb\xbf":
+                flags.append("review_source_encoding")
+            carry = first[3:] if first.startswith(b"\xef\xbb\xbf") else first
+            if b"\x00" in carry or b"\xef\xbf\xbd" in carry:
+                flags.append("review_source_encoding")
+            while True:
+                block = handle.read(1024 * 1024)
+                if not block:
+                    break
+                scan = carry + block
+                if b"\x00" in scan or b"\xef\xbf\xbd" in scan:
+                    flags.append("review_source_encoding")
+                    break
+                carry = scan[-2:]
+    except OSError:
+        flags = []
+    flags = list(dict.fromkeys(flags))
+    _SOURCE_INTEGRITY_CACHE[key] = flags
+    return list(flags)
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Quality gate for JSONL datasets")
     parser.add_argument("--input", default="train_chunks_dedup.jsonl", help="Input JSONL")
@@ -177,12 +258,16 @@ def classify_text(text: str) -> tuple[str, float, list[str]]:
     visible = sum(1 for char in text if not char.isspace())
     density = sum(1 for char in text if char.isalnum()) / visible if visible else 0.0
     flags: list[str] = []
-    controls = [char for char in text if unicodedata.category(char) == "Cc" and char not in "\n\r\t"]
-    if "\ufffd" in text or controls:
+    controls = [
+        char
+        for char in text
+        if unicodedata.category(char) == "Cc" and char not in _ALLOWED_FORMAT_CONTROLS
+    ]
+    if "\ufffd" in text or "\ufeff" in text or controls:
         flags.append("review_encoding")
     if len(text) >= 40 and density < 0.35:
         flags.append("review_source_noise")
-    if language_class == "mixed_scripts":
+    if language_class == "mixed_scripts" and not _mixed_script_is_natural_text(text, scripts):
         flags.append("review_source_noise")
     if re.search(r"(?:\b\w\s){8,}\w", text):
         flags.append("review_source_noise")
@@ -315,7 +400,7 @@ def _review_flags(
     if item.get("output_truncated") is True or boundary_metadata_missing:
         flags.append("review_boundary")
     flags.extend(course_meta_flags(text))
-    if any(marker in text for marker in ("\ufffd", "\x00")):
+    if any(marker in text for marker in ("\ufffd", "\ufeff", "\x00")):
         flags.append("review_encoding")
     if language and args.lang:
         allowed = {value.strip().lower() for value in args.lang.split(",") if value.strip()}
@@ -492,6 +577,7 @@ def main() -> None:
                 flags = list(dict.fromkeys(flags))
             flags.extend(flag for flag in classification_flags if flag not in flags)
             flags.extend(flag for flag in extractive_flags if flag not in flags)
+            flags.extend(flag for flag in _source_integrity_flags(item) if flag not in flags)
             if keyword_metadata_missing and "review_keyword_missing" not in flags:
                 flags.append("review_keyword_missing")
             provenance_flags = _provenance_flags(item)

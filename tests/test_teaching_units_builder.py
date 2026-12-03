@@ -72,6 +72,27 @@ def test_long_input_uses_readable_boundaries_and_preserves_chunk_metadata(tmp_pa
     assert all(not record["input"].endswith(("Sentence", "contains", "useful")) for record in records)
 
 
+def test_builder_marks_hard_cut_before_punctuation_for_review(tmp_path):
+    sample = tmp_path / "hard-cut.txt"
+    sample.write_text("x" * 20 + ". The next sentence contains useful facts.", encoding="utf-8")
+    output = tmp_path / "teaching_units.jsonl"
+    subprocess.run(
+        [
+            sys.executable,
+            str(Path("scripts") / "build_teaching_units.py"),
+            "--source", str(sample),
+            "--output", str(output),
+            "--min-chars", "1",
+            "--max-input-chars", "20",
+            "--overlap-chars", "0",
+        ],
+        check=True,
+    )
+    records = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+    assert records
+    assert records[0]["input_boundary_safe"] is False
+
+
 def test_skipped_short_windows_do_not_create_phantom_chunk_gaps(tmp_path):
     sample = tmp_path / "short-tail.md"
     sentences = [f"Sentence number {index} contains useful source facts." for index in range(12)]
