@@ -13,6 +13,7 @@ from scripts.prepare_public_release import LEGACY_OLLAMA_PATHS
 from scripts.prepare_public_release import _git
 from scripts.prepare_public_release import _require_final_release_gate
 from scripts.prepare_public_release import _is_excluded
+from scripts.prepare_public_release import _review_artifact_path
 from scripts.prepare_public_release import _resolve_commit
 
 
@@ -204,3 +205,12 @@ def test_public_release_resolves_tree_reference_to_commit() -> None:
 def test_generated_manifests_are_not_source_inventory_entries() -> None:
     assert _is_excluded("PUBLIC_RELEASE_MANIFEST.json")
     assert _is_excluded("PUBLIC_RELEASE_MANIFEST.md")
+
+
+def test_optional_missing_adjudication_is_allowed(tmp_path: Path) -> None:
+    assert _review_artifact_path(
+        {"adjudication": {"path": str(tmp_path / "not-created.json")}},
+        "adjudication",
+        base_dir=tmp_path,
+        required=False,
+    ) is None

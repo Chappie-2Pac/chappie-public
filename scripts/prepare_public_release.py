@@ -373,7 +373,15 @@ def _review_artifact_path(
         if required:
             raise ValueError(f"handoff manifest has no {label} review path")
         return None
-    path = _resolve_evidence_path(raw_path, base_dir=base_dir, label=label)
+    raw_value = str(raw_path).strip()
+    path = Path(raw_value).expanduser()
+    if not path.is_absolute():
+        path = base_dir / path
+    path = path.resolve()
+    if not path.is_file():
+        if required:
+            raise ValueError(f"release evidence file is missing for {label}: {path}")
+        return None
     expected_hash = str(descriptor.get("sha256") or "").strip().casefold()
     actual_hash = hashlib.sha256(path.read_bytes()).hexdigest()
     if expected_hash != actual_hash:
