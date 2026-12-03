@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "artifact_type": "broad_gold_220_manifest",
+  "snapshot": "v13",
+  "scope": "repaired local builder snapshot, not a public source corpus",
+  "source_root": "custom-llm-lab/data_curator/extracted_outputs",
+  "source_report": {
+    "schema": "teaching-source-report-v1",
+    "source_count": 99,
+    "quarantined": 3,
+    "skipped_duplicate_sources": 96,
+    "quarantined_sources": [
+      {
+        "name": "Practical Python AI Projects - Mathematical Models of Optimization Problems with Google OR-Tools.txt",
+        "flags": ["source_replacement_char"]
+      },
+      {
+        "name": "Bouchard L. Building LLMs for Production. Enhancing LLM Abilities...2024.txt",
+        "flags": ["source_nul"]
+      },
+      {
+        "name": "393 How to find all the keywords your competitors rank for - SEMRush.txt",
+        "flags": ["leading_bom_removed", "source_nul"]
+      }
+    ],
+    "policy": "Identical source bytes are skipped by default; NUL or replacement-character sources are quarantined before chunking."
+  },
+  "builder": {
+    "command": "python3 scripts/build_teaching_units.py --source custom-llm-lab/data_curator/extracted_outputs --output <teaching_units.jsonl> --min-chars 120 --source-report <source-report.json>",
+    "units": 4826,
+    "input_window_chars": 4000,
+    "output_budget_chars": 6000
+  },
+  "quality_gate": {
+    "command": "python3 scripts/quality_gate.py --input <teaching_units.jsonl> --output <quality_filtered.jsonl> --report <quality_report.json> --min-chars 200 --max-chars 6000",
+    "total": 4826,
+    "kept": 4826,
+    "accepted": 3169,
+    "review": 1657,
+    "rejected": 0,
+    "review_flag_counts": {
+      "review_boundary": 1351,
+      "review_source_noise": 263,
+      "review_near_duplicate": 110,
+      "review_duplicate": 22,
+      "review_course_meta": 19
+    },
+    "near_duplicate_pairs": 182,
+    "integrity_policy": "NUL or replacement-character corruption quarantines the source before chunking; no such bytes remain in the emitted quality records."
+  },
+  "structural_validation": {
+    "records": 4826,
+    "status": "review",
+    "missing_input_boundary_metadata": 39,
+    "duplicate_ids": 0,
+    "incomplete_chunk_groups": 0,
+    "inconsistent_chunk_groups": 0,
+    "interpretation": "The 39 boundary records are expected hard-boundary chunks marked review_boundary and input_boundary_safe=false; they are not silently promoted."
+  },
+  "gold_packet": {
+    "schema": "teaching-unit-review-v1",
+    "items": 220,
+    "real_non_control_units": 200,
+    "controls": 20,
+    "pending": 220,
+    "packet_sha256": "8513b3aa1fdeb0467e0c05e21aea34f83d07f4a8398df67971d7065572e2cecd",
+    "records_sha256": "b38c713c3c4e1bf291a64d1ea7ca50e3ee3734a889d123120de43ee10d19ef64",
+    "preflight_sha256": "8a3305fc1b96ee4cdb1a26f1cbef5c762b63c91e6da2d8f4b5f1c119e87884a4",
+    "validation_sha256": "422d744a147111884cceea27cfbcefa333c4d4b42667ebea3858185fbf7495ba",
+    "preflight_status": "ok",
+    "preflight_risk_items": 158,
+    "preflight_clean_items": 62,
+    "duplicate_output_groups": 9,
+    "promotion": "blocked"
+  },
+  "handoff": {
+    "source_commit": "2cad3ec849ac30ccc648f4d22687a05b85b3e07b",
+    "manifest_sha256": "c43c1cc1b65101052187e5887c8b43f2a64e09052b681b8ef7790d8f9938ce1e",
+    "validation_status": "ok",
+    "human_gate": "blocked",
+    "promotion": "blocked",
+    "required_pending_outputs": [
+      "reviewer_a",
+      "reviewer_b",
+      "control_gold",
+      "agreement",
+      "adjudication_if_disagreement"
+    ]
+  },
+  "interpretation": "This manifest records deterministic evidence only. It does not contain human decisions and must not be used to claim semantic perfection or to promote units."
+}
