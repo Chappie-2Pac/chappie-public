@@ -3,7 +3,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import torch
+import pytest
+
+torch = pytest.importorskip("torch")
 
 
 CURATOR_ROOT = Path(__file__).parents[1] / "custom-llm-lab" / "data_curator"
