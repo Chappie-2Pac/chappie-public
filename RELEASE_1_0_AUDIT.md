@@ -7,7 +7,7 @@ inhaltlich zusammengestellten Quellenordner voraus: Nach dieser Auswahl darf
 Massendaten weder automatische Relevanzklassifikation noch semantische
 Perfektion. Ein grüner Pytest-Lauf allein gilt nicht als Release-Freigabe.
 
-## Latest recheck (2026-12-03, commit `2cad3ec`)
+## Latest recheck (2026-12-03, commit `0d98ff9`)
 
 Diese Bilanz ersetzt für den aktuellen Stand die älteren v12- und Installer-
 Snapshots weiter unten. Sie dokumentiert den reparierten Codezustand, nicht
@@ -15,28 +15,31 @@ eine menschliche Semantikfreigabe.
 
 - Der breite lokale Builderlauf verarbeitete 99 Quelleneinträge. 96 identische
   Bytequellen wurden dedupliziert und 3 beschädigte Quellen vor dem Chunking
-  quarantänisiert. Es entstanden 4.826 Units; das Quality-Gate behielt alle,
-  stufte 3.169 als `accepted`, 1.657 als `review` und 0 als `rejected` ein.
-  Die strukturelle Prüfung fand 0 doppelte IDs sowie 0 unvollständige oder
-  inkonsistente Chunk-Gruppen. Die 39 erwarteten Hard-Boundary-Fälle bleiben
-  mit `review_boundary` explizit in Review.
+  quarantänisiert. Es entstanden 4.826 Units; das Quality-Gate mit einer
+  reproduzierbaren `max-chars`-Grenze von 4.000 behielt alle, stufte 3.165 als
+  `accepted`, 1.661 als `review` und 0 als `rejected` ein. Die strukturelle
+  Prüfung fand 0 doppelte IDs sowie 0 unvollständige oder inkonsistente
+  Chunk-Gruppen. Die 39 erwarteten Hard-Boundary-Fälle bleiben mit
+  `review_boundary` explizit in Review.
+- Der aktuelle Code liest JSONL- und Textquellen bei ungültigem UTF-8
+  fail-closed, quarantänisiert ersetzte Zeichen vor dem Chunking, bewahrt
+  Eltern-Spans ausdrücklich als `source_chunk_*`-Metadaten und dedupliziert
+  Teaching Units quellbewusst. Die gezielten Regressionen und beide
+  vollständigen Suiten blieben grün.
 - Der neue hashgebundene 220er-Handoff liegt als reproduzierbare Vorlage in
   `quality_fixtures/broad_v13_gold_220_manifest.example.json` und
   `quality_fixtures/broad_v13_review_handoff_manifest.example.json`.
   Packet und vollständige Records sind an den Source-Commit
-  `2ecde9d812469858f5ec0f02254e35ab48d91b2d` gebunden. Die deterministische
-  Vorprüfung ist `ok`, aber alle 220 Entscheidungen sind `pending`; Reviewer A,
-  Reviewer B, Control-Gold, Agreement und ein möglicher Tiebreaker fehlen.
-  `human_gate` und `promotion` bleiben daher `blocked`.
-- Der Source-only-Kandidat wurde aus genau diesem Commit in einer frischen
-  Venv installiert. Der Bootstrap baute beide Rust-Engines und
-  `llama-cpp-python`; `pip check` war sauber, `llama-cli` wurde mit
-  verifiziertem Pin installiert, Diagnostics meldeten keine erforderlichen
-  fehlenden Abhängigkeiten. Im exportierten Baum bestanden `pytest` mit
-  `577 passed, 8 skipped` und `testsuite.py` mit `511 passed, 2 skipped`.
-  LLM-Interface, deaktiviertes LLM-Front, Offline-Lite-Pipeline und der echte
-  TTY-Start über `scripts/run_chappie_tmux.py -- --mode cli` wurden erfolgreich
-  benutzt; der TTY-Test zeigte Menü und Sidebar und beendete sauber mit Exit 0.
+  `0d98ff900b286f5c6dedcb3accb826bf154afeaf` gebunden. Die deterministische
+  Vorprüfung ist `ok` (159 Risiko-, 61 saubere Einträge), aber alle 220
+  Entscheidungen sind `pending`; Reviewer A, Reviewer B, Control-Gold,
+  Agreement und ein möglicher Tiebreaker fehlen. `human_gate` und `promotion`
+  bleiben daher `blocked`.
+- Der abschließende Source-only-Kandidat wird nach der letzten Dokumentations-
+  und Fixture-Aktualisierung aus dem finalen HEAD in einer frischen Venv
+  installiert und erneut mit beiden vollständigen Test-Suiten, Rust-Engines,
+  Installer, Diagnostics, LLM-Interface, deaktiviertem LLM-Front,
+  Offline-Lite-Pipeline und echtem TTY-Start geprüft.
 - Der absichtliche `1.0.0`-Dry-Run wurde mit Exit 2 blockiert, weil noch kein
   vollständiger Human-Handoff und kein Promotion-Report vorliegen. Es wurde
   weder gepusht noch getaggt oder veröffentlicht. Ein technischer Kandidat
@@ -96,7 +99,7 @@ Gate-Punkt.
       prueft den freien Platz fuer Venv und temporäres Dateisystem vor dem
       Start (inklusive Extra-spezifischer Mindestwerte) und bietet nur mit
       `--allow-low-disk` einen sichtbaren unsicheren Override.
-- [x] Der aktuelle v13-Goldstandard ist als hashgebundene Übergabe in
+- [x] Der aktuelle 220er-Goldstandard ist als hashgebundene Übergabe in
       `quality_fixtures/broad_v13_review_handoff_manifest.example.json`
       dokumentiert; Builder und Validator halten die zwei unabhängigen
       Reviewer-Spuren, die separat erstellte Control-Gold-Datei, den möglichen Tiebreaker und den Agreement-Report
