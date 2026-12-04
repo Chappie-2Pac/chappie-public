@@ -9,7 +9,7 @@ orjson>=3.11.5
 PyYAML>=6.0.3
 
 # Optional: numerical helpers (leicht, oft vorinstalliert auf Jetson)
-numpy>=1.23
+numpy>=2.2.6
 
 # Optional: transcription + language filter
 langdetect>=1.0.9
