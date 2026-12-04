@@ -1,5 +1,5 @@
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -34,7 +34,7 @@ class LifecycleManager:
     # -------------------------
 
     def on_initialize(self) -> None:
-        self.started_at = datetime.utcnow()
+        self.started_at = datetime.now(timezone.utc).replace(tzinfo=None)
         self._save_state()
 
     def on_shutdown(self) -> None:
@@ -45,7 +45,7 @@ class LifecycleManager:
     # -------------------------
 
     def on_execute_start(self, instruction: str) -> None:
-        self.last_execution_at = datetime.utcnow()
+        self.last_execution_at = datetime.now(timezone.utc).replace(tzinfo=None)
         self.execution_count += 1
         self._save_state()
 

@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 
 
@@ -18,7 +18,7 @@ class Artifact:
         self.id: str = str(uuid.uuid4())
         self.type: str = artifact_type
         self.source: str = source
-        self.created_at: str = datetime.utcnow().isoformat()
+        self.created_at: str = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
         self.content: Dict[str, Any] = content
         self.metadata: Dict[str, Any] = metadata or {}
 

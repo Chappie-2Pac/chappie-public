@@ -170,10 +170,7 @@ fn preserve_parent_span(map: &mut Map<String, Value>) {
             }
         }
     }
-    map.insert(
-        "chunk_span_scope".to_string(),
-        json!("input_record_text"),
-    );
+    map.insert("chunk_span_scope".to_string(), json!("input_record_text"));
 }
 
 fn iter_inputs(input_path: &Path) -> Vec<PathBuf> {
@@ -472,10 +469,7 @@ mod tests {
         map.insert("char_start".to_string(), json!(40));
         map.insert("char_end".to_string(), json!(80));
         map.insert("citation".to_string(), json!("parent chars=40-80"));
-        map.insert(
-            "source_excerpt_sha256".to_string(),
-            json!("b".repeat(64)),
-        );
+        map.insert("source_excerpt_sha256".to_string(), json!("b".repeat(64)));
         map.insert(
             "source_locator".to_string(),
             json!({"char_start": 40, "char_end": 80}),
@@ -496,6 +490,9 @@ mod tests {
             Some(&json!("b".repeat(64)))
         );
         assert!(map.contains_key("source_chunk_locator"));
-        assert_eq!(map.get("chunk_span_scope"), Some(&json!("input_record_text")));
+        assert_eq!(
+            map.get("chunk_span_scope"),
+            Some(&json!("input_record_text"))
+        );
     }
 }

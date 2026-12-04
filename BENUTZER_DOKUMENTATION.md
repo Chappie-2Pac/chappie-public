@@ -454,19 +454,11 @@ Training-Argumente gibst du mit `--pipeline-train-arg` ein (wiederholbar). Chapp
 
 Semantische Gold-Reviews werden getrennt und fail-closed promotet:
 `python scripts/promote_reviewed_units.py --records <quality_filtered.jsonl> --packet <gold_packet.json> --review-a <review_a.json> --review-b <review_b.json> --control-gold <control_gold.json> --output <training_reviewed.jsonl> --report <promotion.json> [--adjudication <adjudication.json>]`.
-`control_gold.json` enthält unabhängig festgelegte Solllabels für jede Packet-
-Kontrolle und ist an Packet und JSONL gebunden. Die Release-Untergrenze von 220
-Packet-Items (200 geprüfte und akzeptierte reale Nicht-Control-Units plus 20
-Controls) und Kappa 0,80 kann nicht abgesenkt werden. Einen passenden Pending-
-Gold-Packet-Entwurf erzeugt `python scripts/build_teaching_review_packet.py
---input <quality_filtered.jsonl> --output <gold_packet.json> --limit 220
---accepted-only --stratified --control-count 10 --negative-control-count 10`:
-200 reale akzeptierte Units, 10 positive akzeptierte Controls und 10 negative
-Review-Controls. Die Control-Solllabels werden separat erstellt und nicht vom
-Builder übernommen.
-Die interaktiven Reviewer verwenden zusätzlich
-`--attestation "$CHAPPIE_REVIEW_ATTESTATION_A"` bzw. `..._B`; die Phrase wird
-nicht gespeichert und erzeugt eine getrennte Session-Spur.
+Die Kontrolllabels werden unabhängig erstellt und an Packet und JSONL gebunden.
+Der Export bleibt gesperrt, bis die geforderten Kontrollen, Evidenzbindungen und
+Review-Entscheidungen vollständig vorliegen. Einen Pending-Gold-Packet-Entwurf
+erzeugt `python scripts/build_teaching_review_packet.py`; die interaktiven
+Reviewer arbeiten unterbrechungssicher und speichern keine Sitzungsgeheimnisse.
 Der Befehl akzeptiert nur explizit `quality_status=accepted` mit vollständiger
 Provenienz und hashgebundener Volltext-Evidenz. Bei jedem Fehler bleibt die
 Promotion gesperrt; eine vorhandene Ausgabedatei wird nicht überschrieben.
@@ -810,10 +802,8 @@ Auto-Load von persistiertem Memory (optional):
 - YAML-Config optional (benoetigt PyYAML).
 
 Ollama ist fuer Chappie 1.0 keine Voraussetzung und wird im Standardpfad
-nicht aufgerufen. Die historischen Ollama-Dateien bleiben im privaten
-Checkout nur als Archivspur und werden aus dem Public-Release ausgeschlossen.
-Sie sind kein unterstuetzter Provider und keine reproduzierbare Release-
-Voraussetzung; der Standardpfad verwendet den deterministischen Builder.
+nicht aufgerufen. Der unterstuetzte Standardpfad verwendet den deterministischen
+Builder; optionale Provider bleiben klar vom reproduzierbaren Kern getrennt.
 
 ## Fehlerbehebung
 Diagnose:

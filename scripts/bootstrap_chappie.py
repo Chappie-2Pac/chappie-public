@@ -25,6 +25,7 @@ MIN_RUST_VERSION = (1, 75, 0)
 GIB = 1024 ** 3
 MIN_FREE_SPACE_BYTES = 3 * GIB
 EXTRA_MIN_FREE_SPACE_BYTES = {
+    "runtime": 3 * GIB,
     "llm": 10 * GIB,
     "training": 12 * GIB,
     "llama": 2 * GIB,
@@ -96,7 +97,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--pip-extra",
         action="append",
-        choices=["llm", "llama", "speech", "training", "dev"],
+        choices=["runtime", "llm", "llama", "speech", "training", "dev"],
         help="Install an additional project extra after requirements (repeatable)",
     )
     parser.add_argument(

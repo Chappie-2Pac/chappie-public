@@ -21,16 +21,27 @@ jobs:
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Check Rust formatting
+        run: |
+          cargo fmt --manifest-path rust_tools/chappie_chunk_engine/Cargo.toml -- --check
+          cargo fmt --manifest-path rust_tools/chappie_dedup_engine/Cargo.toml -- --check
+
       - name: Build chunk engine
         run: cargo build --release --locked --manifest-path rust_tools/chappie_chunk_engine/Cargo.toml
 
+      - name: Test chunk engine
+        run: cargo test --locked --manifest-path rust_tools/chappie_chunk_engine/Cargo.toml
+
       - name: Build dedup engine
         run: cargo build --release --locked --manifest-path rust_tools/chappie_dedup_engine/Cargo.toml
+
+      - name: Test dedup engine
+        run: cargo test --locked --manifest-path rust_tools/chappie_dedup_engine/Cargo.toml
 
       - name: Smoke-test Rust pipeline tools
         shell: bash
@@ -70,10 +81,10 @@ jobs:
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
@@ -88,5 +99,31 @@ jobs:
       - name: Check installed dependencies
         run: python -m pip check
 
+      - name: Build and inspect wheel
+        if: matrix.python-version == '3.10'
+        shell: bash
+        run: |
+          set -euo pipefail
+          wheel_dir="$RUNNER_TEMP/chappie-wheel"
+          python -m pip wheel . --no-deps --wheel-dir "$wheel_dir"
+          python - "$wheel_dir" <<'PY'
+          import json
+          import sys
+          import zipfile
+          from pathlib import Path
+
+          wheels = sorted(Path(sys.argv[1]).glob("*.whl"))
+          assert len(wheels) == 1, wheels
+          with zipfile.ZipFile(wheels[0]) as archive:
+              names = set(archive.namelist())
+              assert "interfaces/short_command_schema.json" in names
+              assert "workflows/examples/01_self_inspection.yaml" in names
+              json.loads(archive.read("interfaces/short_command_schema.json"))
+          print(f"Verified packaged runtime data in {wheels[0].name}")
+
+      - name: Smoke-test bootstrap
+        if: matrix.python-version == '3.10'
+        run: python scripts/bootstrap_chappie.py --skip-system --skip-pip --skip-rust --venv "$RUNNER_TEMP/chappie-bootstrap-venv"
+
       - name: Run offline suite
-        run: python -m pytest -q -p no:cacheprovider
+        run: python -m pytest -q -p no:cacheprovider -W error::DeprecationWarning

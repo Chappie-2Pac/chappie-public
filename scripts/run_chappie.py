@@ -3621,7 +3621,7 @@ def _compute_auto_batch_plan(
 def _auto_batch_run_id_prefix(args: argparse.Namespace) -> str:
     if args.pipeline_run_id:
         return str(args.pipeline_run_id)
-    return datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    return datetime.now(timezone.utc).replace(tzinfo=None).strftime("%Y%m%d_%H%M%S")
 
 
 def _write_auto_batch_plan(
@@ -7378,7 +7378,7 @@ def _run_project_overview(
         from artifacts.artifact import Artifact
         from artifacts.persistence import save_artifact
 
-        timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+        timestamp = datetime.now(timezone.utc).replace(tzinfo=None).strftime("%Y%m%d_%H%M%S")
         artifact = Artifact(
             artifact_type="project_overview",
             artifact_id=f"{timestamp}_{uuid.uuid4().hex[:8]}",

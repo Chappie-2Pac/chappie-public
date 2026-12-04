@@ -9,7 +9,7 @@ import shlex
 import subprocess
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -172,7 +172,7 @@ def write_benchmark_record(
 ) -> None:
     bench_file.parent.mkdir(parents=True, exist_ok=True)
     record = {
-        "timestamp": datetime.utcnow().isoformat() + "Z",
+        "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z",
         "run_id": run_id,
         "duration_seconds": round(duration_seconds, 3),
         "throughput_mib_per_s": throughput_mib,
@@ -304,7 +304,7 @@ def main() -> None:
     if not source.exists():
         raise FileNotFoundError(f"Benchmark source path missing: {source}")
 
-    run_id = args.run_id or datetime.utcnow().strftime("bench_%Y%m%d_%H%M%S")
+    run_id = args.run_id or datetime.now(timezone.utc).replace(tzinfo=None).strftime("bench_%Y%m%d_%H%M%S")
     allowlist_info = (None, None, None)
     if args.allowlist_file:
         allowlist_path = args.allowlist_file.expanduser().resolve()

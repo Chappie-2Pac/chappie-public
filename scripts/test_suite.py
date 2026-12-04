@@ -11,7 +11,7 @@ import os
 import site
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import List
 
@@ -170,7 +170,7 @@ def _gpu_pipeline_smoke_command(python: str, media_path: str, engine: str) -> Li
             "GPU smoke requires an audio/video file; "
             f"{target.name!r} is not a supported media extension"
         )
-    run_id = f"gpu_pipeline_smoke_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}"
+    run_id = f"gpu_pipeline_smoke_{datetime.now(timezone.utc).replace(tzinfo=None).strftime('%Y%m%d_%H%M%S')}"
     return [
         [
             python,

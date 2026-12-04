@@ -9,7 +9,7 @@ import argparse
 import json
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -75,7 +75,7 @@ def _parse_sources(values: List[str]) -> List[str]:
 
 
 def _default_output_path() -> Path:
-    stamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    stamp = datetime.now(timezone.utc).replace(tzinfo=None).strftime("%Y%m%d_%H%M%S")
     target_dir = ROOT / "assistants" / "assistant_builder" / "generated"
     return target_dir / f"assistant_spec_{stamp}.json"
 

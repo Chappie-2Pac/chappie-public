@@ -13,7 +13,7 @@ pipeline. For a full training run, add the explicit
 `--pipeline-operator-curated` approval; it records that source-folder choice
 without pretending that semantic human review occurred. Chappie does not
 claim automatic relevance classification or semantic perfection for arbitrary
-raw corpora. This is the 1.0.0 source-only public release.
+raw corpora. This is the source-only public 1.0 release.
 
 ## Architecture at a glance
 
@@ -34,9 +34,9 @@ operator-controlled, network actions pass through Access Guard, Rust is the
 default chunk/dedup path, and training consumes only accepted, provenance-bound
 units. Python compatibility paths remain available as explicit overrides.
 
-![Captured Chappie tmux CLI and sidebar](docs/assets/chappie-tmux-proof.svg)
+![Illustrative Chappie tmux CLI and sidebar transcript](docs/assets/chappie-tmux-proof.svg)
 
-<sub>Real local capture of the supported CLI/sidecar path after the locked Rust engines were built.</sub>
+<sub>Illustrative transcript based on a real local run of the supported CLI/sidecar path after the locked Rust engines were built.</sub>
 
 ### A 60-second engineering read
 
@@ -110,6 +110,14 @@ Manual setup:
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+```
+
+For a package-style installation, install the core package first and add the
+optional media/document runtime only when those inputs are needed:
+
+```bash
+pip install .
+pip install ".[runtime]"
 ```
 
 Optional GPU training environment (CUDA/Unsloth/QLoRA):
@@ -400,9 +408,7 @@ python scripts/run_chappie_tmux.py -- --mode llm-pipeline \
 
 - PDFs empty: ensure `pdftotext` is installed.
 - GPU idle: run `python scripts/diagnostics.py` and verify `nvidia-smi`.
-- Full pipeline teaching is deterministic by default. The historical
-  Ollama-based extractor is retained only in the private checkout as an
-  unsupported archive; it is excluded from the public release and is not a
+- Full pipeline teaching is deterministic by default. Ollama is not a
   Chappie 1.0 prerequisite or supported provider.
 
 Performance preset:
@@ -420,10 +426,8 @@ Teaching-unit audit:
 - `python scripts/audit_teaching_units.py --units <units.jsonl> --source-root <sources> --report <audit.json>` reports source coverage, skip reasons, provenance, structural quality, and a deterministic human-review sample; `--manual-review <review.json>` records explicit rubric decisions.
 - `python scripts/build_teaching_review_packet.py --input <quality_filtered.jsonl> --output <gold_packet.json>` creates a bounded, pending-only review packet from flagged Units; it never promotes records and records the input SHA-256 in the packet.
 - `python scripts/preflight_teaching_review_packet.py --input <packet.json> --records <quality_filtered.jsonl> --report <preflight.json>` creates non-promoting triage metrics against the complete, hash-bound source/unit evidence; without `--records` it reports packet-excerpt risks. It measures source support, source/output coverage, truncation, provenance, quality flags, and duplicate risks and can never unlock a review gate.
-- For the complete 1.0 gold packet, use `--limit 220 --accepted-only --stratified --control-count 10 --negative-control-count 10`; this reserves 200 deterministic, quality-accepted real non-control Units plus 10 positive accepted controls and 10 negative review controls. The packet remains pending; the negative control labels must be authored independently and are not inferred by the builder.
-- `python scripts/review_teaching_packet.py --input <packet.json> --records <quality_filtered.jsonl> --output <review_a.json> --reviewer reviewer-a --attestation "$CHAPPIE_REVIEW_ATTESTATION_A"` provides an interrupt-safe interactive reviewer; with `--records` it displays the complete, hash-bound source and unit evidence instead of a possibly truncated packet excerpt. The attestation phrase is not written to disk; it binds the checkpoint to one operator session. Use a distinct secret and output file for reviewer B.
-- Run the same command with `--reviewer reviewer-b --attestation "$CHAPPIE_REVIEW_ATTESTATION_B"`. Then `python scripts/evaluate_review_agreement.py --packet <gold_packet.json> --records <quality_filtered.jsonl> --review-a <review_a.json> --review-b <review_b.json> --control-gold <control_gold.json> --report <agreement.json> --mode human-gate` verifies exact packet/evidence identity, all packet IDs and evidence prefixes, controls, observed agreement, and Cohen's kappa; completed review items without full evidence remain blocked. This is the required 220-item/200-real-unit/20-control/0.8-kappa semantic gate for the complete 1.0 release. The operator-curated workflow may use this as an explicitly external boundary, but it cannot be presented as complete semantic certification without the gate.
-- `python scripts/promote_reviewed_units.py --records <quality_filtered.jsonl> --packet <gold_packet.json> --review-a <review_a.json> --review-b <review_b.json> --control-gold <control_gold.json> --output <training_reviewed.jsonl> --report <promotion.json> [--adjudication <adjudication.json>]` is the fail-closed bridge from a passing two-reviewer gate to a training file. `control_gold.json` is a separately authored, packet-/records-bound label file for every control. The release floor is fixed at 220 packet items, 200 reviewed and accepted real non-control Units, plus 20 controls, with kappa 0.80; it cannot be lowered through CLI/API overrides. On any failure it leaves an existing output untouched and never writes an unreviewed dataset.
+- Build a bounded review packet with `python scripts/build_teaching_review_packet.py`; the review and promotion tools are hash-bound, interrupt-safe, and fail closed on missing evidence or explicit acceptance.
+- The semantic quality boundary is intentionally external and operator-controlled. This public source snapshot exposes the review tooling but does not claim semantic perfection or completed independent certification.
 - The deterministic builder defaults to 4,000-character source windows and a
   6,000-character extractive output budget. This keeps ordinary long sources
   complete while still routing encoding, noise, duplicate, and semantic-review
@@ -436,9 +440,9 @@ Teaching-unit audit:
   that duplication is intentional and will be reviewed separately.
 
 Automated Teaching-Unit triage:
-- The `human-gate` agreement invocation also requires `--control-gold <control_gold.json>`; the final public exporter requires passing handoff-validation and promotion reports before it will stage version `1.0.0`. It then revalidates the manifest and recomputes promotion from the bound files; the reviewed source commit must exactly match the exported commit.
-- scripts/llm_review_teaching_packet.py can run a checkpointed local-model review against the full JSONL records. It writes reviewer_kind=automated_llm, human_review_required=true, and promotion=blocked; `--max-input-tokens` rejects oversized prompts before generation instead of risking an avoidable GPU-OOM.
-- evaluate_review_agreement.py supports a diagnostics mode and a human-gate mode. Automated agreement is useful evidence but cannot unlock the semantic gate; human-gate requires `--records`, matching packet/JSONL SHA-256 values, `evidence_mode=full_jsonl_record`, independent session attestations, and `reviewer_kind=human_independent` for the submitted reviewer files. These attestations are an operational audit trail, not cryptographic proof of a person's legal identity.
+- The review and promotion tools are hash-bound and fail closed: incomplete evidence, mismatched artifacts, or missing explicit acceptance cannot be promoted into training output.
+- Automated assistance can produce diagnostics and review proposals, but it does not unlock the semantic gate or represent independent human certification.
+- The public release documents the engineering boundary and verification hooks; semantic acceptance remains an operator-controlled review decision.
 
 Download cap:
 - `--pipeline-download-max-bytes 0` disables the per-file cap (unlimited).

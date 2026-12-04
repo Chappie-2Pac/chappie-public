@@ -22,7 +22,7 @@ import os
 import shutil
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, List, Optional, Sequence, Tuple
 
@@ -1130,7 +1130,7 @@ def main() -> None:
 
     run_id = (args.run_id_prefix or "").strip()
     if not run_id:
-        run_id = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+        run_id = datetime.now(timezone.utc).replace(tzinfo=None).strftime("%Y%m%d_%H%M%S")
     batch_index = 1
     max_batches = args.max_batches if args.max_batches and args.max_batches > 0 else None
     total_files = 0

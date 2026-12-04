@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=61.0", "wheel>=0.41"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "chappie-core"
-version = "1.0.0"
+version = "1.0.1"
 description = "Non-autonomous reflexive core system for structured reasoning, comparison, and system design"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -31,9 +31,23 @@ dependencies = [
     "pydantic>=2.12.5",
     "orjson>=3.11.5",
     "PyYAML>=6.0.3",
+    "duckdb>=1.4.0",
+    "requests>=2.31.0",
 ]
 
 [project.optional-dependencies]
+runtime = [
+    "numpy>=1.23",
+    "langdetect>=1.0.9",
+    "vosk>=0.3.45",
+    "faster-whisper>=1.0.0",
+    "ffmpeg-python>=0.2.0",
+    "beautifulsoup4>=4.12.0",
+    "python-docx>=1.1.0",
+    "python-pptx>=0.6.23",
+    "pdfminer.six>=20221105",
+]
+
 llm = [
     "transformers>=4.38",
     # faster-whisper/CTranslate2 currently ships against the CUDA 12 ABI
@@ -54,7 +68,7 @@ llama = [
 
 speech = [
     "vosk",
-    "whisper"
+    "openai-whisper",
 ]
 
 training = [
@@ -86,6 +100,10 @@ ignore = ["E501"]
 
 [tool.setuptools]
 include-package-data = false
+
+[tool.setuptools.package-data]
+interfaces = ["short_command_schema.json"]
+workflows = ["examples/*.yaml"]
 
 [tool.setuptools.packages.find]
 where = ["."]

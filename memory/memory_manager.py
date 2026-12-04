@@ -1,5 +1,5 @@
 from typing import Any, Dict, Optional
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 
@@ -40,7 +40,7 @@ class MemoryManager:
         self.persist = persist
         self._persistence = memory_persistence if persist else None
 
-        self.created_at = datetime.utcnow()
+        self.created_at = datetime.now(timezone.utc).replace(tzinfo=None)
         if self.persist and load_persisted:
             self._load_persisted_records()
 
@@ -243,7 +243,7 @@ class MemoryManager:
         """
         stats = self.stats()
         snapshot = {
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
             "persist_enabled": bool(self.persist),
             "stats": stats,
         }

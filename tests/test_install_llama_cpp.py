@@ -29,6 +29,17 @@ def test_pinned_llama_asset_is_verified():
     assert len(digest) == 64
 
 
+def test_default_output_dir_follows_selected_virtualenv(tmp_path, monkeypatch):
+    venv = tmp_path / "custom-venv"
+    python = venv / "bin" / "python"
+    assert install_llama_cpp._default_output_dir(str(python)) == venv / "bin"
+
+    monkeypatch.setenv("VIRTUAL_ENV", str(tmp_path / "active-venv"))
+    assert install_llama_cpp._default_output_dir("/usr/bin/python3") == (
+        tmp_path / "active-venv" / "bin"
+    )
+
+
 def test_custom_llama_asset_requires_hash():
     args = install_llama_cpp.parse_args(["--asset-url", "file:///tmp/llama.tar.gz"])
     try:

@@ -55,14 +55,29 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--sha256", help="Expected SHA256 for --asset-url")
     parser.add_argument(
         "--output-dir",
-        default=str(ROOT / ".venv" / "bin"),
-        help="Directory receiving the versioned llama-cpp bundle and launcher links",
+        help=(
+            "Directory receiving the versioned llama-cpp bundle and launcher links "
+            "(defaults to the selected/active virtual environment)"
+        ),
     )
     parser.add_argument("--force", action="store_true", help="Replace an existing versioned bundle")
     parser.add_argument("--python-binding", action="store_true", help="Install the llama-cpp-python extra")
     parser.add_argument("--python", dest="python_executable", default=sys.executable)
     parser.add_argument("--dry-run", action="store_true")
     return parser.parse_args(argv)
+
+
+def _default_output_dir(python_executable: str) -> Path:
+    """Choose the bin directory belonging to the selected Python environment."""
+
+    active_venv = os.environ.get("VIRTUAL_ENV", "").strip()
+    if active_venv:
+        return Path(active_venv).expanduser() / ("Scripts" if os.name == "nt" else "bin")
+
+    executable = Path(str(python_executable or "")).expanduser()
+    if executable.parent.name.lower() in {"bin", "scripts"}:
+        return executable.parent
+    return ROOT / ".venv" / ("Scripts" if os.name == "nt" else "bin")
 
 
 def _asset(args: argparse.Namespace) -> tuple[str, str]:
@@ -167,7 +182,13 @@ def _safe_extract(archive: Path, destination: Path) -> None:
                 link_path = (destination / resolved_link).resolve()
                 if link_path != root and root not in link_path.parents:
                     raise RuntimeError(f"Unsafe archive hardlink: {member.name}")
-        handle.extractall(destination, members=members)
+        # Python 3.12+ exposes the safe data filter. Keep the explicit
+        # member validation above for older supported Python versions, where
+        # the keyword is not available yet.
+        if sys.version_info >= (3, 12):
+            handle.extractall(destination, members=members, filter="data")
+        else:
+            handle.extractall(destination, members=members)
 
 
 def _path_present(path: Path) -> bool:
@@ -267,7 +288,8 @@ def main(argv: list[str] | None = None) -> int:
         if not args.asset_url:
             raise SystemExit("The pinned default is Linux x86_64; provide a platform-specific --asset-url.")
     url, expected_sha256 = _asset(args)
-    output_dir = Path(args.output_dir).expanduser().resolve()
+    output_dir = Path(args.output_dir or _default_output_dir(args.python_executable))
+    output_dir = output_dir.expanduser().resolve()
     plan = {
         "release": args.release,
         "variant": args.variant,

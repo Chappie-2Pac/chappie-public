@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
-from datetime import datetime
+from datetime import datetime, timezone
 
 
 ALLOWED_DECISIONS = {"include", "exclude", "review"}
@@ -108,7 +108,7 @@ class ReflexiveKnowledgeCurriculum:
                 quality=None,
                 engineering_value=None,
                 curriculum_level=None,
-                timestamp=datetime.utcnow().isoformat(),
+                timestamp=datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
                 rkc_version=self.version,
                 notes="RKC disabled",
                 signals={"requires_review": self.require_human_review},
@@ -128,7 +128,7 @@ class ReflexiveKnowledgeCurriculum:
                 quality=0.0,
                 engineering_value=0.0,
                 curriculum_level=None,
-                timestamp=datetime.utcnow().isoformat(),
+                timestamp=datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
                 rkc_version=self.version,
                 notes="Empty content",
             )
@@ -155,7 +155,7 @@ class ReflexiveKnowledgeCurriculum:
             quality=quality,
             engineering_value=engineering_value,
             curriculum_level=curriculum_level,
-            timestamp=datetime.utcnow().isoformat(),
+            timestamp=datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
             rkc_version=self.version,
             signals=signals,
         )

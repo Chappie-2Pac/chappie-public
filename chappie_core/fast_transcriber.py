@@ -24,8 +24,14 @@ from chappie_core.transcribe_utils import (
 
 try:
     from faster_whisper import WhisperModel
-except Exception as exc:  # pragma: no cover
-    raise RuntimeError("faster-whisper is required for fast transcription. Install with `pip install faster-whisper`.") from exc
+except Exception as exc:  # pragma: no cover - exercised on lightweight installs
+    # Importing the pipeline should remain possible when a user only needs
+    # text curation or the CLI. The dependency is required at the point where
+    # media transcription is actually requested, not for module discovery.
+    WhisperModel = None  # type: ignore[assignment,misc]
+    _FASTER_WHISPER_IMPORT_ERROR: Optional[BaseException] = exc
+else:
+    _FASTER_WHISPER_IMPORT_ERROR = None
 
 
 @dataclass
@@ -47,6 +53,12 @@ HIGH_NO_SPEECH_PROBABILITY = 0.8
 
 class FastTranscriber:
     def __init__(self, config: FastTranscriberConfig) -> None:
+        if WhisperModel is None:
+            raise RuntimeError(
+                "faster-whisper is required for fast transcription. "
+                "Install the optional runtime dependencies with "
+                "`pip install .[runtime]` or `pip install faster-whisper`."
+            ) from _FASTER_WHISPER_IMPORT_ERROR
         if (config.device or "").lower() in {"cuda", "auto"}:
             _preload_cuda_libs()
         self._config = config

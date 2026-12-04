@@ -3,7 +3,7 @@
 import json
 import duckdb
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 
 DB_PATH = "data_curator.db"
 JSONL_PATH = "extracted_text.jsonl"
@@ -72,7 +72,7 @@ def ingest():
                     len(extracted_text),
                     extractor,
                     "ok",
-                    datetime.utcnow(),
+                    datetime.now(timezone.utc).replace(tzinfo=None),
                 )
             )
 

@@ -1,6 +1,6 @@
 from typing import Any, Dict, List, Optional, Literal
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 import uuid
 
 
@@ -23,7 +23,9 @@ class MemoryRecord:
     metadata: Dict[str, Any] = field(default_factory=dict)
 
     level: MemoryLevel = "stm"
-    created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
+    created_at: str = field(
+        default_factory=lambda: datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+    )
     updated_at: Optional[str] = None
     source: str = "unknown"
     tags: List[str] = field(default_factory=list)
@@ -36,7 +38,7 @@ class MemoryRecord:
     # -----------------------------------------------------------------
 
     def touch(self) -> None:
-        self.updated_at = datetime.utcnow().isoformat()
+        self.updated_at = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
 
     def promote(self, new_level: MemoryLevel) -> None:
         self.level = new_level
@@ -74,7 +76,10 @@ class MemoryRecord:
             importance=float(data.get("importance", 0.5)),
             metadata=data.get("metadata", data.get("meta", {})),
             level=data.get("level", "stm"),
-            created_at=data.get("created_at", datetime.utcnow().isoformat()),
+            created_at=data.get(
+                "created_at",
+                datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
+            ),
             updated_at=data.get("updated_at"),
             source=data.get("source", "unknown"),
             tags=data.get("tags", []),

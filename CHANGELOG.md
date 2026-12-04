@@ -1,5 +1,18 @@
 # Chappie changelog
 
+## 1.0.1 — reproducible public release maintenance
+
+- Added CI coverage for Rust formatting/unit tests, bootstrap smoke tests, and
+  wheel data inspection across the supported Python matrix.
+- Packaged the CLI command schema and workflow examples in built wheels.
+- Deferred the optional `faster-whisper` import until media transcription is
+  requested, so lightweight CLI and text-only modes work in a core install.
+- Made the Llama installer follow the selected or active virtual environment.
+- Replaced deprecated UTC timestamp calls while preserving the existing
+  serialized UTC format.
+- Regenerated public release provenance without exposing private working-state
+  inventories.
+
 ## 1.0.0 — complete source baseline
 
 This entry describes the complete source baseline for the public release.
