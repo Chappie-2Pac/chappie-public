@@ -10,9 +10,9 @@ Perfektion. Ein grüner Pytest-Lauf allein gilt nicht als Release-Freigabe.
 ## Latest recheck (2026-12-04; technische Fixbasis `6db3a3e`)
 
 Diese aktuelle Bilanz dokumentiert den technischen Kandidaten, nicht eine
-menschliche Semantikfreigabe. Die source-gebundene Handoff-Kette wird nach
-diesem Dokumentations-Commit noch einmal an den vollständigen Endstand
-gebunden:
+menschliche Semantikfreigabe. Der source-gebundene Handoff ist immer nach dem
+letzten Quellcommit zu erzeugen; bei jeder späteren Quelländerung wird er
+erneut an den vollständigen Endstand gebunden.
 
 - Der breite lokale Builderlauf v43 erzeugte 4.826 Units aus dem
   operator-kuratierten Quellenbestand. Das Builder- und Source-Span-Validation
@@ -77,12 +77,12 @@ gebunden:
   Systemtools verwendet. Ein kleiner realer Full-Pipeline-Lauf lief zuvor bis
   `pipeline_complete`, ohne Extract-Fehler oder Engine-Fallback; dieser Lauf
   ist ein CUDA-/Pipeline-Nachweis, aber kein semantischer Qualitätsnachweis.
-- Der nächste source-gebundene Handoff muss nach diesem Commit neu erzeugt und
-  validiert werden. Erwartet werden `status=ok` für die technische Validierung,
-  aber weiterhin `human_gate=blocked` und `promotion=blocked`, solange
-  Reviewer A/B, separat verfasstes Control-Gold, Agreement und gegebenenfalls
-  der Tiebreaker fehlen. Der absichtliche `1.0.0`-Dry-Run muss deshalb
-  fail-closed mit Exit 2 enden.
+- Der source-gebundene Handoff ist nach dem letzten Quellcommit neu zu erzeugen
+  und zu validieren. Erwartet werden `status=ok` für die technische
+  Validierung, aber weiterhin `human_gate=blocked` und `promotion=blocked`,
+  solange Reviewer A/B, separat verfasstes Control-Gold, Agreement und
+  gegebenenfalls der Tiebreaker fehlen. Der absichtliche `1.0.0`-Dry-Run muss
+  deshalb fail-closed mit Exit 2 enden.
 - Es wurde weder gepusht noch getaggt oder veröffentlicht. Die technische
   Basis ist belastbar; die vollständige 1.0-Abnahme und jede Behauptung
   semantischer Perfektion sind weiterhin nicht erreicht.
