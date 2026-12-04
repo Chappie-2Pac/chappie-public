@@ -11,6 +11,9 @@ serde_json = "1.0"
 sha1 = "0.10"
 # Keep the tokenizer engine compatible with the Rust toolchains shipped by
 # supported LTS distributions (Ubuntu 22.04 currently provides Rust 1.75).
-tokenizers = "0.20.3"
+# Avoid tokenizers' default native oniguruma backend. Current Ubuntu runners
+# ship a newer C compiler that rejects onig_sys' legacy callback declarations;
+# the pure-Rust regex backend keeps tokenizer JSON loading portable.
+tokenizers = { version = "0.20.3", default-features = false, features = ["unstable_wasm"] }
 anyhow = "1.0"
 hex = "0.4"

@@ -296,8 +296,8 @@ def _extract_venv_roots(content: bytes) -> set[str]:
     """Find absolute virtualenv roots embedded in generated scripts."""
 
     patterns = (
-        rb'(?m)^VIRTUAL_ENV="([^"\r\n]+)"',
-        rb'(?m)^VIRTUAL_ENV=([^ \t\r\n]+)',
+        rb'(?m)^\s*(?:export\s+)?VIRTUAL_ENV="([^"\r\n]+)"',
+        rb'(?m)^\s*(?:export\s+)?VIRTUAL_ENV=([^ \t\r\n;]+)',
         rb'(?m)^@?set\s+"VIRTUAL_ENV=([^"\r\n]+)"',
         rb'(?m)^setenv VIRTUAL_ENV "([^"\r\n]+)"',
         rb'(?m)^set -gx VIRTUAL_ENV "([^"\r\n]+)"',

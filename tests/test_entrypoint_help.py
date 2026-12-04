@@ -241,6 +241,14 @@ def test_teaching_gold_is_a_pipeline_evaluation_request() -> None:
     assert args.pipeline_teaching_gold.endswith("teaching_gold.example.json")
 
 
+def test_venv_root_extraction_accepts_exported_posix_assignment() -> None:
+    roots = bootstrap_chappie._extract_venv_roots(
+        b"export VIRTUAL_ENV=/old/project/.venv\n"
+    )
+
+    assert "/old/project/.venv" in roots
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX launcher repair is tested on Linux")
 def test_bootstrap_repairs_relocated_virtualenv(tmp_path: Path) -> None:
     venv_path = tmp_path / "venv"
