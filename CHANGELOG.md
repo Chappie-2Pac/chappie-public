@@ -1,5 +1,12 @@
 # Chappie changelog
 
+## 1.0.2 — recruiter-friendly offline proof
+
+- Added a model-free `scripts/demo.py` workflow-validation receipt for fresh
+  checkouts.
+- Added a regression check that keeps package and runtime identity versions in
+  sync.
+
 ## 1.0.1 — reproducible public release maintenance
 
 - Added CI coverage for Rust formatting/unit tests, bootstrap smoke tests, and

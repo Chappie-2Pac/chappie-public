@@ -157,6 +157,19 @@ python scripts/run_chappie_tmux.py -- --mode cli
 
 In CLI, type `start` for the Windows-style start menu.
 
+### Offline demo
+
+To verify a complete supported path without a model, GPU, network access, or
+training data, run:
+
+```bash
+python3 scripts/demo.py
+```
+
+It validates every bundled workflow and prints one JSON receipt. This is the
+fastest way to confirm that a fresh checkout can discover and validate the
+public workflow surface before installing optional LLM or training extras.
+
 The dispatcher also exposes these non-interactive modes through the same
 launcher: `workflow`, `llm-pipeline`, `rkc`, `rkc-artifacts`, `artifacts`,
 `memory-stats`, `memory-query`, `dataset-explorer`, `training-eval`,
