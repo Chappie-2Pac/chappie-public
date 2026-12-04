@@ -7,111 +7,83 @@ inhaltlich zusammengestellten Quellenordner voraus: Nach dieser Auswahl darf
 Massendaten weder automatische Relevanzklassifikation noch semantische
 Perfektion. Ein grüner Pytest-Lauf allein gilt nicht als Release-Freigabe.
 
-## Latest recheck (2026-12-04; release baseline `1e1b549`)
+## Latest recheck (2026-12-04; technische Fixbasis `6db3a3e`)
 
 Diese aktuelle Bilanz dokumentiert den technischen Kandidaten, nicht eine
-menschliche Semantikfreigabe:
+menschliche Semantikfreigabe. Die source-gebundene Handoff-Kette wird nach
+diesem Dokumentations-Commit noch einmal an den vollständigen Endstand
+gebunden:
 
-- Der breite lokale Builderlauf erzeugte 4.826 Units aus dem operator-
-  kuratierten Quellenbestand; nach dem aktuellen Quality-Gate sind 3.015
-  `accepted`, 1.811 `review`, 0 `rejected`. Der Builder erhält nummerierte
-  Quellenmarker wie `0.` und `20.` jetzt im Output; die neue Markerprüfung
-  fand `review_source_marker_loss=0`. Zusätzlich routet
-  `review_bullet_structure` 100 lange Ein-Bullet-Extrakte fail-closed in
-  Review. Die strukturelle Prüfung meldet 0 doppelte IDs sowie 0
-  unvollständige oder inkonsistente Chunk-Gruppen; 39 Einheiten bleiben wegen
-  fehlender Boundary-Metadaten in Review.
-- Das aktuelle release-ready Review-Packet v35 enthält 220 Items: 200 reale,
+- Der breite lokale Builderlauf v43 erzeugte 4.826 Units aus dem
+  operator-kuratierten Quellenbestand. Das Builder- und Source-Span-Validation
+  meldet jeweils `status=ok`, 0 doppelte IDs und 0 inkonsistente Chunk-Gruppen.
+  Die neue Boundary-Provenienz ist explizit: 2.279 Units haben sichere Parent-
+  Start- und Endgrenzen, 1.963 eine unsichere Parent-Startgrenze, 479 eine
+  unsichere Parent-Endgrenze und 105 beides unsicher.
+- Das aktuelle Quality-Gate v44 behält alle 4.826 Units fail-closed zur
+  weiteren Verarbeitung: 1.005 `accepted`, 3.821 `review`, 0 `rejected`.
+  Es routet 2.068 unsichere Parent-Starts, 584 unsichere Parent-Enden, 1.401
+  Boundary-Fälle, 906 interne Wiederholungsverdachte und 276 unvollständige
+  Satz-/Klauselenden in Review. Die interne Duplikatprüfung ist bewusst ein
+  Hochsignal-Detektor und ersetzt keine menschliche Bedeutungsprüfung.
+- Das aktuelle release-ready Review-Packet v45 enthält 220 Items: 200 reale,
   deterministisch akzeptierte Nicht-Control-Units, 10 positive Controls und 10
   absichtlich negative Review-Controls. Alle 220 Entscheidungen sind
   `pending`; Preflight und Packet-Validierung sind `ok` (210 clean, 10 risk),
   aber `human_gate=blocked` und `promotion=blocked`. Packet-SHA256:
-  `fe7dc0f31bf12ec6bd2ae16d11984b64db8413148db28df647d425b3d3d2c33e`;
+  `d7ba49cb79b2d8075489d726200f8746ce346c6b1da675014d5206b217cd4e6d`;
   Records-SHA256:
-  `0c00b79c64a19692e9a3efd27048517f6275adfe3c91ccb416636e3eca9a7bdf`.
-  Reviewer A/B, separat verfasstes Control-Gold, Agreement und ein nötiger
-  Tiebreaker fehlen weiterhin.
-- Der Review-Gate-Code prüft nun fail-closed unabhängige Sessions,
+  `772df9c55cc1108c401155e86d7e20164e47bc1470a151c4ce7b2397f8b9e5fd`.
+- Die unabhängige automatisierte Gegenprüfung des früheren Packets fand echte
+  Fehlerklassen: innerhalb einer Unit wiederholte Blöcke, abgeschnittene
+  subordinate Klauseln und Parent-Spans, die mitten in Satz oder Klausel
+  beginnen bzw. enden. Der aktuelle Builder bewahrt Start- und Endgrenzen auf;
+  Quality-Gate und Packet-Builder routen diese Fälle fail-closed. Die
+  Agenten-/Automationsspuren sind ausdrücklich `automated_only`; sie zählen
+  nicht als Reviewer A/B, Control-Gold oder Tiebreaker.
+- Der Review-Gate-Code prüft fail-closed unabhängige Sessions,
   Entry-Identitäten, Zeitstempel, Attestation- und Content-Hashes,
   vollständige JSONL-Evidenz, Control-Gold-Urheberschaft und die feste
   Untergrenze von 200 akzeptierten realen Nicht-Controls. Attestations sind
   eine operative Auditspur, kein kryptographischer Identitätsbeweis.
-- Root-Pytest besteht mit `626 passed, 1 skipped`, `testsuite.py` mit
-  `548 passed`; die Data-Curator-Tests bestehen mit `78 passed`, die
-  Rust-Unit-Suiten mit 8 bzw. 5 Tests. Der aktuelle source-only
-  Download-Kandidat `0.9.0-rc10` enthält 613 Dateien, davon 33 bewusst
-  ausgeschlossene interne/Legacy-Dateien.
-- Der erste Frischinstallationsversuch dieses Kandidaten deckte einen echten
-  CUDA-Dependency-Bug auf: die unbeschränkte `llm`-Abhängigkeit installierte
-  Torch `2.14.1+cu130`, während CTranslate2/faster-whisper
-  `libcublas.so.12` benötigt; der Chappie-GPU-Smoke scheiterte daher trotz
-  sichtbarer GPU. Commit `1e1b549` pinnt Linux/x86_64 in `llm` und `training`
-  auf Torch `2.9.1`/CUDA 12.8 und enthält einen Packaging-Regressionstest.
+- Nach den aktuellen Änderungen bestehen Root-Pytest mit `633 passed, 1
+  skipped`, `testsuite.py` mit `554 passed` und die Data-Curator-Tests mit `79
+  passed`. Der source-only Download-Kandidat `0.9.0-rc10` enthält 613 Dateien,
+  davon 33 bewusst ausgeschlossene interne/Legacy-Dateien.
+- Der erste Frischinstallationsversuch deckte einen echten CUDA-Dependency-Bug
+  auf: die unbeschränkte `llm`-Abhängigkeit installierte Torch `2.14.1+cu130`,
+  während CTranslate2/faster-whisper `libcublas.so.12` benötigt; der GPU-Smoke
+  scheiterte daher trotz sichtbarer GPU. Der Fix pinnt Linux/x86_64 in `llm`
+  und `training` auf Torch `2.9.1`/CUDA 12.8.
 - Der korrigierte Download-Kandidat wurde danach mit
   `bootstrap_chappie.py --skip-system --pip-extra llm --pip-extra llama` in
   einer frischen Venv installiert: Rust-Builds, Torch `2.9.1+cu128`,
   Transformers, BitsAndBytes, `llama-cpp-python 0.3.38` und Chappie wurden
-  installiert; `pip check` ist sauber. Der CUDA-Tensor-Test, CTranslate2 und
-  beide eingebauten Chappie-GPU-Smokes endeten erfolgreich und schreiben
-  `device=cuda`/`compute_type=float32` in die JSONL-Artefakte. Der separate,
-  SHA256-geprüfte llama.cpp-CPU-Bundle-Installer installierte Build `12400`
-  in `.venv/bin`; der echte TTY/tmux-Start ohne `--allow-cpu` endete nach
-  Menü und Shutdown mit Exit 0.
-- Der Installer verweigert korrekt einen `llm`/`llama`-Lauf auf einem zu kleinen
-  `/dev/shm` (4,7 GiB frei gegenüber 10 GiB Reserve) und läuft nach Wechsel auf
-  das freie Home-Dateisystem erfolgreich durch. Der reine Venv-/Rust-Smoke
-  ohne Pip ist ebenfalls erfolgreich.
-- `nvidia-smi` sieht eine GTX 1660 Ti mit 6 GiB. Nach der gezielten
-  `nvidia_uvm`-Neuinitialisierung liefert die CUDA-Driver-API `cuInit=0`, beide
-  Venvs bestehen einen echten CUDA-Tensor-Test, CTranslate2 meldet je ein
-  CUDA-Gerät und Diagnostics endet mit `STATUS: HEALTHY` sowie
-  `llm_quant_4bit=true`. `run_chappie.py` und die Pipeline akzeptieren bloße
-  Treibersichtbarkeit weiterhin nicht als GPU-Nachweis; der GPU-Gate- und
-  Rust-Pipeline-Lauf ohne `--allow-cpu` war erfolgreich. Lokale
-  `.venv/bin/cargo` und `.venv/bin/rustc` werden vor Systemtools verwendet.
-- Der Fix-Commit `adedecc` erkennt operator-kuratierte extensionlose UTF-8-
-  Quellen und PDFs per `%PDF-`-Header, quarantänisiert extensionlose NUL-
-  Binärdateien und hält unbekannte Dateiendungen fail-closed. Er korrigiert
-  außerdem die direkte Rust-Standardauflösung bei leerem `CARGO_TARGET_DIR`;
-  beide Wrapper melden im Smoke `Done (rust engine)`. Die zugehörigen
-  Extraktions-/Auflösungstests bestehen mit 11 bzw. 7 Tests.
-- Der eingebaute GPU-Smoke-Runner wurde mit der echten Audiodatei
-  `storage/tmp_audio_clip.wav` ausgeführt: sowohl der direkte Transcribe-Test
-  als auch der Pipeline-Smoke endeten mit Exit 0 und schreiben
+  installiert; `pip check` ist sauber. Der separate llama.cpp-CPU-Bundle-
+  Installer und der echte TTY/tmux-Start ohne `--allow-cpu` waren ebenfalls
+  erfolgreich.
+- Der CUDA-Nachweis wurde im aktuellen Arbeitsstand erneut direkt ausgeführt:
+  `torch=2.9.1+cu128`, `torch.version.cuda=12.8`,
+  `torch.cuda.is_available=True`, GTX 1660 Ti, ein echter CUDA-Tensor-Smoke
+  mit Ergebnis `[2.0, 4.0]` und `ctranslate2_cuda_devices=1`. Danach lief
+  `scripts/test_suite.py --run 4,5 --yes --gpu-smoke-media
+  storage/tmp_audio_clip.wav --gpu-smoke-engine faster-whisper` mit Exit 0;
+  direkter Transcribe-Smoke und Pipeline-Smoke meldeten beide `[OK]`,
   `engine=faster-whisper`, `model=tiny`, `device=cuda` und
-  `compute_type=float32` in ihre JSONL-Artefakte. Ein versehentlich als
-  GPU-Test übergebenes PDF wird seit dem Fix-Commit `b23f53c` fail-closed mit
-  Exit 1 abgewiesen; dadurch kann PDF-Textverarbeitung kein CUDA-Ergebnis
-  mehr vortäuschen.
-- Die unabhängige automatisierte Goldpacket-Diagnostik fand in der ersten
-  Fassung drei ungeflagte Kurs-/Ressourcen-Units. Der Fix-Commit `6944b8d`
-  routet eng definierte Google-Drive-, Community-, Channel- und Future-Update-
-  Boilerplate in `review`; eine erneute Prüfung aller 4.826 Records verschob
-  diese Fälle nachvollziehbar von `accepted` nach `review`. Die beiden neuen
-  Diagnosespuren sind ausdrücklich `automated_only`; sie ersetzen keine
-  menschliche Semantikabnahme.
-- Ein erneuter kleiner realer Full-Pipeline-Lauf mit `example_input/Beispiel.pdf`
-  (`run_id=cuda-acceptance-final`) durchlief alle 11 Schritte bis
-  `pipeline_complete`: die CUDA-Transkription mit `faster-whisper`/Medium
-  lief erfolgreich, danach liefen Chunk und Dedup explizit mit den Rust-Engines;
-  `extract.failures=0`, `errors=0`, und es gab keinen Engine-Fallback. Der
-  Lauf protokolliert `gpu_memory_gb=5.6126708984375` sowie den GPU-Lock.
-  Der Lauf ist ein echter CUDA-/Pipeline-Nachweis, aber kein semantischer
-  Qualitätsnachweis für Teaching Units. Die 1.850-seitige extensionlose Voll-PDF
-  wurde in einem separaten Regressionstest korrekt erkannt und bis zur
-  OCR-Verarbeitung gebracht; die extrem teure abschließende PDF/A-Konvertierung
-  wurde danach kontrolliert beendet und nicht als vollständiger End-to-End-Erfolg
-  gezählt.
-- Die source-gebundene Handoff-Kette für dieses Packet wird nach dem
-  Dokumentations-Commit an den vollständigen Quellcommit dieses
-  Abnahmestands gebunden. Ihre technische Validierung muss `status=ok` melden;
-  ohne Reviewer A/B, separat verfasstes Control-Gold, Agreement und
-  gegebenenfalls Tiebreaker bleiben `human_gate=blocked` und
-  `promotion=blocked`. Der absichtliche `1.0.0`-Dry-Run endet deshalb weiterhin
-  fail-closed mit Exit 2.
-- Der absichtliche `1.0.0`-Export bleibt mit Exit 2 blockiert, solange kein
-  vollständiger Human-Handoff und kein bestandener Promotion-Report vorliegen.
-  Es wurde weder gepusht noch getaggt oder veröffentlicht. Die technische
+  `compute_type=float32` in den JSONL-Artefakten. Ein GPU-Test mit PDF bleibt
+  fail-closed und darf keine CUDA-Verarbeitung vortäuschen.
+- `nvidia-smi` sieht die GTX 1660 Ti mit 6 GiB; Diagnostics meldet
+  `STATUS: HEALTHY`. Lokale `.venv/bin/cargo` und `.venv/bin/rustc` werden vor
+  Systemtools verwendet. Ein kleiner realer Full-Pipeline-Lauf lief zuvor bis
+  `pipeline_complete`, ohne Extract-Fehler oder Engine-Fallback; dieser Lauf
+  ist ein CUDA-/Pipeline-Nachweis, aber kein semantischer Qualitätsnachweis.
+- Der nächste source-gebundene Handoff muss nach diesem Commit neu erzeugt und
+  validiert werden. Erwartet werden `status=ok` für die technische Validierung,
+  aber weiterhin `human_gate=blocked` und `promotion=blocked`, solange
+  Reviewer A/B, separat verfasstes Control-Gold, Agreement und gegebenenfalls
+  der Tiebreaker fehlen. Der absichtliche `1.0.0`-Dry-Run muss deshalb
+  fail-closed mit Exit 2 enden.
+- Es wurde weder gepusht noch getaggt oder veröffentlicht. Die technische
   Basis ist belastbar; die vollständige 1.0-Abnahme und jede Behauptung
   semantischer Perfektion sind weiterhin nicht erreicht.
 
