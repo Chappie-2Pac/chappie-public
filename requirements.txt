@@ -36,4 +36,4 @@ tqdm>=4.66
 # The pipeline can auto-build these with cargo if available.
 
 # Testing (nur für Entwicklung, nicht zur Laufzeit notwendig)
-pytest>=7.4
+pytest>=9.2.0
