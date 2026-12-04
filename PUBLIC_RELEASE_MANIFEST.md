@@ -1,7 +1,7 @@
 # Chappie Public Release Manifest
 
-- Release version: `1.0.3`
-- Source commit: `04877813ea8a22964b538f01da3a3cf9431b7414`
+- Release version: `1.0.4`
+- Source commit: `6f70adfb75be920eb2f91d8e6cdb8468e0e871d0`
 - Included source files: `401`
 - Excluded file policy: runtime data, model weights, caches, credentials, and local state are omitted; excluded paths are not enumerated.
 
