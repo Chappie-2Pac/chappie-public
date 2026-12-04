@@ -46,8 +46,8 @@ erneut an den vollständigen Endstand gebunden.
   vollständige JSONL-Evidenz, Control-Gold-Urheberschaft und die feste
   Untergrenze von 200 akzeptierten realen Nicht-Controls. Attestations sind
   eine operative Auditspur, kein kryptographischer Identitätsbeweis.
-- Nach den aktuellen Änderungen bestehen Root-Pytest mit `633 passed, 1
-  skipped`, `testsuite.py` mit `554 passed` und die Data-Curator-Tests mit `79
+- Nach den aktuellen Änderungen bestehen Root-Pytest mit `635 passed, 1
+  skipped`, `testsuite.py` mit `556 passed` und die Data-Curator-Tests mit `79
   passed`. Der source-only Download-Kandidat `0.9.0-rc10` enthält 613 Dateien,
   davon 33 bewusst ausgeschlossene interne/Legacy-Dateien.
 - Der erste Frischinstallationsversuch deckte einen echten CUDA-Dependency-Bug
@@ -83,6 +83,11 @@ erneut an den vollständigen Endstand gebunden.
   solange Reviewer A/B, separat verfasstes Control-Gold, Agreement und
   gegebenenfalls der Tiebreaker fehlen. Der absichtliche `1.0.0`-Dry-Run muss
   deshalb fail-closed mit Exit 2 enden.
+- Optionale Source-Reports werden nur akzeptiert, wenn sie den exakten
+  SHA256-Hash der reviewten JSONL-Records tragen; ein fremder oder nachträglich
+  untergeschobener Report wird vom Handoff-Builder und Validator abgewiesen.
+  Die aktuelle Handoff-Variante verwendet deshalb ausschließlich die direkte
+  Source-Inventory-Bindung des Packet-/Records-Laufs.
 - Es wurde weder gepusht noch getaggt oder veröffentlicht. Die technische
   Basis ist belastbar; die vollständige 1.0-Abnahme und jede Behauptung
   semantischer Perfektion sind weiterhin nicht erreicht.
