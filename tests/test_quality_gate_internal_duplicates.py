@@ -97,6 +97,14 @@ def test_quality_gate_does_not_route_complete_while_clause(tmp_path):
     assert "review_incomplete_boundary" not in output[0]["quality_flags"]
 
 
+def test_quality_gate_does_not_route_complete_terminal_that(tmp_path):
+    output, _report = _run_gate(
+        tmp_path,
+        [_teaching_row("- The application stores vectors safely, then we can do that.")],
+    )
+    assert "review_incomplete_boundary" not in output[0]["quality_flags"]
+
+
 def test_quality_gate_routes_unsafe_overlap_start(tmp_path):
     row = _teaching_row("- A complete source fact is retained here.")
     row["input_start_boundary_safe"] = False

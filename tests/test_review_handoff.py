@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from scripts.build_review_handoff_manifest import build_manifest
+from scripts.evaluate_review_agreement import evaluate, load_reviews
 from scripts.review_provenance import review_label_digest
 from scripts.validate_review_handoff import validate_manifest
 
@@ -377,6 +378,60 @@ def test_handoff_recomputes_agreement_and_rejects_fake_thresholds(tmp_path: Path
     assert report["status"] == "invalid"
     assert report["human_gate"] == "blocked"
     assert any(error["kind"] == "agreement_metric_below_floor" for error in report["errors"])
+    assert not any(error["kind"] == "control_label_mismatch" for error in report["errors"])
+
+
+def test_handoff_accepts_canonical_control_labels_with_passing_agreement(tmp_path: Path) -> None:
+    files = _fixture_files(tmp_path)
+    _write_bound_reviews_and_fake_agreement(files)
+    packet = json.loads(files["packet"].read_text(encoding="utf-8"))
+    reviews_a, errors_a, metadata_a = load_reviews(files["review_a"])
+    reviews_b, errors_b, metadata_b = load_reviews(files["review_b"])
+    agreement = evaluate(
+        reviews_a,
+        reviews_b,
+        errors_a=errors_a,
+        errors_b=errors_b,
+        expected_ids={item["id"] for item in packet["items"]},
+        expected_control_ids={item["id"] for item in packet["items"] if item["control"]},
+        min_items=220,
+        min_controls=20,
+        min_non_controls=200,
+        min_kappa=0.8,
+        require_full_evidence=True,
+    )
+    assert agreement["status"] == "pass"
+    agreement.update(
+        {
+            "packet_sha256": _sha(files["packet"]),
+            "review_mode": "human-gate",
+            "human_gate": "pass",
+            "reviewer_metadata": {"a": metadata_a, "b": metadata_b},
+        }
+    )
+    files["agreement"].write_text(json.dumps(agreement) + "\n", encoding="utf-8")
+    manifest_path = tmp_path / "handoff.json"
+    build_manifest(
+        packet_path=files["packet"],
+        records_path=files["records"],
+        preflight_path=files["preflight"],
+        validation_path=files["validation"],
+        output_path=manifest_path,
+        review_a=files["review_a"],
+        review_b=files["review_b"],
+        adjudication=tmp_path / "adjudication.json",
+        agreement=files["agreement"],
+        control_gold=files["control_gold"],
+        source_root=files["source_root"],
+        artifact_run_id="canonical-control-gold-test",
+        source_commit="f" * 40,
+    )
+
+    report = validate_manifest(manifest_path)
+
+    assert report["status"] == "ok"
+    assert report["human_gate"] == "pass"
+    assert report["promotion"] == "blocked"
 
 
 def test_handoff_requires_deterministic_artifacts(tmp_path: Path) -> None:

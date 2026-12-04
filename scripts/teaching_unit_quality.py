@@ -76,7 +76,7 @@ INCOMPLETE_CLAUSE_START_RE = re.compile(
     re.IGNORECASE | re.UNICODE,
 )
 TRAILING_CONNECTOR_RE = re.compile(
-    r"(?:\b(?:and|or|but|because|while|which|that|if|when|although|since|"
+    r"(?:\b(?:and|or|but|because|while|which|if|when|although|since|"
     r"with|to|of|for|in|on|into|from|und|oder|aber|weil|während|obwohl|"
     r"wenn|mit|zu|von|für|auf)\s*|[,;:])$",
     re.IGNORECASE | re.UNICODE,

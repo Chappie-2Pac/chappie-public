@@ -748,7 +748,21 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
                     continue
                 for record_id, expected in control_gold_labels.items():
                     actual = review_labels.get(label, {}).get(record_id)
-                    if not actual or actual != expected:
+                    # Reviewer entries carry session metadata (reviewer and
+                    # reviewed_at); control-gold entries intentionally carry
+                    # only the semantic decision and rubric dimensions.
+                    # Compare that canonical semantic subset instead of the
+                    # full dictionaries, otherwise every valid control is
+                    # reported as a mismatch during handoff validation.
+                    actual_canonical = (
+                        {
+                            "decision": actual.get("decision"),
+                            "dimensions": actual.get("dimensions"),
+                        }
+                        if isinstance(actual, dict)
+                        else None
+                    )
+                    if not actual_canonical or actual_canonical != expected:
                         errors.append({
                             "kind": "control_label_mismatch",
                             "reviewer": label,
