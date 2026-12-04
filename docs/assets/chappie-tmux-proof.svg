@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="808" viewBox="0 0 1600 808">
+<rect width="100%" height="100%" fill="#0d1117"/>
+<text x="28" y="42" fill="#f0f6fc" font-family="DejaVu Sans Mono, monospace" font-size="20" font-weight="700">CHAPPIE TMUX PROOF</text>
+<text x="1572" y="42" text-anchor="end" fill="#8b949e" font-family="DejaVu Sans Mono, monospace" font-size="13">captured from a real local run</text>
+<g font-family="DejaVu Sans Mono, monospace"><rect x="28" y="86" width="760" height="654" rx="12" fill="#161b22" stroke="#30363d"/>
+<text x="48" y="118" fill="#79c0ff" font-size="16" font-weight="700">Chappie tmux proof</text>
+<text x="48" y="144" fill="#d7e3f4" font-size="13" xml:space="preserve">$ python3 scripts/run_chappie.py --mode cli</text>
+<text x="48" y="164" fill="#d7e3f4" font-size="13" xml:space="preserve">V) Hub (Multi-Device) - Hub Server/Client + Zertifikats-Pairing.</text>
+<text x="48" y="184" fill="#d7e3f4" font-size="13" xml:space="preserve">D) Memory (STM/MTM/LTM) - Memory-Status und Suche in gespeicherten Records.</text>
+<text x="48" y="204" fill="#d7e3f4" font-size="13" xml:space="preserve">E) Artefakte - Ergebnisse finden (JSON/Markdown) und Versionen ansehen.</text>
+<text x="48" y="224" fill="#d7e3f4" font-size="13" xml:space="preserve">F) Assistant Wizard - Interaktiver Wizard fuer schnelle Pipelines.</text>
+<text x="48" y="244" fill="#d7e3f4" font-size="13" xml:space="preserve">R) Harvest Wizard - Internet-Suche + Download + Pipeline (Searx/DuckDuckGo/qBittorrent/Archie/FTP-Auto/FTP/Veron</text>
+<text x="48" y="264" fill="#d7e3f4" font-size="13" xml:space="preserve">G) Assistant Builder Loop - Spec-driven Pipeline fuer Assistants.</text>
+<text x="48" y="284" fill="#d7e3f4" font-size="13" xml:space="preserve">H) Einstellungen - Verhalten, Faehigkeiten, Features, Advanced Mode.</text>
+<text x="48" y="304" fill="#d7e3f4" font-size="13" xml:space="preserve">I) Mistral Copilot (optional) - Optionaler LLM-Co-Pilot fuer Erklaerungen und Planung.</text>
+<text x="48" y="324" fill="#d7e3f4" font-size="13" xml:space="preserve">J) Dokumentation - Verweise auf README und Benutzer-Doku.</text>
+<text x="48" y="344" fill="#d7e3f4" font-size="13" xml:space="preserve">K) LLM Booster - Ergaenzt Prompts mit Kontext gegen LLM-Schwaechen.</text>
+<text x="48" y="364" fill="#d7e3f4" font-size="13" xml:space="preserve">L) LLM-Front (Chappie steuern) - Derzeit deaktiviert (Policy). Nutze LLM-Interface oder Mistral.</text>
+<text x="48" y="384" fill="#d7e3f4" font-size="13" xml:space="preserve">M) Mistral Copilot (manuell) - Manueller Copilot-Chat fuer Erklaerungen.</text>
+<text x="48" y="404" fill="#d7e3f4" font-size="13" xml:space="preserve">N) KB Refresh - Docs + Code Knowledge Base neu bauen.</text>
+<text x="48" y="424" fill="#d7e3f4" font-size="13" xml:space="preserve">P) Preset-Profile - Schaltet gebuendelte CLI/LLM-Einstellungen um.</text>
+<text x="48" y="444" fill="#d7e3f4" font-size="13" xml:space="preserve">T) Todo Runner - Mehrere Pipeline-Tasks parallel starten (GPU-aware).</text>
+<text x="48" y="464" fill="#d7e3f4" font-size="13" xml:space="preserve">U) Training Eval - Vergleicht Training/Eval-Reports zweier Runs.</text>
+<text x="48" y="484" fill="#d7e3f4" font-size="13" xml:space="preserve">------------------------------</text>
+<text x="48" y="504" fill="#d7e3f4" font-size="13" xml:space="preserve">[STATUS] Kontext: Hauptmenue</text>
+<text x="48" y="524" fill="#d7e3f4" font-size="13" xml:space="preserve">LLM: transformers/cuda (konfiguriert) | Preset: balanced | UI: de</text>
+<text x="48" y="544" fill="#d7e3f4" font-size="13" xml:space="preserve">Auto-Boost: on | Letzter Fehler: -</text>
+<text x="48" y="564" fill="#d7e3f4" font-size="13" xml:space="preserve">Kurzbefehle: A Analyse  B Workflow  C Pipeline  Y Pipeline-Builder  W Workflow-Builder  U Training Eval  V Hub  </text>
+<text x="48" y="584" fill="#d7e3f4" font-size="13" xml:space="preserve">Tipp: help.&lt;Buchstabe&gt; | preset list | continue</text>
+<text x="48" y="604" fill="#d7e3f4" font-size="13" xml:space="preserve">chappie&gt; [STATUS] Kontext: Hauptmenue</text>
+<text x="48" y="624" fill="#d7e3f4" font-size="13" xml:space="preserve">LLM: transformers/cuda (konfiguriert) | Preset: balanced | UI: de</text>
+<text x="48" y="644" fill="#d7e3f4" font-size="13" xml:space="preserve">Auto-Boost: on | Letzter Fehler: -</text>
+<text x="48" y="664" fill="#d7e3f4" font-size="13" xml:space="preserve">Kurzbefehle: A Analyse  B Workflow  C Pipeline  Y Pipeline-Builder  W Workflow-Builder  U Training Eval  V Hub  </text>
+<text x="48" y="684" fill="#d7e3f4" font-size="13" xml:space="preserve">Tipp: help.&lt;Buchstabe&gt; | preset list | continue</text>
+<text x="48" y="704" fill="#d7e3f4" font-size="13" xml:space="preserve">[Task] Started task_002 (kb_refresh). Log: PROJECT_ROOT/chappie-public/storage/tasks/task_002.log</text>
+<text x="48" y="724" fill="#d7e3f4" font-size="13" xml:space="preserve">chappie&gt;</text><rect x="812" y="86" width="760" height="694" rx="12" fill="#161b22" stroke="#30363d"/>
+<text x="832" y="118" fill="#7ee787" font-size="16" font-weight="700">Sidebar pane</text>
+<text x="832" y="144" fill="#d7e3f4" font-size="13" xml:space="preserve">$ python3 scripts/sidebar_viewer.py --state storage/ui/sidebar_state.json</text>
+<text x="832" y="164" fill="#d7e3f4" font-size="13" xml:space="preserve">RAM: 50.0/62.6 GB</text>
+<text x="832" y="184" fill="#d7e3f4" font-size="13" xml:space="preserve">GPU: 0% 9/6144 MB</text>
+<text x="832" y="204" fill="#d7e3f4" font-size="13" xml:space="preserve"></text>
+<text x="832" y="224" fill="#d7e3f4" font-size="13" xml:space="preserve">Lava</text>
+<text x="832" y="244" fill="#d7e3f4" font-size="13" xml:space="preserve">   .   o   .</text>
+<text x="832" y="264" fill="#d7e3f4" font-size="13" xml:space="preserve">  ooo  ..  o</text>
+<text x="832" y="284" fill="#d7e3f4" font-size="13" xml:space="preserve">   .. ooo  .</text>
+<text x="832" y="304" fill="#d7e3f4" font-size="13" xml:space="preserve"> o   .   o</text>
+<text x="832" y="324" fill="#d7e3f4" font-size="13" xml:space="preserve">  . o  ..  .</text>
+<text x="832" y="344" fill="#d7e3f4" font-size="13" xml:space="preserve">    o   .</text>
+<text x="832" y="364" fill="#d7e3f4" font-size="13" xml:space="preserve">Chappie Sidebar (updated 2026-12-04T10:30...</text>
+<text x="832" y="384" fill="#d7e3f4" font-size="13" xml:space="preserve"></text>
+<text x="832" y="404" fill="#d7e3f4" font-size="13" xml:space="preserve">Chappie</text>
+<text x="832" y="424" fill="#d7e3f4" font-size="13" xml:space="preserve">Mode: idle</text>
+<text x="832" y="444" fill="#d7e3f4" font-size="13" xml:space="preserve"></text>
+<text x="832" y="464" fill="#d7e3f4" font-size="13" xml:space="preserve">Session</text>
+<text x="832" y="484" fill="#d7e3f4" font-size="13" xml:space="preserve">LLM: transformers/cuda (konfiguriert)</text>
+<text x="832" y="504" fill="#d7e3f4" font-size="13" xml:space="preserve">Preset: balanced</text>
+<text x="832" y="524" fill="#d7e3f4" font-size="13" xml:space="preserve"></text>
+<text x="832" y="544" fill="#d7e3f4" font-size="13" xml:space="preserve">System</text>
+<text x="832" y="564" fill="#d7e3f4" font-size="13" xml:space="preserve">CPU: 2.51 1.78 1.08</text>
+<text x="832" y="584" fill="#d7e3f4" font-size="13" xml:space="preserve">RAM: 50.0/62.6 GB</text>
+<text x="832" y="604" fill="#d7e3f4" font-size="13" xml:space="preserve">GPU: 0% 9/6144 MB</text>
+<text x="832" y="624" fill="#d7e3f4" font-size="13" xml:space="preserve"></text>
+<text x="832" y="644" fill="#d7e3f4" font-size="13" xml:space="preserve">Lava</text>
+<text x="832" y="664" fill="#d7e3f4" font-size="13" xml:space="preserve">   .   o   .</text>
+<text x="832" y="684" fill="#d7e3f4" font-size="13" xml:space="preserve">  ooo  ..  o</text>
+<text x="832" y="704" fill="#d7e3f4" font-size="13" xml:space="preserve">   .. ooo  .</text>
+<text x="832" y="724" fill="#d7e3f4" font-size="13" xml:space="preserve"> o   .   o</text>
+<text x="832" y="744" fill="#d7e3f4" font-size="13" xml:space="preserve">  . o  ..  .</text>
+<text x="832" y="764" fill="#d7e3f4" font-size="13" xml:space="preserve">    o   .</text></g>
+</svg>

@@ -2,7 +2,7 @@
 Chappie_1.0
 
 Chappie is a modular orchestration system for LLM work: harvest data, curate, transcribe, build teaching units,
-and keep everything traceable. It is GPU-first, layered, and non-autonomous by design. This 1.0 release candidate contains
+and keep everything traceable. It is GPU-first, layered, and non-autonomous by design. This 1.0 release contains
 the complete public source tree; runtime data, model weights, caches, and
 private working notes are intentionally excluded. Interfaces and pipelines
 remain extensible. The supported 1.0 operating mode starts with an operator-
@@ -11,7 +11,38 @@ pipeline. For a full training run, add the explicit
 `--pipeline-operator-curated` approval; it records that source-folder choice
 without pretending that semantic human review occurred. Chappie does not
 claim automatic relevance classification or semantic perfection for arbitrary
-raw corpora. This is the 1.0.0 source-only public release. Runtime data, model weights, caches, and internal working notes are intentionally excluded from the public tree.
+raw corpora. This is the 1.0.0 source-only public release.
+
+## Architecture at a glance
+
+```mermaid
+flowchart LR
+    S[Operator-curated source set] --> G[Access Guard + provenance]
+    G --> C[Rust chunk engine]
+    C --> D[Rust dedup engine]
+    D --> A[Quality and audit gates]
+    A --> U[Teaching Units]
+    U --> Q[Optional GPU-first QLoRA]
+    G -. network actions only .-> N[Explicit connectors]
+    A --> E[Evidence, lineage, and run reports]
+```
+
+The public core is deliberately explicit about boundaries: source selection is
+operator-controlled, network actions pass through Access Guard, Rust is the
+default chunk/dedup path, and training consumes only accepted, provenance-bound
+units. Python compatibility paths remain available as explicit overrides.
+
+![Captured Chappie tmux CLI and sidebar](docs/assets/chappie-tmux-proof.svg)
+
+<sub>Real local capture of the supported CLI/sidecar path after the locked Rust engines were built.</sub>
+
+### A 60-second engineering read
+
+- **Systems:** Python orchestration with locked Rust chunking and deduplication.
+- **Safety:** Access Guard, explicit GPU/CPU policy, provenance, and auditable run state.
+- **Data engineering:** source intake → quality gates → teaching units → training export.
+- **ML operations:** optional CUDA/Unsloth/QLoRA path with deterministic stubs for offline verification.
+- **Proof:** offline tests, diagnostics, lineage reports, and reproducible release checks.
 
 ## What Chappie does
 
