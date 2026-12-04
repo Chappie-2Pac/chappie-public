@@ -1,0 +1,153 @@
+# ===============================
+# Python
+# ===============================
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# ===============================
+# Virtual Environments
+# ===============================
+.venv/
+venv/
+env/
+
+# ===============================
+# Build / Distribution
+# ===============================
+*.egg-info/
+build/
+dist/
+
+# ===============================
+# Rust
+# ===============================
+target/
+rust_tools/**/target/
+
+# ===============================
+# Environment / Secrets
+# ===============================
+.env
+.env.local
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*.secret
+
+# ===============================
+# Logs & Diagnostics
+# ===============================
+*.log
+logs/
+
+# ===============================
+# Runtime State
+# ===============================
+*.pid
+*.lock
+!rust_tools/**/Cargo.lock
+
+# ===============================
+# Caches
+# ===============================
+.pytest_cache/
+unsloth_compiled_cache/
+custom-llm-lab/data_curator/unsloth_compiled_cache/
+
+# ===============================
+# Memory Storage (Runtime Data)
+# ===============================
+storage/stm/
+storage/mtm/
+storage/ltm/
+storage/artifacts/
+
+# ===============================
+# Project Data / Outputs
+# ===============================
+storage/*
+!storage/config.example.json
+!storage/config.llm.provider.example
+!storage/settings.example.json
+!storage/*.example.json
+scan_index.jsonl
+CHAPPIE_INVENTORY.csv
+CHAPPIE_INVENTORY.json
+CHAPPIE_INVENTORY.md
+README.backup_*.md
+Beispiel*.pdf
+custom-llm-lab - Data curation script review*
+RKC - custom-llm-lab - Data curation script review*
+
+# ===============================
+# Custom LLM Lab Outputs
+# ===============================
+custom-llm-lab/data_curator/data/
+custom-llm-lab/data_curator/extracted_outputs/
+custom-llm-lab/data_curator/mistral-7b-custom/
+custom-llm-lab/data_curator/*.jsonl
+custom-llm-lab/data_curator/*.db
+custom-llm-lab/data_curator/*cache*.json
+custom-llm-lab/data_curator/llm_rule_suggestions.txt
+custom-llm-lab/data_curator/test.json
+
+# ===============================
+# Models & Weights
+# ===============================
+models/
+*.bin
+*.gguf
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.onnx
+
+# Local databases and serialized runtime state
+*.db
+*.sqlite
+*.sqlite3
+
+# Local tooling, agent state, and user material
+.agents/
+.aws/
+.codex/
+Papierkorb/
+Projektideen/
+
+# ===============================
+# Example Inputs (keep markdown placeholders)
+# ===============================
+example_input/*
+!example_input/*.md
+example_double_input/*
+!example_double_input/README.md
+example_run_input/*
+!example_run_input/README.md
+example_single_input/*
+!example_single_input/README.md
+
+# ===============================
+# OS / Editor
+# ===============================
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.kate-swp
+
+# Pipeline runtime artifacts (local)
+extracted_text.jsonl
+teaching_units.jsonl
+teaching_units_refined.jsonl
+
+# Local quality-loop runs and review packets
+work/
+custom-llm-lab/data_curator/*_audit.json
+custom-llm-lab/data_curator/*_comparison.json
+custom-llm-lab/data_curator/*-report.json

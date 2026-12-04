@@ -1,0 +1,48 @@
+id: module_documentation
+version: 1.0
+difficulty: medium
+
+description: >
+  Generate technical documentation for each Chappie module
+  based on source code and existing docstrings.
+
+inputs:
+  source:
+    type: repository
+    path: .
+
+capabilities_required:
+  - analyze
+  - document
+  - structure
+
+constraints:
+  allow_suggestions: false
+  allow_code_changes: false
+  require_traceability: true
+
+steps:
+  - id: identify_modules
+    action: analyze.modules
+    output: module_list
+
+  - id: document_modules
+    action: document.generate
+    foreach: module_list
+    template:
+      sections:
+        - Purpose
+        - Public Interfaces
+        - Internal Dependencies
+        - Data Flow
+        - Constraints Applied
+
+outputs:
+  artifacts:
+    - type: documentation
+      name: module_docs
+      format: markdown
+      structure: per_module_file
+
+storage:
+  save_to: storage/artifacts/workflow_examples/documentation

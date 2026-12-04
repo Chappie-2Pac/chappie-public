@@ -1,0 +1,14 @@
+{
+  "unit_7692832c85469972c796920c850beaf8": {
+    "decision": "accept",
+    "notes": "Three bullets match the source excerpt; provenance and source citation are present."
+  },
+  "unit_49db8e80f60e33102ed5cf7d77f3e7c0": {
+    "decision": "accept",
+    "notes": "Pipeline, quality-filter, and curriculum statements are directly traceable to the excerpt."
+  },
+  "unit_b6fadd9b33b956c1c310e2b80a697062": {
+    "decision": "accept",
+    "notes": "Implementation bullets and the code block are present in the cited source section; no unsupported claim observed."
+  }
+}

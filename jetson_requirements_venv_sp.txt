@@ -1,0 +1,9 @@
+# Install inside venv
+python-dotenv>=1.0.0
+pydantic>=2.12.5
+PyYAML>=6.0.3
+numpy>=1.23
+langdetect>=1.0.9
+vosk>=0.3.45
+duckdb>=1.4.0
+pytest>=7.4

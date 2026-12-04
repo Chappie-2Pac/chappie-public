@@ -1,0 +1,106 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chappie-core"
+version = "1.0.0"
+description = "Non-autonomous reflexive core system for structured reasoning, comparison, and system design"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [
+    { name = "Chappie Project" }
+]
+
+keywords = [
+    "ai",
+    "reflexive-systems",
+    "non-autonomous",
+    "system-design",
+    "knowledge-structures"
+]
+
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Programming Language :: Python :: 3",
+    "Operating System :: POSIX :: Linux"
+]
+
+dependencies = [
+    "pydantic>=2.12.5",
+    "orjson>=3.11.5",
+    "PyYAML>=6.0.3",
+]
+
+[project.optional-dependencies]
+llm = [
+    "transformers>=4.38",
+    # faster-whisper/CTranslate2 currently ships against the CUDA 12 ABI
+    # (libcublas.so.12). An unbounded Torch dependency can select a CUDA 13
+    # wheel and make a fresh GPU installation fail at the first transcription.
+    "torch==2.9.1; platform_system == 'Linux' and platform_machine == 'x86_64'",
+    "torch>=2.9.1; platform_system != 'Linux' or platform_machine != 'x86_64'",
+    "huggingface_hub>=0.23.0",
+    "bitsandbytes",
+    "requests>=2.31.0",
+    "accelerate>=0.30.0",
+    "sentencepiece>=0.2.0",
+]
+
+llama = [
+    "llama-cpp-python>=0.3.38,<0.4",
+]
+
+speech = [
+    "vosk",
+    "whisper"
+]
+
+training = [
+    "torch==2.9.1; platform_system == 'Linux' and platform_machine == 'x86_64'",
+    "torch>=2.9.1; platform_system != 'Linux' or platform_machine != 'x86_64'",
+    "transformers",
+    "datasets",
+    "trl",
+    "accelerate>=0.30.0",
+    "peft",
+    "bitsandbytes",
+    "unsloth",
+]
+
+dev = [
+    "pytest",
+    "black",
+    "ruff"
+]
+
+[tool.black]
+line-length = 100
+target-version = ["py310"]
+
+[tool.ruff]
+line-length = 100
+select = ["E", "F", "I"]
+ignore = ["E501"]
+
+[tool.setuptools]
+include-package-data = false
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = [
+    "artifacts*",
+    "chappie_core*",
+    "interfaces*",
+    "memory*",
+    "reasoning*",
+    "workflows*",
+]
+exclude = [
+    "build*",
+    "tests*",
+    "storage*",
+    "unsloth_compiled_cache*",
+]
+namespaces = false

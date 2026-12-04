@@ -1,0 +1,99 @@
+{
+  "schema": "teaching-unit-review-handoff-v1",
+  "source_commit": "22bfdfcc9adb017a1c861271ed42ce14bb4a6728",
+  "status": "human_reviews_pending",
+  "promotion": "blocked",
+  "packet": {
+    "path": "<runtime>/teaching_gold_220_final.json",
+    "sha256": "8e2ec087f5c24890bedd8f7f33ad8b54691faaf1271181067a7876d93722a3c4",
+    "schema": "teaching-unit-review-v1",
+    "items": 220,
+    "real_non_control_units": 200,
+    "controls": 20,
+    "pending": 220
+  },
+  "records": {
+    "path": "<runtime>/quality_filtered.jsonl",
+    "sha256": "d7a67b0ff56fac4e3348686ea32ebdce0cecb985b040dc6946cc1f8d04f82f53",
+    "records": 5085,
+    "packet_input_sha256": "d7a67b0ff56fac4e3348686ea32ebdce0cecb985b040dc6946cc1f8d04f82f53"
+  },
+  "preflight": {
+    "path": "<runtime>/teaching_gold_220_final.preflight.json",
+    "sha256": "41f15974b6602e2b16a20d217d883ffd17d81675797abcb7bc60d5895b447eb9",
+    "schema": "teaching-unit-review-preflight-v1",
+    "status": "ok",
+    "promotion": "blocked",
+    "counts": {
+      "items": 220,
+      "controls": 20,
+      "decision_pending": 220,
+      "risk_items": 172,
+      "clean_items": 48,
+      "duplicate_output_groups": 8
+    }
+  },
+  "validation": {
+    "path": "<runtime>/teaching_gold_220_final.validation.json",
+    "sha256": "1beac512ef049ede93750394a7f1b054a75fadb2b4923646798ddc0b3d736839",
+    "status": "ok",
+    "promotion": "blocked",
+    "counts": {
+      "items": 220,
+      "decision_pending": 220
+    }
+  },
+  "rubric": {
+    "schema": "teaching-unit-review-v1",
+    "version": "teaching-unit-rubric-v1",
+    "dimensions": [
+      "source_faithfulness",
+      "specificity",
+      "completeness",
+      "no_invented_claims",
+      "duplicate_free"
+    ],
+    "decision_values": ["accept", "reject"]
+  },
+  "review_outputs": {
+    "reviewer_a": {
+      "path": "<runtime>/review_a.json",
+      "required": true,
+      "status": "pending",
+      "role": "review"
+    },
+    "reviewer_b": {
+      "path": "<runtime>/review_b.json",
+      "required": true,
+      "status": "pending",
+      "role": "review"
+    },
+    "adjudication": {
+      "path": "<runtime>/adjudication.json",
+      "required": false,
+      "status": "pending_if_disagreement",
+      "role": "adjudicator"
+    },
+    "agreement": {
+      "path": "<runtime>/agreement.json",
+      "required": true,
+      "status": "pending",
+      "role": "agreement_evaluation"
+    },
+    "control_gold": {
+      "path": "<runtime>/control_gold.json",
+      "required": true,
+      "status": "pending",
+      "role": "control_gold"
+    }
+  },
+  "gate": {
+    "minimum_items": 220,
+    "minimum_non_controls": 200,
+    "minimum_controls": 20,
+    "minimum_cohen_kappa": 0.8,
+    "human_gate": "blocked",
+    "reason": "Two independent human reviews, separately authored control gold, and any required tiebreaker are pending."
+  },
+  "interpretation": "This tracked example binds the current deterministic gold-standard evidence. The generated runtime packet and records are not committed; missing human review files keep promotion blocked."
+}

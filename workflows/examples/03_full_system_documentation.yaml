@@ -1,0 +1,59 @@
+id: full_system_documentation
+version: 1.0
+difficulty: advanced
+
+description: >
+  Produce a full technical documentation of the Chappie system,
+  including architecture, data flow, memory model and constraints.
+
+inputs:
+  source:
+    type: repository
+    path: .
+
+capabilities_required:
+  - analyze
+  - document
+  - structure
+  - compare
+
+constraints:
+  allow_suggestions: false
+  allow_code_changes: false
+  forbid_optimization_language: true
+  forbid_future_projection: true
+
+steps:
+  - id: extract_architecture
+    action: analyze.architecture
+    output: architecture_model
+
+  - id: analyze_memory
+    action: analyze.subsystem
+    target: memory/
+    output: memory_model
+
+  - id: analyze_reasoning
+    action: analyze.subsystem
+    target: reasoning/
+    output: reasoning_model
+
+  - id: cross_check_constraints
+    action: verify.constraints
+    output: constraints_summary
+
+outputs:
+  artifacts:
+    - type: documentation
+      name: full_system_documentation
+      format: markdown
+      content:
+        includes:
+          - architecture
+          - data_flow
+          - memory_model
+          - reasoning_model
+          - constraints_summary
+
+storage:
+  save_to: storage/artifacts/workflow_examples

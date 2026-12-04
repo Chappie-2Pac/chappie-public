@@ -1,0 +1,39 @@
+# Core runtime
+python-dotenv>=1.0.0
+
+# Data validation & schemas (leichtgewichtig, stabil)
+pydantic>=2.12.5
+orjson>=3.11.5
+
+# YAML support (Config + Workflows)
+PyYAML>=6.0.3
+
+# Optional: numerical helpers (leicht, oft vorinstalliert auf Jetson)
+numpy>=1.23
+
+# Optional: transcription + language filter
+langdetect>=1.0.9
+vosk>=0.3.45
+faster-whisper>=1.0.0
+ffmpeg-python>=0.2.0
+
+# Optional: external curator (custom-llm-lab) database
+duckdb>=1.4.0
+
+# Optional: document extraction (custom-llm-lab extract_content)
+beautifulsoup4>=4.12.0
+python-docx>=1.1.0
+python-pptx>=0.6.23
+pdfminer.six>=20221105
+
+# Optional: LLM/transformers stack + helpers
+# Install explicitly with: python scripts/bootstrap_chappie.py --pip-extra llm
+requests>=2.31.0
+tqdm>=4.66
+
+# Optional: rust chunk/dedup engines (binaries built via cargo)
+# See rust_tools/chappie_chunk_engine and rust_tools/chappie_dedup_engine (produce release binaries).
+# The pipeline can auto-build these with cargo if available.
+
+# Testing (nur für Entwicklung, nicht zur Laufzeit notwendig)
+pytest>=7.4

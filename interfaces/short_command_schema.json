@@ -1,0 +1,301 @@
+{
+  "version": 1,
+  "prefix": "/",
+  "commands": [
+    {
+      "name": "scan",
+      "aliases": ["s"],
+      "summary": "Scan sources and write scan_index.jsonl.",
+      "positional": ["source"],
+      "options": {
+        "source": {
+          "type": "string",
+          "repeatable": true,
+          "required": true,
+          "description": "Path to scan."
+        },
+        "lang": {
+          "type": "string",
+          "description": "Comma-separated languages for scan routing."
+        },
+        "lang_map": {
+          "type": "string",
+          "description": "Path to scan language map JSON."
+        },
+        "include_unknown": {
+          "type": "boolean",
+          "description": "Include files with unknown language."
+        },
+        "task": {
+          "type": "string",
+          "description": "Optional task label."
+        },
+        "run_id": {
+          "type": "string",
+          "description": "Custom run id."
+        },
+        "full": {
+          "type": "boolean",
+          "description": "Force full pipeline mode."
+        },
+        "lite": {
+          "type": "boolean",
+          "description": "Force lite pipeline mode."
+        }
+      },
+      "examples": [
+        "/scan /data/inbox --lang de,en",
+        "/scan /data/inbox --lang-map storage/scan_language_map.json --include-unknown"
+      ]
+    },
+    {
+      "name": "transcribe",
+      "aliases": ["tx"],
+      "summary": "Run pipeline until transcribe with accuracy controls.",
+      "positional": ["source"],
+      "options": {
+        "source": {
+          "type": "string",
+          "repeatable": true,
+          "required": true,
+          "description": "Path to transcribe."
+        },
+        "preset": {
+          "type": "string",
+          "allowed": ["balanced", "high-accuracy", "max-accuracy"],
+          "description": "Transcribe quality preset."
+        },
+        "lang": {
+          "type": "string",
+          "description": "Fixed language for transcription."
+        },
+        "lang_order": {
+          "type": "string",
+          "description": "Comma-separated language order (de,en)."
+        },
+        "lang_map": {
+          "type": "string",
+          "description": "Path to scan language map JSON."
+        },
+        "subtitles": {
+          "type": "string",
+          "allowed": ["off", "prefer", "require"],
+          "description": "Subtitle policy."
+        },
+        "audit": {
+          "type": "boolean",
+          "description": "Enable subtitle audit."
+        },
+        "audit_threshold": {
+          "type": "number",
+          "description": "Subtitle audit similarity threshold."
+        },
+        "audit_fallback": {
+          "type": "boolean",
+          "description": "Fallback to ASR when audit flags mismatch."
+        },
+        "ocr": {
+          "type": "boolean",
+          "description": "Enable OCR for PDFs."
+        },
+        "ocr_lang": {
+          "type": "string",
+          "description": "OCR language (e.g., deu+eng)."
+        },
+        "ocr_policy": {
+          "type": "string",
+          "allowed": ["off", "fallback", "heuristic", "force"],
+          "description": "OCR policy."
+        },
+        "task": {
+          "type": "string",
+          "description": "Optional task label."
+        },
+        "run_id": {
+          "type": "string",
+          "description": "Custom run id."
+        },
+        "full": {
+          "type": "boolean",
+          "description": "Force full pipeline mode."
+        },
+        "lite": {
+          "type": "boolean",
+          "description": "Force lite pipeline mode."
+        }
+      },
+      "examples": [
+        "/transcribe /data/inbox --preset max-accuracy --lang-order de,en",
+        "/transcribe /data/inbox --subtitles require --audit --audit-threshold 0.9 --audit-fallback"
+      ]
+    },
+    {
+      "name": "verify",
+      "aliases": ["v"],
+      "summary": "Run pipeline until verify (auto-verify by default).",
+      "positional": ["source"],
+      "options": {
+        "source": {
+          "type": "string",
+          "repeatable": true,
+          "required": true,
+          "description": "Path to verify."
+        },
+        "auto": {
+          "type": "boolean",
+          "description": "Enable auto-verify (default true)."
+        },
+        "manual": {
+          "type": "boolean",
+          "description": "Disable auto-verify."
+        },
+        "task": {
+          "type": "string",
+          "description": "Optional task label."
+        },
+        "run_id": {
+          "type": "string",
+          "description": "Custom run id."
+        },
+        "full": {
+          "type": "boolean",
+          "description": "Force full pipeline mode."
+        },
+        "lite": {
+          "type": "boolean",
+          "description": "Force lite pipeline mode."
+        }
+      },
+      "examples": [
+        "/verify /data/inbox",
+        "/verify /data/inbox --manual"
+      ]
+    },
+    {
+      "name": "teach",
+      "aliases": ["t"],
+      "summary": "Run pipeline until teaching units are created.",
+      "positional": ["source"],
+      "options": {
+        "source": {
+          "type": "string",
+          "repeatable": true,
+          "required": true,
+          "description": "Path for teaching units."
+        },
+        "quality": {
+          "type": "boolean",
+          "description": "Enable teach-quality step."
+        },
+        "curriculum": {
+          "type": "boolean",
+          "description": "Enable curriculum ordering."
+        },
+        "task": {
+          "type": "string",
+          "description": "Optional task label."
+        },
+        "run_id": {
+          "type": "string",
+          "description": "Custom run id."
+        },
+        "full": {
+          "type": "boolean",
+          "description": "Force full pipeline mode."
+        },
+        "lite": {
+          "type": "boolean",
+          "description": "Force lite pipeline mode."
+        }
+      },
+      "examples": [
+        "/teach /data/inbox --quality --curriculum"
+      ]
+    },
+    {
+      "name": "train",
+      "aliases": ["tr"],
+      "summary": "Run pipeline until train with explicit engine choice.",
+      "positional": ["source"],
+      "options": {
+        "source": {
+          "type": "string",
+          "repeatable": true,
+          "required": true,
+          "description": "Path for training data."
+        },
+        "engine": {
+          "type": "string",
+          "allowed": ["auto", "stub", "unsloth", "transformers", "nemo"],
+          "description": "Training engine."
+        },
+        "model_id": {
+          "type": "string",
+          "description": "Model id."
+        },
+        "output_dir": {
+          "type": "string",
+          "description": "Output directory."
+        },
+        "dataset": {
+          "type": "string",
+          "description": "Override dataset path."
+        },
+        "arg": {
+          "type": "string",
+          "repeatable": true,
+          "description": "Extra training args (repeatable)."
+        },
+        "real": {
+          "type": "boolean",
+          "description": "Force real training."
+        },
+        "stub": {
+          "type": "boolean",
+          "description": "Force stub training."
+        },
+        "task": {
+          "type": "string",
+          "description": "Optional task label."
+        },
+        "run_id": {
+          "type": "string",
+          "description": "Custom run id."
+        },
+        "full": {
+          "type": "boolean",
+          "description": "Force full pipeline mode."
+        },
+        "lite": {
+          "type": "boolean",
+          "description": "Force lite pipeline mode."
+        }
+      },
+      "examples": [
+        "/train /data/inbox --engine unsloth --model-id mistral-7b",
+        "/train /data/inbox --stub"
+      ]
+    },
+    {
+      "name": "status",
+      "aliases": ["st"],
+      "summary": "Show task list or pipeline status for a run.",
+      "positional": [],
+      "options": {
+        "run_id": {
+          "type": "string",
+          "description": "Show status for run id."
+        },
+        "overview": {
+          "type": "boolean",
+          "description": "Show overview report."
+        }
+      },
+      "examples": [
+        "/status",
+        "/status --run-id overnight_20260112_021701_batch01",
+        "/status --overview"
+      ]
+    }
+  ]
+}

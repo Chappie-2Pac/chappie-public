@@ -1,0 +1,12 @@
+{
+  "exclude_dirs": [
+    ".venv",
+    ".git",
+    "__pycache__",
+    ".pytest_cache",
+    "unsloth_compiled_cache"
+  ],
+  "exclude_file_patterns": [
+    "*.pyc"
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "description": "Small multi-source semantic review regression fixture.",
+  "manual_sample_size": 3,
+  "manual_review_dimensions": [
+    "source_faithfulness",
+    "specificity",
+    "completeness",
+    "no_invented_claims",
+    "duplicate_free"
+  ],
+  "thresholds": {
+    "min_statement_recall": 1.0,
+    "min_quote_recall": 1.0,
+    "min_source_coverage": 1.0,
+    "max_forbidden_matches": 0,
+    "max_duplicate_ratio": 0.0,
+    "require_provenance": true
+  },
+  "documents": [
+    {
+      "source": "engine.md",
+      "min_units": 1,
+      "min_chunk_coverage": 1.0,
+      "required_statements": [
+        {"id": "rust-provenance", "phrases": ["Rust engine preserves source provenance"]}
+      ],
+      "required_quotes": ["Rust engine preserves source provenance."],
+      "forbidden_phrases": ["invented engine capability"]
+    },
+    {
+      "source": "pipeline.md",
+      "min_units": 1,
+      "min_chunk_coverage": 1.0,
+      "required_statements": [
+        {"id": "pipeline-gate", "phrases": ["export gate blocks unreviewed units"]}
+      ],
+      "required_quotes": ["The export gate blocks unreviewed units."],
+      "forbidden_phrases": ["autonomous network action"]
+    },
+    {
+      "source": "security.md",
+      "min_units": 1,
+      "min_chunk_coverage": 1.0,
+      "required_statements": [
+        {"id": "access-guard", "phrases": ["Access Guard requires explicit intent"]}
+      ],
+      "required_quotes": ["Access Guard requires explicit intent."],
+      "forbidden_phrases": ["silent network access"]
+    }
+  ]
+}

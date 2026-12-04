@@ -1,0 +1,56 @@
+id: compare_synthesize
+version: 1.0
+difficulty: medium
+
+description: >
+  Compare two source specs and synthesize an improved "C" version.
+
+inputs:
+  source:
+    type: repository
+    path: .
+
+capabilities_required:
+  - analyze
+  - compare
+  - suggest
+  - structure
+
+constraints:
+  allow_suggestions: true
+  allow_code_changes: false
+  allow_goal_inference: false
+  require_traceability: true
+
+steps:
+  - id: compare_inputs
+    action: compare.files
+    a_path: assistants/assistant_builder/README.md
+    b_path: assistants/chappie_trainer/seed_notes.md
+    max_chars: 8000
+    output: comparison
+
+  - id: synthesize
+    action: llm.generate
+    instruction: >
+      Compare A and B and produce:
+      1) Key differences,
+      2) Risks or gaps,
+      3) A synthesized "C" spec that merges the best parts.
+      Use only facts from A and B.
+    context_keys:
+      - comparison
+    use_tools: true
+    tools:
+      - project.read_file
+    output: synthesis
+
+outputs:
+  artifacts:
+    - type: llm_output
+      name: compare_and_synthesize
+      format: markdown
+      source_key: synthesis
+
+storage:
+  save_to: storage/artifacts/workflow_examples
