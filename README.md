@@ -298,7 +298,7 @@ The training path continues from those curated units into GPU-first fine-tuning.
 ## Dataset lineage index
 
 - Every pipeline run now appends a summary line to `storage/dataset_versions.jsonl`, capturing `run_id`, `lineage_id`, dataset hash/size/count, and the path to the recorded snapshot so you can scan lineage history without opening every workspace.
-- The Dataset Explorer still hydrates the full `dataset_version.json` from each workspace, but the index lets you cross-reference runs in reporting tools or in reporting tools that only need the metadata.
+- The Dataset Explorer still hydrates the full `dataset_version.json` from each workspace, but the index lets you cross-reference runs in reporting tools that only need the metadata.
 - Inspect the index interactively with `python scripts/dataset_index.py --latest 5` or filter by `--run-id`/`--lineage-id` to trace a specific run without opening each workspace.
 - Use `python scripts/run_model_index.py --latest 5` (or `--run-id`/`--model-id`) to read the run→dataset→model mapping generated per training run.
 
