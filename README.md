@@ -1,6 +1,8 @@
 # Chappie 1.0
 Chappie_1.0
 
+[![CI](https://github.com/Chappie-2Pac/chappie-public/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Chappie-2Pac/chappie-public/actions/workflows/ci.yml)
+
 Chappie is a modular orchestration system for LLM work: harvest data, curate, transcribe, build teaching units,
 and keep everything traceable. It is GPU-first, layered, and non-autonomous by design. This 1.0 release contains
 the complete public source tree; runtime data, model weights, caches, and
