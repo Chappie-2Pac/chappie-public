@@ -77,7 +77,12 @@ def _severity(flags: list[str]) -> int:
     weights = {
         "review_extractive_fidelity": 100,
         "review_source_incomplete": 95,
+        "review_incomplete_boundary": 94,
         "review_boundary": 90,
+        "review_start_boundary": 89,
+        "review_parent_start_boundary": 88,
+        "review_parent_end_boundary": 88,
+        "review_internal_duplicate": 86,
         "review_encoding": 80,
         "review_source_noise": 75,
         "review_duplicate": 70,
@@ -114,6 +119,10 @@ def _release_ready(record: dict[str, Any]) -> bool:
     if record.get("output_truncated") is True:
         return False
     if record.get("input_boundary_safe") is False or record.get("output_boundary_safe") is False:
+        return False
+    if record.get("input_start_boundary_safe") is False or record.get("input_end_boundary_safe") is False:
+        return False
+    if record.get("source_chunk_start_boundary_safe") is False or record.get("source_chunk_end_boundary_safe") is False:
         return False
     if str(record.get("decision") or "").strip().casefold() in {"drop", "reject", "rejected"}:
         return False

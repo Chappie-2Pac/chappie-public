@@ -125,12 +125,20 @@ def semantic_chunks(
         if end <= start:
             end = min(start + max_chars, length)
         chunk = text[start:end]
+        start_boundary_safe = _is_semantic_boundary(text, start) if start else True
+        end_boundary_safe = _is_semantic_boundary(text, end)
         chunks.append(
             {
                 "text": chunk,
                 "char_start": start,
                 "char_end": end,
-                "boundary_safe": _is_semantic_boundary(text, end),
+                # ``boundary_safe`` is the complete teaching-unit invariant:
+                # both ends must be semantic boundaries.  Keep the two
+                # directional values as explicit evidence so overlap windows
+                # cannot silently look standalone-safe.
+                "start_boundary_safe": start_boundary_safe,
+                "end_boundary_safe": end_boundary_safe,
+                "boundary_safe": start_boundary_safe and end_boundary_safe,
                 "overlap_chars": 0 if not chunks else max(0, chunks[-1]["char_end"] - start),
             }
         )

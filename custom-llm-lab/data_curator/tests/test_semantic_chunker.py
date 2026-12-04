@@ -53,8 +53,21 @@ def test_hard_cut_before_punctuation_is_not_claimed_safe():
     chunks = semantic_chunks(text, max_chars=20, overlap_chars=0)
     assert chunks[0]["char_end"] == 20
     assert chunks[0]["text"] == "x" * 20
+    assert chunks[0]["start_boundary_safe"] is True
+    assert chunks[0]["end_boundary_safe"] is False
     assert chunks[0]["boundary_safe"] is False
-    assert chunks[-1]["boundary_safe"] is True
+    assert chunks[-1]["end_boundary_safe"] is True
+    assert chunks[-1]["start_boundary_safe"] is False
+    assert chunks[-1]["boundary_safe"] is False
+
+
+def test_overlap_window_exposes_unsafe_start_boundary():
+    text = "First sentence contains enough facts for a teaching unit. " * 20
+    chunks = semantic_chunks(text, max_chars=180, overlap_chars=40)
+    assert len(chunks) > 1
+    assert chunks[0]["start_boundary_safe"] is True
+    assert any(item["start_boundary_safe"] is False for item in chunks[1:])
+    assert any(item["boundary_safe"] is False for item in chunks[1:])
 
 
 def test_long_corruption_gap_does_not_create_sliding_mini_chunks():

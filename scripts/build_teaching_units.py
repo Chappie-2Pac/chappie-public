@@ -20,7 +20,7 @@ from typing import Any, Dict, Iterable, List, Optional
 _DATA_CURATOR = Path(__file__).resolve().parents[1] / "custom-llm-lab" / "data_curator"
 if str(_DATA_CURATOR) not in sys.path:
     sys.path.insert(0, str(_DATA_CURATOR))
-from semantic_chunker import semantic_chunks
+from semantic_chunker import _is_semantic_boundary, semantic_chunks
 
 
 DEFAULT_ALLOWED_EXT = {".md", ".txt", ".rst", ".pdf"}
@@ -652,6 +652,42 @@ def _unit_provenance(
     }
 
 
+def _parent_boundary_metadata(section: Section) -> Dict[str, object]:
+    """Validate boundaries inherited from an upstream JSONL chunk.
+
+    The local child window starts at zero relative to ``section.body``.  That
+    does not prove that the upstream parent chunk started at a sentence or
+    paragraph boundary.  Preserve explicit safety values when the referenced
+    source file is available; leave them absent when the parent coordinate
+    system cannot be verified locally.
+    """
+
+    start = section.source_chunk_char_start
+    end = section.source_chunk_char_end
+    if start is None and end is None:
+        return {}
+    path = Path(section.source_path or section.source)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return {}
+    result: Dict[str, object] = {}
+    if start is not None and 0 <= start <= len(text):
+        result["source_chunk_start_boundary_safe"] = bool(
+            _is_semantic_boundary(text, start) if start else True
+        )
+    if end is not None and 0 <= end <= len(text):
+        result["source_chunk_end_boundary_safe"] = bool(
+            _is_semantic_boundary(text, end)
+        )
+    if "source_chunk_start_boundary_safe" in result and "source_chunk_end_boundary_safe" in result:
+        result["source_chunk_boundary_safe"] = bool(
+            result["source_chunk_start_boundary_safe"]
+            and result["source_chunk_end_boundary_safe"]
+        )
+    return result
+
+
 def _iter_sections(
     *,
     input_jsonl: Optional[Path],
@@ -793,6 +829,12 @@ def build_units(
             record["source_sha256"] = section.source_sha256
             record["extraction_method"] = section.extraction_method or "local_text"
             record["repair_status"] = "unchanged"
+            record["input_start_boundary_safe"] = bool(
+                window.get("start_boundary_safe", True)
+            )
+            record["input_end_boundary_safe"] = bool(
+                window.get("end_boundary_safe", window.get("boundary_safe", False))
+            )
             record["input_boundary_safe"] = bool(window.get("boundary_safe", False))
             record["output_boundary_safe"] = True
             record["output_truncated"] = notes_truncated
@@ -809,6 +851,7 @@ def build_units(
                     window_text=window_text,
                 )
             )
+            record.update(_parent_boundary_metadata(section))
             if any(
                 value is not None
                 for value in (

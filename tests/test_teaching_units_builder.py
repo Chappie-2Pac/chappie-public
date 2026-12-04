@@ -63,7 +63,10 @@ def test_long_input_uses_readable_boundaries_and_preserves_chunk_metadata(tmp_pa
     records = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
     assert len(records) > 1
     assert all(len(record["input"]) <= 120 for record in records)
-    assert all(record["input_boundary_safe"] for record in records)
+    assert all(record["input_end_boundary_safe"] for record in records)
+    assert records[0]["input_start_boundary_safe"] is True
+    assert any(record["input_start_boundary_safe"] is False for record in records[1:])
+    assert any(record["input_boundary_safe"] is False for record in records[1:])
     assert all(record["chunk_total"] == len(records) for record in records)
     assert all(record["source_path"] == str(sample) for record in records)
     assert all(record["source_file"] == sample.name for record in records)
@@ -91,6 +94,44 @@ def test_builder_marks_hard_cut_before_punctuation_for_review(tmp_path):
     records = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
     assert records
     assert records[0]["input_boundary_safe"] is False
+
+
+def test_jsonl_builder_preserves_unsafe_parent_boundary_evidence(tmp_path):
+    source = tmp_path / "parent.txt"
+    content = "The first sentence contains a long source fact. The second sentence is also useful."
+    source.write_text(content, encoding="utf-8")
+    parent_start = content.index("sentence", 4)
+    input_jsonl = tmp_path / "parent.jsonl"
+    input_jsonl.write_text(
+        json.dumps(
+            {
+                "text": content[parent_start:],
+                "source_path": str(source),
+                "source_file": source.name,
+                "source_sha256": "a" * 64,
+                "source_chunk_char_start": parent_start,
+                "source_chunk_char_end": len(content),
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "teaching_units.jsonl"
+    subprocess.run(
+        [
+            sys.executable,
+            str(Path("scripts") / "build_teaching_units.py"),
+            "--input-jsonl", str(input_jsonl),
+            "--output", str(output),
+            "--min-chars", "10",
+        ],
+        check=True,
+    )
+    records = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+    assert records
+    assert records[0]["source_chunk_start_boundary_safe"] is False
+    assert records[0]["source_chunk_end_boundary_safe"] is True
+    assert records[0]["source_chunk_boundary_safe"] is False
 
 
 def test_skipped_short_windows_do_not_create_phantom_chunk_gaps(tmp_path):

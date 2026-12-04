@@ -61,8 +61,25 @@ STOPWORDS = frozenset(
 DEFAULT_MIN_OUTPUT_SUPPORT = 0.5
 DEFAULT_MIN_SOURCE_COVERAGE = 0.75
 MIN_SINGLE_BULLET_REVIEW_CHARS = 800
+INTERNAL_DUPLICATE_NGRAM_SIZE = 8
 SOURCE_NUMERIC_LIST_ITEM_RE = re.compile(
     r"(?m)^[ \t]*(?P<marker>\d+[.)])[ \t]+(?P<content>\S.*)$"
+)
+
+# A final subordinate clause is a high-signal sign that a semantic chunk ended
+# at a bad boundary.  The matcher is deliberately small and conservative: a
+# complete clause such as ``While X is ..., Y ...`` is not routed because it
+# contains the separating comma.
+INCOMPLETE_CLAUSE_START_RE = re.compile(
+    r"^\s*(?:while|although|because|since|unless|whereas|if|when|"
+    r"während|obwohl|weil|da|wenn)\b",
+    re.IGNORECASE | re.UNICODE,
+)
+TRAILING_CONNECTOR_RE = re.compile(
+    r"(?:\b(?:and|or|but|because|while|which|that|if|when|although|since|"
+    r"with|to|of|for|in|on|into|from|und|oder|aber|weil|während|obwohl|"
+    r"wenn|mit|zu|von|für|auf)\s*|[,;:])$",
+    re.IGNORECASE | re.UNICODE,
 )
 
 # These are deliberately high-signal course boilerplate phrases.  A generic
@@ -175,6 +192,146 @@ def source_text_for_record(record: dict[str, Any]) -> str:
 def output_text_for_record(record: dict[str, Any]) -> str:
     value = record.get("output")
     return value.strip() if isinstance(value, str) else ""
+
+
+def _output_token_sequence(text: str) -> list[str]:
+    return [token.casefold() for token in TOKEN_RE.findall(text)]
+
+
+def _output_bullet_blocks(text: str) -> list[str]:
+    blocks = re.split(r"(?m)(?=^\s*(?:[-*+•]|\d+[.)])\s+)", text.strip())
+    return [
+        re.sub(r"^\s*(?:[-*+•]|\d+[.)])\s+", "", block).strip()
+        for block in blocks
+        if block.strip()
+    ]
+
+
+def internal_duplicate_flags(
+    record: dict[str, Any],
+    *,
+    ngram_size: int = INTERNAL_DUPLICATE_NGRAM_SIZE,
+) -> tuple[list[str], dict[str, Any]]:
+    """Detect repeated, ordered content spans inside one teaching unit.
+
+    The existing duplicate gate compares *different* records.  Extractive
+    transcript units can still contain the same sentence block twice (for
+    example once with click markers and once as clean narration), so that
+    cross-record check cannot see the defect.  This detector is intentionally
+    lexical and review-only: a repeated eight-token span is evidence for a
+    human duplicate-free decision, not an automatic rejection.
+    """
+
+    output = output_text_for_record(record)
+    tokens = _output_token_sequence(output)
+    result: dict[str, Any] = {
+        "method": "ordered_internal_duplicate_ngram",
+        "applicable": bool(tokens) and ngram_size > 0,
+        "ngram_size": ngram_size,
+        "output_token_count": len(tokens),
+        "duplicate_ngram_count": 0,
+        "duplicate_occurrence_count": 0,
+        "duplicate_ngram_examples": [],
+        "duplicate_bullet_pair_count": 0,
+        "duplicate_bullet_pair_examples": [],
+    }
+    if not result["applicable"] or len(tokens) < ngram_size:
+        result["applicable"] = False
+        result["reason"] = "insufficient_output_tokens"
+        return [], result
+
+    positions: dict[tuple[str, ...], list[int]] = {}
+    for start in range(len(tokens) - ngram_size + 1):
+        gram = tuple(tokens[start : start + ngram_size])
+        # Ignore spans made almost entirely from function words.  This keeps
+        # ordinary repeated narration such as ``the ... of the ...`` from
+        # dominating the review queue while retaining technical phrases.
+        meaningful = [token for token in gram if token not in STOPWORDS]
+        if len(meaningful) < 3:
+            continue
+        positions.setdefault(gram, []).append(start)
+
+    duplicate_groups: list[tuple[tuple[str, ...], list[int]]] = []
+    for gram, starts in positions.items():
+        non_overlapping: list[int] = []
+        for start in starts:
+            if not non_overlapping or start - non_overlapping[-1] >= ngram_size:
+                non_overlapping.append(start)
+        if len(non_overlapping) >= 2:
+            duplicate_groups.append((gram, non_overlapping))
+
+    duplicate_groups.sort(key=lambda value: (value[1][0], value[0]))
+    examples = [
+        {"text": " ".join(gram), "token_positions": starts[:4]}
+        for gram, starts in duplicate_groups[:8]
+    ]
+    result["duplicate_ngram_count"] = len(duplicate_groups)
+    result["duplicate_occurrence_count"] = sum(
+        len(starts) for _gram, starts in duplicate_groups
+    )
+    result["duplicate_ngram_examples"] = examples
+    blocks = _output_bullet_blocks(output)
+    similar_pairs: list[dict[str, Any]] = []
+    for left_index, left in enumerate(blocks):
+        left_tokens = set(_output_token_sequence(left))
+        if len(left) < 50 or len(left_tokens) < 8:
+            continue
+        for right_index in range(left_index + 3, len(blocks)):
+            right = blocks[right_index]
+            right_tokens = set(_output_token_sequence(right))
+            if len(right) < 50 or len(right_tokens) < 8:
+                continue
+            union = left_tokens | right_tokens
+            jaccard = len(left_tokens & right_tokens) / len(union) if union else 0.0
+            # Token Jaccard is deliberately used instead of an expensive
+            # character edit-distance comparison.  It remains explainable,
+            # language-neutral, and keeps the full-corpus gate tractable.
+            if jaccard >= 0.75:
+                similar_pairs.append(
+                    {
+                        "left_bullet": left_index,
+                        "right_bullet": right_index,
+                        "token_jaccard": round(jaccard, 6),
+                    }
+                )
+    result["duplicate_bullet_pair_count"] = len(similar_pairs)
+    result["duplicate_bullet_pair_examples"] = similar_pairs[:8]
+    return (
+        ["review_internal_duplicate"]
+        if duplicate_groups or similar_pairs
+        else []
+    ), result
+
+
+def _last_bullet_or_text_block(text: str) -> str:
+    blocks = re.split(r"(?m)(?=^\s*(?:[-*+•]|\d+[.)])\s+)", text.strip())
+    tail = next((block.strip() for block in reversed(blocks) if block.strip()), "")
+    return re.sub(r"^\s*(?:[-*+•]|\d+[.)])\s+", "", tail)
+
+
+def incomplete_boundary_flags(record: dict[str, Any]) -> tuple[list[str], dict[str, Any]]:
+    """Route obvious dangling source/output boundaries to semantic review."""
+
+    source = source_text_for_record(record)
+    output = output_text_for_record(record)
+    result: dict[str, Any] = {
+        "method": "terminal_clause_boundary_check",
+        "applicable": bool(source or output),
+        "reasons": [],
+        "source_tail": _last_bullet_or_text_block(source)[-240:] if source else "",
+        "output_tail": _last_bullet_or_text_block(output)[-240:] if output else "",
+    }
+    for label, text in (("source", source), ("output", output)):
+        tail = _last_bullet_or_text_block(text)
+        if not tail:
+            continue
+        normalized = " ".join(tail.split())
+        if INCOMPLETE_CLAUSE_START_RE.search(normalized) and "," not in normalized:
+            result["reasons"].append(f"{label}_subordinate_clause")
+        if TRAILING_CONNECTOR_RE.search(normalized.rstrip(".!?")):
+            result["reasons"].append(f"{label}_trailing_connector")
+    result["reasons"] = list(dict.fromkeys(result["reasons"]))
+    return (["review_incomplete_boundary"] if result["reasons"] else []), result
 
 
 def quality_text_for_record(record: dict[str, Any]) -> str:

@@ -18,8 +18,11 @@ try:  # direct script execution
     from teaching_unit_quality import (
         DEFAULT_MIN_OUTPUT_SUPPORT,
         DEFAULT_MIN_SOURCE_COVERAGE,
+        INTERNAL_DUPLICATE_NGRAM_SIZE,
         course_meta_flags,
         extractive_source_coverage,
+        incomplete_boundary_flags,
+        internal_duplicate_flags,
         output_grounding_flags,
         quality_text_for_record,
     )
@@ -27,8 +30,11 @@ except ImportError:  # package import from the repository root
     from .teaching_unit_quality import (
         DEFAULT_MIN_OUTPUT_SUPPORT,
         DEFAULT_MIN_SOURCE_COVERAGE,
+        INTERNAL_DUPLICATE_NGRAM_SIZE,
         course_meta_flags,
         extractive_source_coverage,
+        incomplete_boundary_flags,
+        internal_duplicate_flags,
         output_grounding_flags,
         quality_text_for_record,
     )
@@ -405,6 +411,12 @@ def _review_flags(
     )
     if item.get("output_truncated") is True or boundary_metadata_missing:
         flags.append("review_boundary")
+    if item.get("input_start_boundary_safe") is False:
+        flags.append("review_start_boundary")
+    if item.get("source_chunk_start_boundary_safe") is False:
+        flags.append("review_parent_start_boundary")
+    if item.get("source_chunk_end_boundary_safe") is False:
+        flags.append("review_parent_end_boundary")
     flags.extend(course_meta_flags(text))
     if any(marker in text for marker in ("\ufffd", "\ufeff", "\x00")):
         flags.append("review_encoding")
@@ -507,6 +519,13 @@ def main() -> None:
         "teaching_unit_extractive_review": 0,
         "teaching_unit_extractive_method": "deterministic_extractive_source_coverage",
         "teaching_unit_extractive_min_source_coverage": args.min_source_coverage,
+        "teaching_unit_internal_duplicate_checked": 0,
+        "teaching_unit_internal_duplicate_review": 0,
+        "teaching_unit_internal_duplicate_method": "ordered_internal_duplicate_ngram",
+        "teaching_unit_internal_duplicate_ngram_size": INTERNAL_DUPLICATE_NGRAM_SIZE,
+        "teaching_unit_boundary_checked": 0,
+        "teaching_unit_boundary_review": 0,
+        "teaching_unit_boundary_method": "terminal_clause_boundary_check",
     }
 
     with output_path.open("w", encoding="utf-8") as out:
@@ -569,6 +588,10 @@ def main() -> None:
                 item,
                 min_source_coverage=args.min_source_coverage,
             )
+            internal_duplicate_review_flags, internal_duplicate_evidence = internal_duplicate_flags(
+                item,
+            )
+            boundary_review_flags, boundary_evidence = incomplete_boundary_flags(item)
             flags = _review_flags(
                 item,
                 text,
@@ -583,6 +606,10 @@ def main() -> None:
                 flags = list(dict.fromkeys(flags))
             flags.extend(flag for flag in classification_flags if flag not in flags)
             flags.extend(flag for flag in extractive_flags if flag not in flags)
+            flags.extend(
+                flag for flag in internal_duplicate_review_flags if flag not in flags
+            )
+            flags.extend(flag for flag in boundary_review_flags if flag not in flags)
             flags.extend(flag for flag in _source_integrity_flags(item) if flag not in flags)
             if keyword_metadata_missing and "review_keyword_missing" not in flags:
                 flags.append("review_keyword_missing")
@@ -598,6 +625,16 @@ def main() -> None:
                 if extractive_flags:
                     stats["teaching_unit_extractive_review"] += 1
                 item["teaching_unit_extractive_evidence"] = extractive_evidence
+            if internal_duplicate_evidence["applicable"]:
+                stats["teaching_unit_internal_duplicate_checked"] += 1
+                if internal_duplicate_review_flags:
+                    stats["teaching_unit_internal_duplicate_review"] += 1
+                item["teaching_unit_internal_duplicate_evidence"] = internal_duplicate_evidence
+            if boundary_evidence["applicable"]:
+                stats["teaching_unit_boundary_checked"] += 1
+                if boundary_review_flags:
+                    stats["teaching_unit_boundary_review"] += 1
+                item["teaching_unit_boundary_evidence"] = boundary_evidence
             item["quality_flags"] = flags
             review_flags = [flag for flag in flags if not flag.startswith("info_")]
             item["quality_status"] = "review" if review_flags else "accepted"
