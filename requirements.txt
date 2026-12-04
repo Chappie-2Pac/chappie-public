@@ -1,5 +1,5 @@
 # Core runtime
-python-dotenv>=1.0.0
+python-dotenv>=1.2.4
 
 # Data validation & schemas (leichtgewichtig, stabil)
 pydantic>=2.12.5
