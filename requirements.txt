@@ -29,7 +29,7 @@ pdfminer.six>=20221105
 # Optional: LLM/transformers stack + helpers
 # Install explicitly with: python scripts/bootstrap_chappie.py --pip-extra llm
 requests>=2.31.0
-tqdm>=4.66
+tqdm>=4.70.1
 
 # Optional: rust chunk/dedup engines (binaries built via cargo)
 # See rust_tools/chappie_chunk_engine and rust_tools/chappie_dedup_engine (produce release binaries).
