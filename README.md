@@ -62,12 +62,20 @@ It validates every bundled workflow and prints one JSON receipt in under a few
 seconds. Optional connectors, model downloads, and training extras are not
 required for this verified first path.
 
+The offline demo, default Rust engines, and workflow path above are the
+CI-verified public core. The following connectors, hub, harvesting, and LLM-UI
+entries are optional integrations; they are not required for the default proof
+and may need extra services, models, or hardware.
+
 ## What Chappie does
 
 - Runs a CLI with a start menu, letter shortcuts, and a layered status UI.
 - Executes the integrated LLM data pipeline (lite/full) for scan -> transcribe -> curate -> teach -> train.
 - Runs YAML workflows for repeatable tasks and artifacts.
 - Provides TUI builders for pipeline + workflow presets with auto-preflight.
+
+### Optional integrations and extended components
+
 - Runs connectors for filewatch/chatlog/webhook/web_search/torrent/email ingestion.
 - Runs a hub server/client with device pairing for multi-device orchestration.
 - Harvests internet sources (SearxNG / DuckDuckGo / qBittorrent / qBittorrent CLI / Archie / FTP-Auto / FTP / Veronica / Gopher) behind Access Guard.
