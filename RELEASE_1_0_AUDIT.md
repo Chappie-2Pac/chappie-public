@@ -7,7 +7,7 @@ inhaltlich zusammengestellten Quellenordner voraus: Nach dieser Auswahl darf
 Massendaten weder automatische Relevanzklassifikation noch semantische
 Perfektion. Ein grüner Pytest-Lauf allein gilt nicht als Release-Freigabe.
 
-## Latest recheck (2026-12-04; technische Fixbasis `6db3a3e`)
+## Latest recheck (2026-12-04; technische Fixbasis `0b8d9fe`)
 
 Diese aktuelle Bilanz dokumentiert den technischen Kandidaten, nicht eine
 menschliche Semantikfreigabe. Der source-gebundene Handoff ist immer nach dem
@@ -20,20 +20,20 @@ erneut an den vollständigen Endstand gebunden.
   Die neue Boundary-Provenienz ist explizit: 2.279 Units haben sichere Parent-
   Start- und Endgrenzen, 1.963 eine unsichere Parent-Startgrenze, 479 eine
   unsichere Parent-Endgrenze und 105 beides unsicher.
-- Das aktuelle Quality-Gate v44 behält alle 4.826 Units fail-closed zur
-  weiteren Verarbeitung: 1.005 `accepted`, 3.821 `review`, 0 `rejected`.
+- Das aktuelle Quality-Gate v51 behält alle 4.826 Units fail-closed zur
+  weiteren Verarbeitung: 1.006 `accepted`, 3.820 `review`, 0 `rejected`.
   Es routet 2.068 unsichere Parent-Starts, 584 unsichere Parent-Enden, 1.401
-  Boundary-Fälle, 906 interne Wiederholungsverdachte und 276 unvollständige
+  Boundary-Fälle, 906 interne Wiederholungsverdachte und 257 unvollständige
   Satz-/Klauselenden in Review. Die interne Duplikatprüfung ist bewusst ein
   Hochsignal-Detektor und ersetzt keine menschliche Bedeutungsprüfung.
-- Das aktuelle release-ready Review-Packet v45 enthält 220 Items: 200 reale,
+- Das aktuelle release-ready Review-Packet v52 enthält 220 Items: 200 reale,
   deterministisch akzeptierte Nicht-Control-Units, 10 positive Controls und 10
   absichtlich negative Review-Controls. Alle 220 Entscheidungen sind
   `pending`; Preflight und Packet-Validierung sind `ok` (210 clean, 10 risk),
   aber `human_gate=blocked` und `promotion=blocked`. Packet-SHA256:
-  `d7ba49cb79b2d8075489d726200f8746ce346c6b1da675014d5206b217cd4e6d`;
+  `e6bc219ce2e2cf7846798fd841ad2a1feb75592628e9bfb9e71bce400370aada`;
   Records-SHA256:
-  `772df9c55cc1108c401155e86d7e20164e47bc1470a151c4ce7b2397f8b9e5fd`.
+  `31261d71cfc361951eeca5f55c6b824dd83019ab274d06689dc5e7100c38e98a`.
 - Die unabhängige automatisierte Gegenprüfung des früheren Packets fand echte
   Fehlerklassen: innerhalb einer Unit wiederholte Blöcke, abgeschnittene
   subordinate Klauseln und Parent-Spans, die mitten in Satz oder Klausel
@@ -46,10 +46,18 @@ erneut an den vollständigen Endstand gebunden.
   vollständige JSONL-Evidenz, Control-Gold-Urheberschaft und die feste
   Untergrenze von 200 akzeptierten realen Nicht-Controls. Attestations sind
   eine operative Auditspur, kein kryptographischer Identitätsbeweis.
-- Nach den aktuellen Änderungen bestehen Root-Pytest mit `635 passed, 1
-  skipped`, `testsuite.py` mit `556 passed` und die Data-Curator-Tests mit `79
-  passed`. Der source-only Download-Kandidat `0.9.0-rc10` enthält 613 Dateien,
-  davon 33 bewusst ausgeschlossene interne/Legacy-Dateien.
+- Eine aktuelle Packet-Stichprobe fand einen False Positive des Klausel-Detektors
+  bei einem vollständigen Satz mit terminalem `that`. Commit `0b8d9fe` entfernt
+  dieses schwache Signal; echte dangling clauses bleiben Review-pflichtig. Der
+  Handoff vergleicht Control-Gold nun nur noch über Entscheidung und fünf
+  Rubrikdimensionen, nicht über Reviewer-Metadaten. Ein vollständiger Fixture-
+  Handoff mit korrektem Agreement passiert diesen Gate-Pfad jetzt mit
+  `human_gate=pass`; der reale Goldstandard bleibt mangels echter Reviewer
+  weiterhin `blocked`.
+- Nach den aktuellen Änderungen bestehen Root-Pytest mit `637 passed, 1
+  skipped`, `testsuite.py` mit `558 passed` und die Data-Curator-Tests mit `79
+  passed`. Der aktuelle source-only Download-Kandidat `0.9.0-rc12` enthält 614
+  Dateien, davon 33 bewusst ausgeschlossene interne/Legacy-Dateien.
 - Der erste Frischinstallationsversuch deckte einen echten CUDA-Dependency-Bug
   auf: die unbeschränkte `llm`-Abhängigkeit installierte Torch `2.14.1+cu130`,
   während CTranslate2/faster-whisper `libcublas.so.12` benötigt; der GPU-Smoke
