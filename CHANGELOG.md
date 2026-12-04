@@ -1,5 +1,11 @@
 # Chappie changelog
 
+## 1.0.4 — portable manual installation
+
+- Upgrade the packaging toolchain in the documented manual setup so older
+  system-Pip versions build and identify the package correctly.
+- Keep the package and runtime identity versions synchronized at 1.0.4.
+
 ## 1.0.3 — reproducible offline verification release
 
 - Clarified the proprietary evaluation-only license directly in the README.

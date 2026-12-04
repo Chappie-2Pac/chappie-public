@@ -14,7 +14,7 @@ def get_self_description() -> Dict[str, object]:
     return {
         "system_name": "Chappie",
         "system_type": "non-autonomous cognitive support system",
-        "version": "1.0.3",
+        "version": "1.0.4",
         "design_principles": [
             "tool-not-agent",
             "no-self-goals",

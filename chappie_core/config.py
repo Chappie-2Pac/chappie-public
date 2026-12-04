@@ -48,7 +48,7 @@ class ChappieIdentity(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     system_name: str = "Chappie"
-    system_version: str = "1.0.3"
+    system_version: str = "1.0.4"
 
     system_type: Literal["tool", "assistant", "framework"] = "tool"
 

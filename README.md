@@ -1,5 +1,5 @@
-# Chappie 1.0.3
-Chappie_1.0.3
+# Chappie 1.0.4
+Chappie_1.0.4
 
 [![CI](https://github.com/Chappie-2Pac/chappie-public/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Chappie-2Pac/chappie-public/actions/workflows/ci.yml)
 
@@ -125,15 +125,16 @@ Manual setup:
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+python -m pip install --upgrade pip setuptools wheel
+python -m pip install -r requirements.txt
 ```
 
 For a package-style installation, install the core package first and add the
 optional media/document runtime only when those inputs are needed:
 
 ```bash
-pip install .
-pip install ".[runtime]"
+python -m pip install .
+python -m pip install ".[runtime]"
 ```
 
 Optional GPU training environment (CUDA/Unsloth/QLoRA):

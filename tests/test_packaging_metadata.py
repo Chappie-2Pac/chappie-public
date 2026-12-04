@@ -12,7 +12,8 @@ def test_packaging_license_file_is_present_and_nonempty():
 
 def test_pyproject_references_existing_license_file():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'license = { file = "LICENSE" }' in pyproject
+    assert 'license = "LicenseRef-Chappie-Proprietary"' in pyproject
+    assert 'license-files = ["LICENSE"]' in pyproject
 
 
 def test_gpu_extras_pin_linux_x86_torch_to_cuda12_compatible_release():

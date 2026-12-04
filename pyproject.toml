@@ -1,14 +1,15 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel>=0.41"]
+requires = ["setuptools>=77.0.0", "wheel>=0.41"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "chappie-core"
-version = "1.0.3"
+version = "1.0.4"
 description = "Non-autonomous reflexive core system for structured reasoning, comparison, and system design"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { file = "LICENSE" }
+license = "LicenseRef-Chappie-Proprietary"
+license-files = ["LICENSE"]
 authors = [
     { name = "Chappie Project" }
 ]
