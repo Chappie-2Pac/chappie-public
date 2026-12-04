@@ -619,6 +619,11 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
                             or report_payload.get("schema") != "teaching-source-report-v1"
                         ):
                             errors.append({"kind": "source_report_schema_invalid"})
+                        else:
+                            if records_hash and report_payload.get("records_sha256") != records_hash:
+                                errors.append({"kind": "source_report_records_hash_mismatch"})
+                            if source_report.get("records_sha256") != report_payload.get("records_sha256"):
+                                errors.append({"kind": "source_report_descriptor_records_hash_mismatch"})
                     except (OSError, json.JSONDecodeError) as exc:
                         errors.append({"kind": "source_report_invalid", "error": str(exc)})
 
@@ -929,6 +934,7 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
                             errors.append({"kind": "agreement_reviewer_metadata_missing", "reviewer": label})
                             human_gate = "blocked"
                             continue
+                        actual_review_metadata = review_metadata.get(f"reviewer_{label}")
                         if entry.get("reviewer") != reviewer_ids.get(f"reviewer_{label}"):
                             errors.append({"kind": "agreement_reviewer_identity_mismatch", "reviewer": label})
                             human_gate = "blocked"
@@ -941,6 +947,27 @@ def validate_manifest(path: Path, *, base_dir: Path | None = None) -> dict[str, 
                         if review_counts.get(f"reviewer_{label}") != len(packet_ids):
                             errors.append({"kind": "review_incomplete", "reviewer": label})
                             human_gate = "blocked"
+                        if isinstance(actual_review_metadata, dict):
+                            for field in (
+                                "packet_sha256",
+                                "records_sha256",
+                                "evidence_mode",
+                                "reviewer_kind",
+                                "role",
+                                "rubric_version",
+                                "review_attestation_version",
+                                "review_session_id",
+                                "review_started_at",
+                                "review_attestation_sha256",
+                                "review_content_sha256",
+                            ):
+                                if entry.get(field) != actual_review_metadata.get(field):
+                                    errors.append({
+                                        "kind": "agreement_reviewer_metadata_mismatch",
+                                        "reviewer": label,
+                                        "field": field,
+                                    })
+                                    human_gate = "blocked"
                     if packet_hash and agreement.get("packet_sha256") != packet_hash:
                         errors.append({"kind": "agreement_packet_hash_mismatch"})
                         human_gate = "blocked"

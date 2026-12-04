@@ -1,3 +1,4 @@
+import hashlib
 import json
 import subprocess
 import sys
@@ -349,6 +350,7 @@ def test_builder_quarantines_nul_contaminated_source_with_report(tmp_path):
     assert output.read_text(encoding="utf-8") == ""
     report = json.loads((tmp_path / "teaching_units.source-report.json").read_text(encoding="utf-8"))
     assert report["quarantined"] == 1
+    assert report["records_sha256"] == hashlib.sha256(output.read_bytes()).hexdigest()
     assert report["events"][0]["flags"] == ["source_nul"]
 
 
@@ -376,6 +378,7 @@ def test_builder_deduplicates_identical_source_bytes_by_default(tmp_path):
     assert records
     assert {record["source_file"] for record in records} == {first.name}
     report = json.loads((tmp_path / "teaching_units.source-report.json").read_text(encoding="utf-8"))
+    assert report["records_sha256"] == hashlib.sha256(output.read_bytes()).hexdigest()
     assert any("duplicate_source" in event["flags"] for event in report["events"])
 
 

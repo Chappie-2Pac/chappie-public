@@ -296,6 +296,10 @@ def build_manifest(
                 source_report_payload = load_json(source_report)
                 if source_report_payload.get("schema") != "teaching-source-report-v1":
                     errors.append("source report has an unsupported schema")
+                if source_report_payload.get("records_sha256") != records_sha256:
+                    errors.append(
+                        "source report records_sha256 does not match the full records file"
+                    )
             except (OSError, ValueError, json.JSONDecodeError) as exc:
                 errors.append(f"source report is invalid: {exc}")
             if source_report.is_file():
@@ -303,6 +307,7 @@ def build_manifest(
                     "path": str(source_report),
                     "sha256": sha256_file(source_report),
                     "schema": "teaching-source-report-v1",
+                    "records_sha256": records_sha256,
                 }
 
     if preflight.get("schema") != PREFLIGHT_SCHEMA:

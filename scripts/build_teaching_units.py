@@ -938,6 +938,11 @@ def main() -> None:
         report_path.parent.mkdir(parents=True, exist_ok=True)
         report = {
             "schema": "teaching-source-report-v1",
+            # A source report is useful as handoff evidence only when it is
+            # tied to the exact JSONL artifact produced by this builder.  The
+            # report may still contain only exceptional source events, but it
+            # must never be mistaken for an unrelated source inventory.
+            "records_sha256": hashlib.sha256(output_path.read_bytes()).hexdigest(),
             "source_count": len(source_reports),
             "quarantined": sum(item.get("action") == "quarantined" for item in source_reports),
             "skipped": sum(item.get("action") == "skipped" for item in source_reports),

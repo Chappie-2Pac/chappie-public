@@ -213,7 +213,23 @@ def _write_bound_reviews_and_fake_agreement(files: dict[str, Path]) -> None:
                 label: {
                     "reviewer": reviewer,
                     "reviewer_kind": "human_independent",
+                    "role": "review",
+                    "packet_sha256": packet_hash,
                     "records_sha256": records_hash,
+                    "evidence_mode": "full_jsonl_record",
+                    "rubric_version": "teaching-unit-rubric-v1",
+                    "review_attestation_version": "review-session-v1",
+                    "review_session_id": ("a" if reviewer == "human-a" else "b") * 32,
+                    "review_started_at": "2026-01-01T00:00:00+00:00",
+                    "review_attestation_sha256": ("a" if reviewer == "human-a" else "b") * 64,
+                    "review_content_sha256": review_label_digest({
+                        record_id: {
+                            **review,
+                            "reviewer": reviewer,
+                            "reviewed_at": "2026-01-01T00:00:00+00:00",
+                        }
+                        for record_id, review in reviews.items()
+                    }),
                 }
                 for label, reviewer in (("a", "human-a"), ("b", "human-b"))
             },
@@ -501,6 +517,47 @@ def test_handoff_rejects_changed_bound_source_file(tmp_path: Path) -> None:
     assert any(error["kind"] == "source_inventory_hash_mismatch" for error in report["errors"])
 
 
+def test_handoff_rejects_unbound_source_report(tmp_path: Path) -> None:
+    files = _fixture_files(tmp_path)
+    source_report = tmp_path / "source-report.json"
+    source_report.write_text(
+        json.dumps({
+            "schema": "teaching-source-report-v1",
+            "records_sha256": "0" * 64,
+            "source_count": 0,
+            "quarantined": 0,
+            "skipped": 0,
+            "events": [],
+        }) + "\n",
+        encoding="utf-8",
+    )
+    manifest_path = tmp_path / "handoff.json"
+    build_manifest(
+        packet_path=files["packet"],
+        records_path=files["records"],
+        preflight_path=files["preflight"],
+        validation_path=files["validation"],
+        output_path=manifest_path,
+        review_a=files["review_a"],
+        review_b=files["review_b"],
+        adjudication=tmp_path / "adjudication.json",
+        agreement=files["agreement"],
+        control_gold=files["control_gold"],
+        source_root=files["source_root"],
+        source_report=source_report,
+        artifact_run_id="source-report-binding-test",
+        source_commit="f" * 40,
+    )
+
+    report = validate_manifest(manifest_path)
+
+    assert report["status"] == "invalid"
+    assert any(
+        error["kind"] == "source_report_records_hash_mismatch"
+        for error in report["errors"]
+    )
+
+
 def test_handoff_rejects_reused_review_session_and_entry_identity(tmp_path: Path) -> None:
     files = _fixture_files(tmp_path)
     _write_bound_reviews_and_fake_agreement(files)
@@ -535,3 +592,36 @@ def test_handoff_rejects_reused_review_session_and_entry_identity(tmp_path: Path
     assert "review_session_not_independent" in kinds
     assert "review_attestation_not_independent" in kinds
     assert "review_entry_reviewer_mismatch" in kinds
+
+
+def test_handoff_rejects_agreement_metadata_not_bound_to_review_files(tmp_path: Path) -> None:
+    files = _fixture_files(tmp_path)
+    _write_bound_reviews_and_fake_agreement(files)
+    agreement = json.loads(files["agreement"].read_text(encoding="utf-8"))
+    agreement["reviewer_metadata"]["a"]["review_session_id"] = "z" * 32
+    files["agreement"].write_text(json.dumps(agreement) + "\n", encoding="utf-8")
+    manifest_path = tmp_path / "handoff.json"
+    build_manifest(
+        packet_path=files["packet"],
+        records_path=files["records"],
+        preflight_path=files["preflight"],
+        validation_path=files["validation"],
+        output_path=manifest_path,
+        review_a=files["review_a"],
+        review_b=files["review_b"],
+        adjudication=tmp_path / "adjudication.json",
+        agreement=files["agreement"],
+        control_gold=files["control_gold"],
+        source_root=files["source_root"],
+        artifact_run_id="agreement-metadata-binding-test",
+        source_commit="f" * 40,
+    )
+
+    report = validate_manifest(manifest_path)
+
+    assert report["status"] == "invalid"
+    assert any(
+        error["kind"] == "agreement_reviewer_metadata_mismatch"
+        and error["field"] == "review_session_id"
+        for error in report["errors"]
+    )
