@@ -1,6 +1,12 @@
 # Chappie changelog
 
-## 1.0.2 — recruiter-friendly offline proof
+## 1.0.3 — reproducible offline verification release
+
+- Clarified the proprietary evaluation-only license directly in the README.
+- Added a prominent model-free, GPU-free, network-free first-run demo path.
+- Kept the public release identity and runtime version synchronized at 1.0.3.
+
+## 1.0.2 — offline verification foundation
 
 - Added a model-free `scripts/demo.py` workflow-validation receipt for fresh
   checkouts.

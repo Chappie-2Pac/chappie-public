@@ -1,5 +1,5 @@
-# Chappie 1.0
-Chappie_1.0
+# Chappie 1.0.3
+Chappie_1.0.3
 
 [![CI](https://github.com/Chappie-2Pac/chappie-public/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Chappie-2Pac/chappie-public/actions/workflows/ci.yml)
 
@@ -14,6 +14,10 @@ pipeline. For a full training run, add the explicit
 without pretending that semantic human review occurred. Chappie does not
 claim automatic relevance classification or semantic perfection for arbitrary
 raw corpora. This is the source-only public 1.0 release.
+
+> **License:** Proprietary source release. The source is published for review
+> and evaluation; production use requires prior written permission. See
+> [`LICENSE`](LICENSE).
 
 ## Architecture at a glance
 
@@ -45,6 +49,18 @@ units. Python compatibility paths remain available as explicit overrides.
 - **Data engineering:** source intake → quality gates → teaching units → training export.
 - **ML operations:** optional CUDA/Unsloth/QLoRA path with deterministic stubs for offline verification.
 - **Proof:** offline tests, diagnostics, lineage reports, and reproducible release checks.
+
+### Fastest proof
+
+After the base installation, run the model-free, GPU-free, network-free demo:
+
+```bash
+python3 scripts/demo.py
+```
+
+It validates every bundled workflow and prints one JSON receipt in under a few
+seconds. Optional connectors, model downloads, and training extras are not
+required for this verified first path.
 
 ## What Chappie does
 
