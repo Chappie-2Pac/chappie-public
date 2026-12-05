@@ -126,7 +126,10 @@ Run diagnostics from the selected environment, for example
 `.venv/bin/python scripts/diagnostics.py`. `nvidia-smi` visibility and a usable
 PyTorch CUDA runtime are reported separately; a warning about visible hardware
 with unavailable CUDA blocks GPU-first paths and is not treated as a silent CPU
-fallback.
+fallback. On the base installation without the `llm` extra, the default
+Transformers provider is intentionally unavailable, so Diagnostics may exit
+with `STATUS: DEGRADED`/exit code 1; use the offline demo for the base proof or
+install `--pip-extra llm` for the CUDA LLM path.
 
 Manual setup:
 
@@ -136,6 +139,15 @@ source .venv/bin/activate
 python -m pip install --upgrade pip setuptools wheel
 python -m pip install -r requirements.txt
 ```
+
+This manual path installs Python dependencies only. Build the default Rust
+chunk/dedup engines as well (without reinstalling Python packages):
+
+```bash
+python3 scripts/bootstrap_chappie.py --skip-system --skip-pip --venv .venv
+```
+
+The Rust toolchain must be Cargo/Rustc 1.75 or newer.
 
 For a package-style installation, install the core package first and add the
 optional media/document runtime only when those inputs are needed:
@@ -156,12 +168,14 @@ The base setup stays suitable for curation, tests, and deterministic pipeline wo
 Optional llama.cpp backend (tested CPU bundle):
 
 ```bash
-python scripts/install_llama_cpp.py --variant cpu
-pip install -e ".[llama]"
+python3 scripts/install_llama_cpp.py --variant cpu
 ```
 
 The installer pins and verifies the tested release before placing `llama-cli`
-and `llama-server` in `.venv/bin`. Use `--variant cuda` only when the host
+and `llama-server` in `.venv/bin`; the standard Chappie adapter uses this local
+CLI and does not require the `llama-cpp-python` binding. If that optional Python
+binding is explicitly needed, use `--python-binding` (it may require a local
+C/C++/CMake build toolchain). Use `--variant cuda` only when the host
 driver/CUDA runtime is compatible; Chappie does not silently replace a
 requested CUDA install with a CPU build. Ollama is not required by the 1.0
 runtime and is not used by the standard pipeline.
@@ -215,8 +229,10 @@ helper processes; they are not alternative ways to start the Chappie runtime.
   ```
 - Workflows (YAML):
   ```bash
-  python scripts/run_chappie_tmux.py -- --mode workflow
+  python scripts/run_chappie_tmux.py -- --mode workflow --workflow-skip-llm
   ```
+  The bundled LLM examples require the explicit `llm` extra, a configured
+  provider, and a local model; without those prerequisites they fail closed.
 - Pipeline Builder (TUI presets + auto-preflight):
   ```bash
   python scripts/run_chappie_tmux.py -- --mode cli

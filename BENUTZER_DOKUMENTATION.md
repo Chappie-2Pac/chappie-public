@@ -62,7 +62,10 @@ Die Diagnose sollte aus der aktiven Venv gestartet werden, z. B.
 Hardware sichtbar ist; die Diagnose prüft zusätzlich, ob die PyTorch-CUDA-
 Laufzeit nutzbar ist. Bei sichtbarer Hardware, aber nicht initialisierbarem
 CUDA bleibt der GPU-first-Pfad gesperrt und es wird kein stiller CPU-Fallback
-behauptet.
+behauptet. In der Basisinstallation ohne `llm`-Extra ist der konfigurierte
+Transformers-Provider absichtlich noch nicht verfügbar; deshalb darf
+Diagnostics dort `STATUS: DEGRADED` und Exit-Code 1 melden. Für die CUDA-LLM-
+Prüfung das `llm`-Extra installieren.
 
 Kurs-Teile (12 Teile):
 Kurs Teil 2 (Advanced, 12 Teile):
@@ -206,7 +209,7 @@ python scripts/run_chappie_tmux.py -- --mode rkc-artifacts
 ### Workflow (Example-Workflows)
 Fuehrt YAML-Workflows aus `workflows/examples/` aus (PyYAML erforderlich).
 ```
-python scripts/run_chappie_tmux.py -- --mode workflow
+python scripts/run_chappie_tmux.py -- --mode workflow --workflow-skip-llm
 python scripts/run_chappie_tmux.py -- --mode workflow --workflow-path workflows/examples/01_self_inspection.yaml
 python scripts/run_chappie_tmux.py -- --mode workflow --workflow-id module_documentation
 python scripts/run_chappie_tmux.py -- --mode workflow --workflow-path workflows/examples/04_llm_summary.yaml
@@ -214,6 +217,10 @@ python scripts/run_chappie_tmux.py -- --mode workflow --workflow-path workflows/
 python scripts/run_chappie_tmux.py -- --mode workflow --workflow-output-root storage/artifacts/workflows
 python scripts/run_chappie_tmux.py -- --mode workflow --workflow-validate-only
 ```
+Der Basis-Workflow überspringt damit die optionalen LLM-Beispiele. Die
+Beispiele `04_llm_summary` und `05_compare_synthesize` benötigen das explizite
+`llm`-Extra, einen konfigurierten Provider und ein lokales Modell; ohne diese
+Voraussetzungen brechen sie bewusst ab.
 Artefakte landen im Workflow-Zielverzeichnis und werden zusaetzlich in
 `storage/artifacts/` registriert (Versionen in `storage/artifacts/workflow_versions.json`).
 `llm.generate` erstellt LLM-Ausgaben (optional mit Tool-Calls und Memory-Retrieval).
@@ -790,7 +797,7 @@ Auto-Load von persistiertem Memory (optional):
 
 ## Abhaengigkeiten (optional)
 - LLM: `python3 scripts/bootstrap_chappie.py --pip-extra llm` oder `pip install .[llm]` (inkl. bitsandbytes fuer 4bit)
-- llama.cpp (optional, lokaler GGUF-Adapter): `python scripts/install_llama_cpp.py --variant cpu` und danach `pip install -e ".[llama]"`
+- llama.cpp (optional, lokaler GGUF-Adapter): `python3 scripts/install_llama_cpp.py --variant cpu`. Der Standardadapter nutzt die installierte CLI; das optionale Python-Binding nur mit `--python-binding` installieren (dafür kann eine lokale C/C++/CMake-Toolchain erforderlich sein).
 - Speech: `pip install .[speech]`
 - Workflows/YAML: `pip install PyYAML`
 - Pipeline: externe Dependencies aus `data_curator` (pdfminer, bs4, docx, pptx, duckdb)
