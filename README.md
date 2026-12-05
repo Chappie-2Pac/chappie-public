@@ -97,7 +97,7 @@ and may need extra services, models, or hardware.
 Automatic setup (system deps + venv + pip):
 
 ```bash
-python scripts/bootstrap_chappie.py
+python3 scripts/bootstrap_chappie.py
 ```
 
 The base bootstrap installs the deterministic runtime and builds the default
@@ -105,7 +105,7 @@ Rust chunk/dedup engines. The Transformers/Qwen teaching path is an explicit
 extra because it installs GPU-heavy packages:
 
 ```bash
-python scripts/bootstrap_chappie.py --pip-extra llm
+python3 scripts/bootstrap_chappie.py --pip-extra llm
 ```
 
 On Linux x86_64 the `llm` and `training` extras pin PyTorch to `2.9.1`, the
@@ -131,7 +131,7 @@ fallback.
 Manual setup:
 
 ```bash
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip setuptools wheel
 python -m pip install -r requirements.txt

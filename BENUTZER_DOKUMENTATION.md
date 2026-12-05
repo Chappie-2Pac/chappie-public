@@ -6,12 +6,12 @@ und Verbessern technischer Systeme. Es trifft keine eigenen Entscheidungen.
 
 ## Setup (vollautomatisch)
 ```
-python scripts/bootstrap_chappie.py
+python3 scripts/bootstrap_chappie.py
 ```
 
 Für den lokalen Transformers-/Qwen-Pfad zusätzlich:
 ```
-python scripts/bootstrap_chappie.py --pip-extra llm
+python3 scripts/bootstrap_chappie.py --pip-extra llm
 ```
 
 Auf Linux/x86_64 pinnt das `llm`- und `training`-Extra PyTorch bewusst auf
@@ -789,7 +789,7 @@ Auto-Load von persistiertem Memory (optional):
 - RKC speichert Entscheidungen in `MemoryRecord.metadata["rkc"]`
 
 ## Abhaengigkeiten (optional)
-- LLM: `python scripts/bootstrap_chappie.py --pip-extra llm` oder `pip install .[llm]` (inkl. bitsandbytes fuer 4bit)
+- LLM: `python3 scripts/bootstrap_chappie.py --pip-extra llm` oder `pip install .[llm]` (inkl. bitsandbytes fuer 4bit)
 - llama.cpp (optional, lokaler GGUF-Adapter): `python scripts/install_llama_cpp.py --variant cpu` und danach `pip install -e ".[llama]"`
 - Speech: `pip install .[speech]`
 - Workflows/YAML: `pip install PyYAML`
